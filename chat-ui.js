@@ -11,26 +11,64 @@ function autoAcceptControl(){
   return '<label class="auto-accept"><input type="checkbox" role="switch" '+(auto?'checked':'')+' onchange="setAutoAccept(this.checked)"> Aceite automático</label>';
 }
 const defaultClosedMessage='Olá! O Prensa está fechado no momento. Assim que reabrirmos, voltaremos a receber pedidos. Obrigado pela compreensão!';
-let storeSettings={open:true,message:defaultClosedMessage};
+const storeAddress='Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060';
+const storeDays=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+const storeClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+let storeSettings={open:true,message:defaultClosedMessage,radius:8,hours:storeDays.map(()=>['','']),scheduled:false};
 try{
   const saved=JSON.parse(localStorage.getItem('gerencia-store-settings'));
-  if(typeof saved?.open==='boolean'&&typeof saved.message==='string'&&saved.message.trim())storeSettings=saved;
+  if(typeof saved?.open==='boolean'&&typeof saved.message==='string'&&saved.message.trim())storeSettings={...storeSettings,...saved};
 }catch{}
-function saveStoreSettings(open,message){
-  const next={open,message:message.trim()};
-  if(!next.message||next.message.length>1000){alert('Informe uma mensagem de até 1.000 caracteres.');return;}
+function storeIsOpen(){
+  if(!storeSettings.open)return false;
+  if(!storeSettings.scheduled)return true;
+  const clock=Object.fromEntries(storeClock.formatToParts(new Date()).map(({type,value})=>[type,value]));
+  const day=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(clock.weekday);
+  const now=clock.hour+':'+clock.minute;
+  const [start,end]=storeSettings.hours[day];
+  const [previousStart,previousEnd]=storeSettings.hours[(day+6)%7];
+  return Boolean((start&&end&&now>=start&&(start>end||now<end))||
+    (previousStart&&previousEnd&&previousStart>previousEnd&&now<previousEnd));
+}
+function saveStoreSettings(open,form){
+  const message=form.elements.closedMessage.value.trim();
+  const radius=Number(form.elements.storeRadius.value);
+  const scheduled=form.elements.useHours.checked;
+  const hours=storeDays.map((_,i)=>[form.elements['from'+i].value,form.elements['to'+i].value]);
+  if(!message||message.length>1000||!Number.isFinite(radius)||radius<=0){alert('Revise a mensagem e informe um raio maior que zero.');return;}
+  if(hours.some(([start,end])=>Boolean(start)!==Boolean(end)||(start&&start===end))||
+    (scheduled&&!hours.some(([start])=>start))){alert('Preencha abertura e fechamento dos dias de funcionamento. Deixe os dois campos vazios nos dias fechados.');return;}
+  const next={open,message,radius,scheduled,hours};
   try{localStorage.setItem('gerencia-store-settings',JSON.stringify(next));}
   catch{alert('Não foi possível salvar a configuração da loja.');return;}
-  if(storeSettings.open&&!next.open){aiEpoch++;aiBusy=false;clearReview();}
   storeSettings=next;
+  if(!storeIsOpen()){aiEpoch++;aiBusy=false;clearReview();}
   render();
 }
+function refreshStoreBadge(){
+  const badge=document.querySelector('#storeStatus');
+  if(!badge)return;
+  const open=storeIsOpen();
+  badge.textContent=open?'Loja aberta':'Loja fechada';
+  badge.className=open?'store-open':'store-closed';
+}
 function storeSettingsPanel(){
-  return '<details class="store-settings"><summary>Loja '+(storeSettings.open?'aberta':'fechada')+'</summary>'+
-    '<form onsubmit="event.preventDefault();saveStoreSettings(storeSettings.open,this.elements.closedMessage.value)">'+
-    '<label>Mensagem automática ao fechar<textarea name="closedMessage" maxlength="1000" required>'+esc(storeSettings.message)+'</textarea></label>'+
-    '<button type="submit">Salvar mensagem</button>'+
-    '<button type="button" class="primary" onclick="saveStoreSettings(!storeSettings.open,this.form.elements.closedMessage.value)">'+(storeSettings.open?'Fechar loja':'Abrir loja')+'</button></form></details>';
+  const map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(storeAddress);
+  return `<details class="store-settings"><summary id="storeStatus"></summary>
+    <form onsubmit="event.preventDefault();saveStoreSettings(storeSettings.open,this)">
+      <label>Mensagem quando a loja estiver fechada<textarea name="closedMessage" maxlength="1000" required>${esc(storeSettings.message)}</textarea></label>
+      <fieldset><legend>Horário de funcionamento</legend>
+        <label><input type="checkbox" name="useHours" ${storeSettings.scheduled?'checked':''}> Usar horário de funcionamento</label>
+        ${storeDays.map((name,i)=>`<div class="store-hours"><span>${name}</span><input type="time" name="from${i}" aria-label="Abertura de ${name}" value="${esc(storeSettings.hours[i][0])}"><input type="time" name="to${i}" aria-label="Fechamento de ${name}" value="${esc(storeSettings.hours[i][1])}"></div>`).join('')}
+      </fieldset>
+      <fieldset><legend>Área de entrega</legend>
+        <label>Raio em km <input type="number" min="0.1" max="100" step="0.1" name="storeRadius" value="${storeSettings.radius}" required></label>
+        <small>A validação da área aguarda a integração do mapa.</small>
+        <a class="store-map" href="${esc(map)}" target="_blank" rel="noopener">Ver ponto de partida no Google Maps</a>
+      </fieldset>
+      <button type="submit">Salvar configurações</button>
+      <button type="button" class="primary" onclick="if(this.form.reportValidity())saveStoreSettings(!storeSettings.open,this.form)">${storeSettings.open?'Fechar manualmente':'Reativar loja'}</button>
+    </form></details>`;
 }
 let quotedFreightCents=0,attachedReturnCoupon='';
 let manualCategory='',manualSearch='',manualSelection=null;
@@ -83,7 +121,7 @@ function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)
 }
 function chatReview(){
   if(aiBusy||confirmedChatOrderId!==null)return;
-  if(!storeSettings.open){alert('A loja está fechada para novos pedidos.');return;}
+  if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}
   if(question){alert('Esclareça a dúvida do cliente antes de finalizar.');return;}
   if(!basket.length||!channel||missingDeliveryDetails()||missingPaymentDetails()){alert('Complete os itens, a modalidade, o endereço com CEP na entrega e a forma de pagamento.');return;}
   if(payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)){
@@ -130,7 +168,7 @@ function renderReviewButtons(buttons) {
 
 function finishChatOrder(){
   if(confirmedChatOrderId!==null || !pending)return;
-  if(!storeSettings.open){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
+  if(!storeIsOpen()){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
   let quote,coupon;
   try{
     if(attachedReturnCoupon)orders=persistedOrderList();
@@ -211,7 +249,7 @@ async function chatSend(message){
       : 'O pedido #'+confirmedChatOrderId+' já foi confirmado e a edição está encerrada.');
     refreshChat();return;
   }
-  if(!storeSettings.open){
+  if(!storeIsOpen()){
     if(e)e.value='';
     clearReview();
     say('Cliente',t);
