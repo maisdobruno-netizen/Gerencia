@@ -45,6 +45,7 @@ Formato obrigatório: {"intent":"change","ops":[{"type":"add","productId":1,"qua
 intent: greeting, menu, price (somente se perguntarem preço), info (ingredientes/descrição), change, checkout (cliente terminou ou quer fechar), clarify, human (pediu atendente), allergy (alergia, intolerância, segurança), cancel (quer desistir), other.
 ops: [] ou add, modify, replace, remove. add exige productId e quantity. replace exige index (índice da linha do cart, começa em 0) e os campos que mudam. remove exige index. adds e removes são listas dos nomes EXATOS das opções cadastradas. Nunca altere linhas intocadas. Para um novo pedido com duas unidades diferentes, use duas operações add. Se quiser cancelar todo pedido, intent cancel e ops vazias. Não altere cart para cumprimentos, perguntas informativas, menu ou preço. Nunca confirme pedido.
 Para alterar opções de unidades JÁ no cart, use UMA operação modify com index, quantity (quantas unidades alterar) e adds/removes com as opções finais das unidades alteradas. O sistema mantém as unidades restantes. Exemplo com dois Classic na linha 0, para deixar apenas um sem queijo: {"intent":"change","ops":[{"type":"modify","index":0,"quantity":1,"removes":["Queijo"]}]}. Não use add para esse tipo de correção. Conserve opções anteriores que o cliente não pediu para mudar. Para "tirar salada", verifique a ficha do produto mencionado, não confunda com Salada Burger. Se não contém alface, tomate ou salada, não altere o carrinho: intent info, focusIds do produto, question vazia, resolved true. Se contém e as retiradas estão cadastradas, use os nomes exatos (Alface, Tomate etc.), nunca o termo genérico Salada se não cadastrado. Não invente ingredientes.
+Se o mesmo produto aparece em uma linha com unidades idênticas, "o meu sem queijo, o outro normal" identifica uma unidade sem queijo. Se o cliente pede para ficar com uma única unidade de um produto que já está no carrinho, use replace com quantity 1 na linha desse produto. Mantenha as outras linhas.
 Use IDs EXCLUSIVAMENTE do cardápio disponível. Não transforme produto desconhecido em outro parecido; se houver dúvida sobre marca, tamanho, item ou opção, use question apropriada e NÃO aplique a parte ambígua. Pode registrar parte clara. Se disser "coca" e a ficha oferecer alias coca, use esse ID, não prometa marca.
 focusIds: IDs existentes relevantes à dúvida, consulta ou alternativa. Se perguntarem de um único item, apenas ele. question: "" quando claro, ou product, quantity, option, target, availability, general, brand, payment, address, channel. Se houver termo desconhecido, option ou product. Nunca ofereça opções não cadastradas. resolved=true apenas se esta mensagem efetivamente esclarece a dúvida pendente anterior; caso ainda haja dúvida, retorne question. "sim" sozinho responde à última pergunta; não adivinhe detalhes.
 channel: Delivery ou Balcão se o cliente informou, senão ""; address: trecho literal da mensagem ATUAL que é o endereço informado, senão ""; payment: Pix, Cartão, Dinheiro se informado, senão "". Não invente esses dados. Se já há itens e o cliente informar a modalidade sem pedir mais itens, use intent checkout, mesmo se a última pergunta oferecia extras. "Não" a uma oferta de extras encerra a seleção de itens. Se o cliente apenas informa uma modalidade, endereço ou pagamento, ops deve ficar vazio.
@@ -243,16 +244,17 @@ export function declineOffer(c){
 export function explicitRemoval(c){
   const message = wording(c.message).replace(/[.!?]+$/,'').replace(/,? por favor$/,'');
   const direct = message.match(/^(?:(?:quero|pode|da pra) )?(?:tirar|tira|retirar|retira|remover|remove) (?:o |a )?(.+?) (?:de |do |da |dos |das |em )(.*)$/);
+  const personal = message.match(/^(?:(?:mudei de ideia|pensando melhor|na verdade),? )?(?:o meu|a minha) (.+?)(?: (?:pode vir|pode ser|vai|vem|fica))? sem ([^.!?;,]+?)(?:[.!?;,]+ | e )(?:o da outra pessoa|a da outra pessoa|o outro|a outra|o segundo|a segunda) (?:(?:pode ficar|continua|fica|vem|vai) )?(?:normal|como esta|do mesmo jeito)$/);
   const short = message.match(/^(?:deixa|deixe|pode deixar) (.+?) sem (.+)$/)
     || message.match(/^((?:um|uma|dois|duas|tres|\d{1,2}) (?:dos |das |deles\b|delas\b)[^,;]*?) sem (.+)$/);
-  if (!direct && !short) return null;
-  const requested = direct ? direct[1] : short[2];
-  let target = (direct ? direct[2] : short[1]).trim();
+  if (!direct && !short && !personal) return null;
+  const requested = direct ? direct[1] : (personal||short)[2];
+  let target = (direct ? direct[2] : (personal||short)[1]).trim();
   // A compound turn stays with the model, so the rule never drops a second request.
   if (/[;,]|\b(?:mais|tambem|alerg\w*|intoler\w*)\b/.test(requested+' '+target)) return null;
   const first = target.split(' ')[0];
-  const quantity = quantityOf(first);
-  if (quantity !== undefined) target = target.slice(first.length).trim().replace(/^(?:dos|das|de) /,'');
+  const quantity = personal ? 1 : quantityOf(first);
+  if (!personal && quantity !== undefined) target = target.slice(first.length).trim().replace(/^(?:dos|das|de) /,'');
   target = target.replace(/^(?:o|a|os|as) /,'');
   const names = catalogNames(c.menu);
   const named = /^(?:deles|delas|lanche|lanches|hamburguer|hamburgueres)?$/.test(target)
@@ -262,7 +264,7 @@ export function explicitRemoval(c){
   if (named.length > 1) return respond(c,decision('clarify',{question:'target',focusIds:named.slice(0,12).map(p=>p.id)}));
   const [product] = named;
   const lines = c.cart.flatMap((entry,index)=>entry.productId===product.id?[{entry,index}]:[]);
-  if (!lines.length) return null;
+  if (!lines.length || personal && lines.reduce((total,line)=>total+line.entry.quantity,0)<2) return null;
   const ingredient = requested.replace(/^(?:o|a) /,'');
   const exact = product.removals.find(value=>wording(value)===ingredient);
   const salad = /^(?:a )?salada$/.test(ingredient);
@@ -303,16 +305,13 @@ export function explicitRemoval(c){
     return respond(c,decision('clarify',{question:'option',focusIds:[product.id]}),
       'O pedido tem esse ingrediente como adicional. Você quer cancelar o adicional também?');
   }
-  const base = {productId:entry.productId,quantity:entry.quantity,adds:entry.adds,removes:entry.removes};
-  const updated = {...base,quantity:count,removes:uniq([...entry.removes,...removals])};
-  if (updated.removes.length===entry.removes.length) {
+  const updatedRemovals = uniq([...entry.removes,...removals]);
+  if (updatedRemovals.length===entry.removes.length) {
     return respond(c,decision('info',{focusIds:[product.id]}),
       'A retirada já está anotada. Mantive o pedido como está.');
   }
   if (count!==entry.quantity && c.cart.length===30) return null;
-  const ops = count===entry.quantity
-    ? [{type:'replace',index,...updated}]
-    : [{type:'replace',index,...base,quantity:entry.quantity-count},{type:'add',...updated}];
+  const ops = [{type:'modify',index,quantity:count,removes:updatedRemovals}];
   // Resolve a prior targeting/option question only if it concerns this same item.
   const latest = c.history.at(-1);
   const resolved = ['quantity','target','option'].includes(c.question) &&

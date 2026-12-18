@@ -126,6 +126,19 @@ test('isolated removal never changes other units or an unrelated pending questio
   assert.equal(twice.changed,false);assert.match(twice.reply,/Já anotei/);
 });
 
+test('the other Classic stays normal when the customer singles out one of two identical burgers',()=>{
+  const cart=[add(1,2),add(9)];
+  for(const message of [
+    'Mudei de ideia, o meu Classic pode vir sem queijo? O da outra pessoa continua normal.',
+    'O meu Classic sem queijo e o outro normal',
+    'Na verdade, o meu Classic fica sem queijo, o outro pode ficar como está.'
+  ]){
+    const r=knownTurn(context({message,cart}));
+    assert.deepEqual(r.cart.map(x=>[x.productId,x.quantity,x.removes]),[[1,1,[]],[9,1,[]],[1,1,['Queijo']]],message);
+    assert.equal(r.question,'',message);
+  }
+});
+
 test('declining an offer advances checkout without changing the draft',()=>{
   const cart=[add(1,2),add(9)];
   const history=[{role:'assistant',text:'Anotado! Vai querer algum acompanhamento?'}];
@@ -181,7 +194,7 @@ test('the live model check accepts only fixed fixtures and consumes its quota on
   const quota=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{AI:{run:async(_,input)=>{
     const {message}=JSON.parse(input.messages[1].content);
     calls.push(message);
-    const ops=message.startsWith('Bateu')?[add(1,2),add(9)]:[{type:'modify',index:0,quantity:1,removes:['Queijo']}];
+    const ops=message.startsWith('Bateu')?[add(1,2),add(9)]:[{type:'replace',index:0,quantity:1}];
     return {response:{intent:'change',ops}};
   }}});
   const checkEnv={...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>quota.fetch(new Request(url,init))})}};
@@ -191,7 +204,7 @@ test('the live model check accepts only fixed fixtures and consumes its quota on
   }
   assert.equal(calls.length,2);
   assert.match(calls[0],/^Bateu a fome/);
-  assert.match(calls[1],/^Mudei de ideia/);
+  assert.match(calls[1],/^Pensando melhor/);
   assert.equal(values.get('quota').count,2);
 });
 
