@@ -3,8 +3,8 @@ import { interpret, validateCatalog, validateCart, applyDecision, createReply, k
 const MODEL = '@cf/zai-org/glm-4.7-flash';
 const ALTERNATIVE_MODEL = '@cf/openai/gpt-oss-120b';
 const DAILY_LIMIT = 50;
-const REVISION = 'free-model-comparison-1';
-const COMPARISON_CASES = 7;
+const REVISION = 'free-model-comparison-2';
+const COMPARISON_KEY = 'compare:prensa-catalog-v1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
@@ -27,16 +27,21 @@ export class AIQuota {
     const path = request ? new URL(request.url).pathname : '/reserve';
     const comparison = path==='/compare';
     const probe = path==='/probe' || comparison;
-    const probeKey = path+':'+REVISION;
+    const probeKey = comparison ? COMPARISON_KEY : path+':'+REVISION;
     const day = new Date().toISOString().slice(0,10);
     const permit = await this.ctx.storage.transaction(async txn => {
       if (probe) {
         const prior = await txn.get(probeKey);
         if (prior) return prior;
       }
+      if (comparison) {
+        // A fixed, single-run benchmark does not take requests away from the simulator.
+        await txn.put(probeKey,{status:'running'});
+        return {status:'reserved'};
+      }
       const value = await txn.get('quota');
       const count = value?.day === day ? value.count : 0;
-      const calls = comparison ? COMPARISON_CASES*2 : probe ? 2 : 1;
+      const calls = probe ? 2 : 1;
       if (count+calls > DAILY_LIMIT) return {status:'daily_limit'};
       await txn.put('quota',{day,count:count+calls});
       if (probe) await txn.put(probeKey,{status:'running'});

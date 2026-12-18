@@ -216,8 +216,10 @@ test('the live model check accepts only fixed fixtures and consumes its quota on
   assert.equal(values.get('quota').count,2);
 });
 
-test('both free model candidates run the same fixed scenarios with a shared quota',async()=>{
+test('the one-time model comparison runs the same scenarios at the simulator limit',async()=>{
   const values=new Map();
+  const dailyQuota={day:new Date().toISOString().slice(0,10),count:50};
+  values.set('quota',dailyQuota);
   const storage={get:async k=>values.get(k),put:async(k,v)=>values.set(k,v)};
   const calls=[];
   const quota=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{AI:{run:async(model,input)=>{
@@ -241,7 +243,7 @@ test('both free model candidates run the same fixed scenarios with a shared quot
     assert.equal(status.comparison.total,7);
     assert.deepEqual(status.comparison.results.map(r=>r.passed),[7,7]);
   }
-  assert.equal(values.get('quota').count,14);
+  assert.deepEqual(values.get('quota'),dailyQuota);
   assert.equal(calls.length,14);
   assert.equal(new Set(calls.map(call=>call.model)).size,2);
   assert.equal(new Set(calls.map(call=>call.message)).size,7);
