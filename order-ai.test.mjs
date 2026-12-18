@@ -85,7 +85,7 @@ test('compact order consumes every item, even with neither comma nor conjunction
     assert.match(r.reply,/1× Refrigerante cola/);
     assert.doesNotMatch(r.reply,/R\$|acompanhamento ou bebida/);
   }
-  for(const message of ['2 Classic 1 sorvete','2 Classic e 1','2 Classic 0 coca','2 Classic 1 coca?','Quero um Classic sem queijo']){
+  for(const message of ['2 Classic 1 sorvete','2 Classic e 1','2 Classic 0 coca','2 Classic 1 coca?']){
     assert.equal(knownTurn(context({message,cart:[add(1,2)]})),null);
   }
 });
@@ -120,7 +120,7 @@ test('declining an offer advances checkout without changing the draft',()=>{
   assert.throws(()=>applyDecision(dec({ops:[add(9)]}),context({message:'Não, obrigado!',cart})));
 });
 
-test('the actual chat UI confirms the screenshot order only after checkout and approval',async()=>{
+test('the chat UI corrects the reported order, then waits for explicit approval',async()=>{
   const script=readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8');
   const element={value:''};
   const stored=new Map();
@@ -147,10 +147,14 @@ test('the actual chat UI confirms the screenshot order only after checkout and a
     assert.equal(result.last.w,'IA Prensa');
     return result;
   };
-  let state=await say('2 Classic 1 coca');
-  assert.match(state.last.t,/2× Classic Burger/);
-  assert.match(state.last.t,/1× Refrigerante cola/);
-  state=await say('Tirar queijo de um Classic');
+  let state=await say('Quero 2 classic, 1 sem queijo e 1 coca');
+  assert.deepEqual(state.basket.map(row=>[row.productId,row.quantity,row.removes]),[[1,1,[]],[1,1,['Queijo']],[9,1,[]]]);
+  state=await say('Apenas 1 sem queijo');
+  assert.deepEqual(state.basket.map(row=>[row.productId,row.quantity,row.removes]),[[1,1,[]],[1,1,['Queijo']],[9,1,[]]]);
+  assert.match(state.last.t,/Já está anotado/);
+  // Simulate an order saved with the incorrect earlier interpretation.
+  runInContext("basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:['Queijo']},{productId:9,quantity:1,adds:[],removes:[]}])",sandbox);
+  state=await say('Apenas 1 sem queijo');
   assert.equal(state.basket.reduce((sum,row)=>sum+row.quantity,0),3);
   assert.deepEqual(state.basket.filter(row=>row.removes.length).map(row=>[row.quantity,row.removes]),[[1,['Queijo']]]);
   state=await say('Não');
@@ -168,4 +172,45 @@ test('the actual chat UI confirms the screenshot order only after checkout and a
   assert.match(state.last.t,/Pedido #1 confirmado/);
   const [[order]]=Array.from(stored.values(),JSON.parse);
   assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
+});
+
+test('stress: 30 variations of order splits preserve the exact item counts',()=>{
+  const openings=['Quero','Me vê','Pode mandar','Gostaria de',''];
+  const splits=['1 sem queijo','um deles sem queijo','apenas 1 sem queijo'];
+  const separators=[', ',' '];
+  for(const opening of openings) for(const split of splits) for(const sep of separators){
+    const message=(opening+' 2 classic'+sep+split+' e uma Coca-Cola').trim();
+    const result=knownTurn(context({message}));
+    assert.ok(result,message);
+    assert.deepEqual(result.cart.map(x=>[x.productId,x.quantity,x.removes]),[[1,1,[]],[1,1,['Queijo']],[9,1,[]]],message);
+    assert.equal(result.cart.reduce((sum,x)=>sum+x.cents,0),6170,message);
+    assert.doesNotMatch(result.reply,/R\$/);
+  }
+});
+
+test('stress: partial corrections preserve other products, modifiers and payment',()=>{
+  const cart=[add(1,3,['Bacon'],['Molho','Queijo']),add(2),add(9,2)];
+  for (const message of ['Apenas 1 sem queijo','Só um sem queijo','Somente 1 deles sem queijo','Deixa só um sem queijo','Não, apenas 1 sem queijo','Apenas um dos Classic sem queijo','Um sem queijo','1 sem queijo só','É só um sem queijo','Quero só um sem queijo']){
+    const r=knownTurn(context({message,cart,channel:'Balcão',payment:'Pix'}));
+    assert.deepEqual(r.cart.filter(x=>x.productId===1).map(x=>[x.quantity,x.removes]),[[1,['Molho','Queijo']],[2,['Molho']]],message);
+    assert.deepEqual(r.cart.filter(x=>x.productId!==1),validateCart(cart.slice(1),menu));
+    assert.equal(r.payment,'Pix');
+    assert.equal(r.cart.filter(x=>x.productId===1).every(x=>x.adds[0].name==='Bacon'),true);
+    assert.equal(knownTurn(context({message,cart:r.cart})).changed,false);
+  }
+  const ambiguous=knownTurn(context({message:'Apenas 1 sem queijo',cart:[add(1,2),add(3,2),add(9)]}));
+  assert.equal(ambiguous.question,'target');assert.equal(ambiguous.changed,false);
+  const impossible=knownTurn(context({message:'Só 9 sem queijo',cart}));
+  assert.equal(impossible.question,'quantity');assert.equal(impossible.changed,false);
+  const named=knownTurn(context({message:'Só 1 Classic sem queijo',cart}));
+  assert.equal(named.question,'quantity');assert.equal(named.changed,false);
+  const adjusted=knownTurn(context({message:'Quero 1 Classic sem queijo',cart}));
+  assert.equal(adjusted.question,'quantity');assert.equal(adjusted.changed,false);
+});
+
+test('deployment readiness check uses only fixed data and does not require a secret',async()=>{
+  const result=await worker.fetch(new Request('https://gerencia.example/api/ai/status?check=cart'),{});
+  const body=await result.json();
+  assert.equal(body.authenticated,false);
+  assert.equal(body.cartCheck,true);
 });

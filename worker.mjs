@@ -30,6 +30,23 @@ export class AIQuota {
     return new Response(null,{status:allowed?204:429});
   }
 }
+// Readiness check uses fixed data, with no model calls, order writes, or user input.
+function checkCartFlow() {
+  const menu = validateCatalog([
+    {id:1,name:'Classic Burger',category:'Lanches',priceCents:2690,removals:['Queijo'],additions:[],aliases:['classic']},
+    {id:9,name:'Refrigerante cola',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['coca']}
+  ]);
+  const split = knownTurn(interpret({message:'Quero 2 classic, 1 sem queijo e 1 coca'},menu,[]));
+  const incorrect = validateCart([
+    {productId:1,quantity:2,adds:[],removes:['Queijo']},
+    {productId:9,quantity:1,adds:[],removes:[]}
+  ],menu);
+  const corrected = knownTurn(interpret({message:'Apenas 1 sem queijo'},menu,incorrect));
+  const expected = [[1,1,[]],[1,1,['Queijo']],[9,1,[]]].map(row=>JSON.stringify(row)).sort();
+  const matches = turn => JSON.stringify(turn?.cart.map(row=>JSON.stringify([row.productId,row.quantity,row.removes])).sort())===JSON.stringify(expected);
+  return matches(split) && matches(corrected);
+}
+
 async function boundedBody(request) {
   if (!request.body) throw Error('invalid_body');
   const reader = request.body.getReader(); let bytes=0; const parts=[];
@@ -48,7 +65,7 @@ export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:'cart-flow-2'});
+    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:'cart-flow-3',...(url.searchParams.get('check')==='cart'?{cartCheck:checkCartFlow()}:{})});
     if(url.pathname!=='/api/ai/chat' || request.method!=='POST') return json({error:'not_found'},404);
     if(request.headers.get('origin') && request.headers.get('origin')!==url.origin) return json({error:'origin_not_allowed'},403);
     if(!configured(env)) return json({error:'not_configured'},503);
