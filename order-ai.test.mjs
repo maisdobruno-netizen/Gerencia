@@ -7,6 +7,7 @@ import worker,{AIQuota} from './worker.mjs';
 import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTurn} from './order-ai.mjs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const workflow=readFileSync(new URL('./order-workflow.js',import.meta.url),'utf8');
+const returnCoupons=readFileSync(new URL('./return-coupons.js',import.meta.url),'utf8');
 const seed=JSON.parse(html.match(/const menuSeed=(\[.*?\]);let menu=/s)[1]);
 const menu=validateCatalog(seed.map(p=>({id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,additions:p.additions.split(';').filter(Boolean).map(s=>{const [name,v]=s.split('|');return {name,cents:Math.round(Number(v)*100)}}),removals:p.removals.split(';').filter(Boolean),aliases:({1:['classic'],2:['bacon'],7:['batata'],9:['coca','coca-cola']})[p.id] || []})));
 const message='Dois Bacon Burger, um sem cheddar, uma batata e uma coca';
@@ -306,6 +307,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   });
   runInContext(html.match(/function esc\(v\)\{.*?\}(?=function menuSave)/s)[0],sandbox);
   runInContext(workflow,sandbox);
+  runInContext(returnCoupons,sandbox);
   runInContext(script,sandbox);
   await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
   assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
@@ -355,6 +357,11 @@ function simulatedApp() {
   const elements=new Map();
   const alerts=[];
   let acceptDialog=true;
+  let time=Date.now();
+  class SimulatedDate extends Date {
+    constructor(...args){super(...(args.length?args:[time]));}
+    static now(){return time;}
+  }
   const clientEnv={...env,AI:{run:async()=>{throw Error('Unexpected model call in operational stress test');}}};
   const box=createContext({
     document:{querySelector:id=>{
@@ -362,7 +369,7 @@ function simulatedApp() {
       return elements.get(id);
     },querySelectorAll:()=>[]},
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
-    crypto:webcrypto,AbortController,setTimeout,clearTimeout,setInterval:()=>0,
+    crypto:webcrypto,AbortController,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
     fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
     alert:message=>alerts.push(message),confirm:()=>acceptDialog
   });
@@ -370,11 +377,93 @@ function simulatedApp() {
   const [base,pos]=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),match=>match[1]);
   run(base);
   run(workflow);
+  run(returnCoupons);
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
   run(pos);
   run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
-  return {run,alerts,stored,dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
+  return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
+
+test('frequency tags distinguish new, occasional, regular and slowing customers',()=>{
+  const app=simulatedApp();
+  const now=app.run('Date.now()');
+  const days=86400000;
+  const profiles=[['Estreante',[1]],['Ocasional',[7,35]],['Estável',[2,9,16,23,30,37,44,51]],['Voltar',[2,9,30,37,44,51]],['Queda leve',[1,7,14,21,30,34,38,42,46]]];
+  const orders=profiles.flatMap(([customer,dates])=>dates.map(age=>({customer,stage:5,completedAt:now-age*days})));
+  app.run('orders='+JSON.stringify(orders));
+  assert.match(app.run("customerBadge('Estreante')"),/⭐/);
+  assert.equal(app.run("customerBadge('Ocasional')"),'');
+  assert.match(app.run("customerBadge('Estável')"),/❤️/);
+  assert.deepEqual(app.get("customerFrequency('Voltar')"),{recent:2,previous:4,segment:'frequent',slowing:true});
+  assert.equal(app.run("customerFrequency('Estável').slowing"),false);
+  assert.equal(app.run("customerFrequency('Queda leve').slowing"),false);
+  for(const name of ['Estreante','Ocasional','Estável','Queda leve']){
+    app.run(`orders.push({id:70,customer:${JSON.stringify(name)},channel:'Delivery',stage:5});completeOrder(orders.at(-1))`);
+    assert.equal(app.run('Boolean(orders.pop().returnCoupon)'),false,name);
+  }
+  app.run('orders.push({id:80,customer:"Voltar",channel:"Delivery",stage:5})');
+  app.run('completeOrder(orders.at(-1))');
+  assert.equal(app.run('orders.at(-1).returnCoupon.scheduledAt'),now+3600000);
+  app.run('orders.push({id:81,customer:"Voltar",channel:"Delivery",stage:5});completeOrder(orders.at(-1))');
+  assert.equal(app.run('Boolean(orders.at(-1).returnCoupon)'),false);
+});
+
+test('post-delivery coupon waits one hour, discounts freight once and preserves card reader fees',async()=>{
+  const app=simulatedApp();
+  app.run('orders=[30,37,44,51,7].map((age,i)=>({id:i+1,stage:5,customer,completedAt:Date.now()-age*dayMs}))');
+  for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','Pix','Confirmo'])await app.say(message);
+  assert.equal(app.run('orders.at(-1).id'),6);
+  app.run('advance(6);advance(6);advance(6);advance(6)');
+  assert.equal(app.run('orders.at(-1).stage'),4);
+  assert.equal(app.run('Boolean(orders.at(-1).returnCoupon)'),false);
+  app.run('advance(6)');
+  const scheduled=app.run('orders.at(-1).returnCoupon.scheduledAt');
+  assert.equal(scheduled,app.run('Date.now()+3600000'));
+  app.clock(scheduled-1);
+  app.run('processReturnCoupons()');
+  assert.equal(app.run('Boolean(orders.at(-1).returnCoupon.sentAt)'),false);
+  app.clock(scheduled);
+  app.run('processReturnCoupons();processReturnCoupons()');
+  const offer=app.get('orders.at(-1).returnCoupon');
+  assert.equal(offer.sentAt,scheduled);
+  assert.equal(offer.expiresAt,scheduled+7*86400000);
+  assert.match(offer.message,/R\$ 8,00.*R\$ 60,00/);
+  assert.throws(()=>app.run(`returnCouponDiscount('${offer.code}','Outro','Delivery',6000,900)`),/esta conversa/);
+  assert.throws(()=>app.run(`returnCouponDiscount('${offer.code}',customer,'Delivery',5999,900)`),/R\$ 60,00/);
+  assert.throws(()=>app.run(`returnCouponDiscount('${offer.code}',customer,'Balcão',6000,900)`),/entrega/);
+  assert.equal(app.run(`returnCouponDiscount('${offer.code}',customer,'Delivery',6000,550)`),550);
+  assert.throws(()=>app.run(`findReturnCoupon('${offer.code}',customer,${offer.expiresAt})`),/expirou/);
+  app.run('resetChat()');
+  for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
+  app.run("setChatFreight('9,50')");
+  await app.say(offer.code);
+  await app.say('Débito na entrega');
+  assert.match(app.run('chat.at(-1).t'),/Frete demonstrativo: R\$ 9,50\nCupom FRETE-\w+: −R\$ 8,00/);
+  assert.match(app.run('chat.at(-1).t'),/Maquininha na entrega: R\$ 2,00\nTotal R\$ 81,20/);
+  const revision=app.run('pendingReviewId');
+  app.run(`simulateReviewButton('${revision}:confirm');simulateReviewButton('${revision}:confirm')`);
+  assert.deepEqual(app.get('[orders.at(-1).id,orders.at(-1).freightDiscountCents,orders.at(-1).total,orders.at(-2).returnCoupon.redeemedOrderId]'),[7,800,81.2,7]);
+  assert.equal(JSON.parse(app.stored.get('gerencia-demo-v1')).at(-2).returnCoupon.redeemedOrderId,7);
+  app.run('advance(7)');
+  assert.match(app.run("ticketCharges(printJobs.find(job=>job.orderId===7&&job.station==='Caixa'))"),/Cupom FRETE-\w+ no frete: −R\$ 8,00/);
+  app.run('resetChat()');
+  await app.say(offer.code);
+  assert.match(app.run('chat.at(-1).t'),/já foi usado/);
+});
+
+test('an expired coupon invalidates even a summary issued while it was valid',async()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,customer,stage:5,returnCoupon:{code:'FRETE-00000001',sentAt:Date.now()-1000,expiresAt:Date.now()+1000,minimumCents:6000,freightCapCents:800}}]");
+  for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
+  app.run("setChatFreight('7,50')");
+  await app.say('FRETE-00000001');
+  await app.say('Pix');
+  const revision=app.run('pendingReviewId');
+  app.clock(app.run('Date.now()+1000'));
+  app.run(`simulateReviewButton('${revision}:confirm')`);
+  assert.equal(app.run('orders.length'),1);
+  assert.match(app.run('chat.at(-1).t'),/expirou/);
+});
 
 test('long WhatsApp summaries retain every character before the final reply buttons',()=>{
   const app=simulatedApp();

@@ -185,7 +185,9 @@ function updateDrinkTickets(order,before,after) {
     }
     printJobs.push({id:nextPrintJobId(),orderId:order.id,station:name,items:afterForStation,
       beforeDrinks:beforeForStation,drinkUpdate:true,channel:order.channel,table:order.table||'',address:order.address||'',
-      cep:order.cep||'',payment:order.payment||'',paymentFeeCents:order.paymentFeeCents||0,total:order.total,status:'Pendente',created:Date.now()});
+      cep:order.cep||'',payment:order.payment||'',paymentFeeCents:order.paymentFeeCents||0,
+      freightCents:order.freightCents||0,freightDiscountCents:order.freightDiscountCents||0,couponCode:order.couponCode||'',
+      total:order.total,status:'Pendente',created:Date.now()});
   }
   printSave();
 }
