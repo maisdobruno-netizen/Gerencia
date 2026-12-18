@@ -1,6 +1,15 @@
 let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false;
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
+try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
+function setAutoAccept(enabled){
+  try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
+  catch{alert('Não foi possível salvar a configuração do aceite automático.');render();return;}
+  auto=enabled;render();
+}
+function autoAcceptControl(){
+  return '<label class="auto-accept"><input type="checkbox" role="switch" '+(auto?'checked':'')+' onchange="setAutoAccept(this.checked)"> Aceite automático</label>';
+}
 let quotedFreightCents=0,attachedReturnCoupon='';
 let manualCategory='',manualSearch='',manualSelection=null;
 const money=n=>'R$ '+n.toFixed(2).replace('.',',');
@@ -111,7 +120,7 @@ function finishChatOrder(){
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
   const order={id,channel,route:channel==='Delivery'?'A':'',stage:auto&&!online?2:1,deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
-  if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing',onlineAutoAccept:auto});
+  if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
   orders.push(order);
@@ -517,7 +526,7 @@ function chatView(){
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <button onclick="resetChat()"${locked}>Nova conversa de teste</button>
-      <label><input type="checkbox" ${auto?'checked':''} onchange="auto=this.checked"> Aceite automático</label>
+      ${autoAcceptControl()}
     </article>
     <article>
       <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(customer)}<small>${human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
