@@ -1,0 +1,16 @@
+{
+  "name": "gerencia",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-18",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": { "binding": "AI" },
+  "durable_objects": {
+    "bindings": [{"name":"AI_QUOTA","class_name":"AIQuota"}]
+  },
+  "migrations": [{"tag":"ai-quota-v1","new_sqlite_classes":["AIQuota"]}],
+  "keep_vars": true
+}
