@@ -1,7 +1,7 @@
-let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',payment='',channel='',checkout=false,question='',pendingCancel=false;
+let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false;
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 const money=n=>'R$ '+n.toFixed(2).replace('.',',');
-function say(w,t){chat.push({w,t,time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})})}
+function say(w,t,card){chat.push({w,t,card,time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})})}
 function total(){return basket.reduce((s,x)=>s+x.cents,0)/100}
 function refreshChat(){if(tab==='Atendimento')chatView()}
 const knownAliases={1:['Classic Burger','classic'],2:['Bacon Burger','bacon'],3:['Salada Burger','salada'],4:['Double Burger','double'],5:['Chicken Crispy','chicken'],6:['Veggie Burger','veggie'],7:['Batata frita','batata'],8:['Anéis de cebola','anel de cebola'],9:['Refrigerante cola','coca cola','coca-cola','coca','cola','refrigerante'],10:['Brownie']};
@@ -26,35 +26,38 @@ function validateLocalCart(items){
   });
 }
 function clearReview(){pending=false;pendingFingerprint='';pendingCancel=false;}
-function fingerprint(){return JSON.stringify([validateLocalCart(basket),channel,address,payment]);}
+const validCep = value => typeof value==='string' && /^\d{8}$/.test(value) && value!=='00000000';
+const formatCep = value => validCep(value) ? value.slice(0,5)+'-'+value.slice(5) : '';
+function missingDeliveryDetails(){return channel==='Delivery' && (!address.trim() || !validCep(cep));}
+function fingerprint(){return JSON.stringify([validateLocalCart(basket),channel,address,cep,payment]);}
 function chatReview(){
   if(aiBusy)return;
   if(question){alert('Esclareça a dúvida do cliente antes de finalizar.');return;}
-  if(!basket.length||!channel||(channel==='Delivery'&&!address.trim())||!payment){alert('Complete os itens, modalidade, endereço (entrega) e pagamento.');return;}
+  if(!basket.length||!channel||missingDeliveryDetails()||!payment){alert('Complete os itens, modalidade, endereço com CEP (entrega) e pagamento.');return;}
   try{basket=validateLocalCart(basket);pendingFingerprint=fingerprint();}catch(e){alert(e.message);return;}
   checkout=true;pending=true;pendingCancel=false;
   const summary=basket.map(x=>x.quantity+'× '+x.name+x.adds.map(a=>' + '+a.name).join('')+x.removes.map(a=>' SEM '+a).join('')+' — '+money(x.cents/100)).join('\n');
-  say(human?'Atendente':'IA Prensa', 'Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?'Entrega: '+address+'\nFrete demonstrativo: R$ 0,00':'Retirada no balcão')+'\nPagamento: '+payment+'\nTotal '+money(total())+'\nEstá tudo correto? Responda CONFIRMO para confirmar, ou me diga o que precisa mudar.');
+  say(human?'Atendente':'IA Prensa', 'Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?'Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete demonstrativo: R$ 0,00':'Retirada no balcão')+'\nPagamento: '+payment+'\nTotal '+money(total())+'\nEstá tudo correto? Responda CONFIRMO para confirmar, ou me diga o que precisa mudar.');
   refreshChat();
 }
 function finishChatOrder(){
   try{
     const current=fingerprint();
-    if(current!==pendingFingerprint||!pending||question||!basket.length||!channel||(channel==='Delivery'&&!address.trim())||!payment){clearReview();say('Sistema','O pedido mudou. Confira o novo resumo antes de confirmar.');chatReview();return;}
+    if(current!==pendingFingerprint||!pending||question||!basket.length||!channel||missingDeliveryDetails()||!payment){clearReview();say('Sistema','O pedido mudou. Confira o novo resumo antes de confirmar.');chatReview();return;}
     basket=validateLocalCart(basket);
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   const id=Math.max(0,...orders.map(o=>o.id))+1;
-  const order={id,channel,route:channel==='Delivery'?'A':'',stage:auto?2:1,deadline:Date.now()+20*60000,items:basket.slice(),total:total(),customer,address:channel==='Delivery'?address:'',payment};
+  const order={id,channel,route:channel==='Delivery'?'A':'',stage:auto?2:1,deadline:Date.now()+20*60000,items:basket.slice(),total:total(),customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment};
   orders.push(order);
   localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));
   queuePrint(order);
   say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(auto?'Enviado à produção.':'Aguardando aceite da equipe.'));
-  basket=[];clearReview();checkout=false;question='';channel='';address='';payment='';
+  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';
   refreshChat();
 }
 function resetChat(){
   if(aiBusy||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
-  chat=[];basket=[];human=false;address='';payment='';channel='';checkout=false;question='';clearReview();aiError='';refreshChat();
+  chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
   aiEpoch++;aiBusy=false;human=!human;clearReview();
@@ -87,15 +90,18 @@ function aiPanel(){
   const waiting=aiStatus===null||aiStatusBusy;
   return '<div class="ai-state"><b>'+(waiting?'Verificando conexão…':aiStatus?.available?'IA disponível · acesso protegido':'IA ainda não ativada')+'</b><small>'+(aiStatus?.available?'Insira a chave de acesso do Gerência.':'O Worker precisa estar publicado com a ligação AI e a chave secreta.')+'</small>'+(aiError?'<small style="color:#b91c1c">'+esc(aiError)+'</small>':'')+(aiStatus?.available?'<input type="password" id="aiAccessToken" placeholder="Chave de acesso" autocomplete="off"><button onclick="connectAi()" '+(waiting?'disabled':'')+'>Conectar IA</button>':'')+'<button onclick="checkAi()" '+(waiting?'disabled':'')+'>Verificar conexão</button></div>';
 }
-async function chatSend(){
+async function chatSend(message){
   if(aiBusy)return;
-  const e=document.querySelector('#chatText');const t=e?.value.trim();if(!t)return;
+  const e=document.querySelector('#chatText');
+  const t=(typeof message==='string' ? message : e?.value)?.trim();
+  if(!t)return;
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
   if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){alert('Conecte o Workers AI para testar o atendimento inteligente.');return;}
-  e.value='';say('Cliente',t);
+  if(e)e.value='';
+  say('Cliente',t);
   if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar)$/.test(n)){finishChatOrder();return;}
   if(pendingCancel&&n==='cancelar pedido'){
-    basket=[];clearReview();checkout=false;question='';channel='';address='';payment='';
+    basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';
     say(human?'Atendente':'IA Prensa','Tudo bem, o rascunho do pedido foi cancelado.');refreshChat();return;
   }
   clearReview();
@@ -104,7 +110,7 @@ async function chatSend(){
   // Preserve the order state while the request is running.
   const epoch=++aiEpoch;aiBusy=true;aiError='';refreshChat();
   try{
-    const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,payment,question,checkout,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
+    const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,cep,payment,question,checkout,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),45000);
     let r;
     try{r=await fetch('/api/ai/chat',{method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify(payload),signal:controller.signal});}finally{clearTimeout(timer);}
@@ -116,10 +122,10 @@ async function chatSend(){
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Dinheiro'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
-    basket=validatedCart;channel=result.channel;address=result.address;payment=result.payment;question=result.question;checkout=!!result.checkout;
+    basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';payment=result.payment;question=result.question;checkout=!!result.checkout;
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
-    if(result.reply)say('IA Prensa',result.reply);
+    if(result.reply)say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
     aiBusy=false;
     if(result.next==='review')chatReview();
   }catch(err){
@@ -144,11 +150,43 @@ function chatOptions(){
   const p=activeCatalog().find(x=>x.id===Number(document.querySelector('#chatProduct')?.value));const v=document.querySelector('#chatOptions');if(!v)return;
   v.innerHTML=p?p.additions.map(a=>'<label><input type="checkbox" class="chatAdd" data-name="'+esc(a.name)+'" value="'+a.cents+'"> + '+esc(a.name)+' '+money(a.cents/100)+'</label>').join('')+p.removals.map(n=>'<label><input type="checkbox" class="chatRemove" value="'+esc(n)+'"> SEM '+esc(n)+'</label>').join(''):'';
 }
+function deliveryCard() {
+  const needsAddress = !address.trim();
+  const cepInput = '<label>CEP<input name="cep" required inputmode="numeric" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" placeholder="00000-000" value="'+esc(formatCep(cep))+'"></label>';
+  const addressInputs = needsAddress
+    ? '<label>Rua ou avenida<input name="street" required maxlength="120"></label><label>Número<input name="number" required maxlength="12" placeholder="Ex.: 42 ou s/n"></label><label>Bairro<input name="district" required maxlength="80"></label><label>Complemento (opcional)<input name="extra" maxlength="60"></label>'
+    : '';
+  return '<details class="delivery-card"><summary>'+(needsAddress?'Preencher endereço':'Informar CEP')+'</summary><form onsubmit="event.preventDefault();sendDeliveryCard(this)">'+cepInput+addressInputs+'<button class="primary" type="submit">Enviar dados da entrega</button></form></details>';
+}
+async function sendDeliveryCard(form) {
+  if (aiBusy || human || !checkout || channel!=='Delivery') return;
+  const data = new FormData(form);
+  const read = field => String(data.get(field)??'').trim();
+  const rawCep = read('cep');
+  const code = /^\d{5}-?\d{3}$/.test(rawCep) ? rawCep.replace('-','') : '';
+  if (!validCep(code)) {alert('Informe um CEP com 8 dígitos.');return;}
+  let message = 'CEP '+formatCep(code);
+  if (data.has('street')) {
+    const street = read('street'), number = read('number'), district = read('district'), extra = read('extra');
+    if (!street || !/^(?:\d{1,8}[a-z]?|s\s*\/\s*n)$/i.test(number) || !district) {
+      alert('Informe a rua, o número ou s/n, e o bairro.');return;
+    }
+    const parts = [street,number,district];
+    if (extra) parts.push(extra);
+    message = 'Endereço: '+parts.join(', ')+'; '+message;
+  }
+  await chatSend(message);
+}
+function setManualCep(value) {
+  const code = /^\d{5}-?\d{3}$/.test(value.trim()) ? value.trim().replace('-','') : '';
+  cep=validCep(code)?code:'';
+  clearReview();
+}
 function chatView(){
   const draft=document.querySelector('#chatText')?.value||'';
   const locked=aiBusy?' disabled':'';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
-  screen.innerHTML='<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div><div class="chat-grid"><article><h3>Conversas</h3><p><b>Cliente teste</b></p><small>'+(human?'Intervenção humana':active?'IA ativa':'IA desconectada')+'</small>'+aiPanel()+'<hr><button onclick="toggleHuman()">'+(human?'Devolver à IA':'Assumir atendimento')+'</button><button onclick="resetChat()"'+locked+'>Nova conversa de teste</button><label><input type="checkbox" '+(auto?'checked':'')+' onchange="auto=this.checked"> Aceite automático</label></article><article><div class="chat-header"><div class="chat-avatar">CT</div><div><b>Cliente teste</b><small> '+(human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA')+'</small></div></div><div class="chat-log">'+chat.map(m=>'<div class="bubble '+(m.w==='Cliente'?'client':'')+'"><small>'+esc(m.w)+'</small><div>'+esc(m.t)+'</div><time>'+esc(m.time||'')+'</time></div>').join('')+(aiBusy?'<div class="bubble"><small>IA Prensa</small><div>Digitando…</div></div>':'')+'</div><input id="chatText" placeholder="Digite uma mensagem de teste…" value="'+esc(draft)+'"'+locked+' onkeydown="if(event.key===\'Enter\')chatSend()"><button class="primary" onclick="chatSend()"'+locked+'>'+(aiBusy?'Aguarde…':'Enviar como cliente')+'</button>'+(human?'<button onclick="humanReply()">Responder como atendente</button>':'')+'</article><article><h3>Pedido em andamento</h3>'+(question?'<div class="ai-warning">Pedido com dúvida pendente.'+(human?'<button onclick="question=\'\';clearReview();chatView()">Marcar dúvida resolvida</button>':'')+'</div>':'')+couponPanel()+'<fieldset '+locked+'><legend>Edição manual</legend><select id="chatProduct" onchange="chatOptions()">'+menu.filter(p=>p.active).map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+money(p.price)+'</option>').join('')+'</select><label>Quantidade<input id="chatQuantity" type="number" value="1" min="1" max="99"></label><div id="chatOptions"></div><button onclick="chatAdd()">Adicionar item</button>'+basket.map((x,i)=>'<p>'+(x.quantity||1)+'× '+esc(x.name)+' '+money(x.cents/100)+x.adds.map(a=>'<br>+ '+esc(a.name)).join('')+x.removes.map(a=>'<br><b style="color:#b91c1c">SEM '+esc(a)+'</b>').join('')+' <button onclick="basket.splice('+i+',1);clearReview();chatView()">Remover</button></p>').join('')+'<label>Modalidade<select onchange="channel=this.value;if(channel===\'Balcão\')address=\'\';clearReview();chatView()">'+[['','Selecione'],['Delivery','Entrega'],['Balcão','Retirada']].map(([value,label])=>'<option value="'+value+'" '+(channel===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+(channel==='Delivery'?'<label>Endereço fictício<input value="'+esc(address)+'" oninput="address=this.value;clearReview()"></label>':'')+'<label>Pagamento<select onchange="payment=this.value;clearReview()">'+['','Pix','Cartão','Dinheiro'].map(p=>'<option value="'+p+'" '+(p===payment?'selected':'')+'>'+(p||'Selecione')+'</option>').join('')+'</select></label><h3>Total interno '+money(total())+'</h3><button class="primary" onclick="chatReview()">Enviar resumo para confirmação</button></fieldset><small>'+(pending?'Aguardando confirmação do cliente':'Frete e rota fictícios')+'</small></article></div>';
+  screen.innerHTML='<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div><div class="chat-grid"><article><h3>Conversas</h3><p><b>Cliente teste</b></p><small>'+(human?'Intervenção humana':active?'IA ativa':'IA desconectada')+'</small>'+aiPanel()+'<hr><button onclick="toggleHuman()">'+(human?'Devolver à IA':'Assumir atendimento')+'</button><button onclick="resetChat()"'+locked+'>Nova conversa de teste</button><label><input type="checkbox" '+(auto?'checked':'')+' onchange="auto=this.checked"> Aceite automático</label></article><article><div class="chat-header"><div class="chat-avatar">CT</div><div><b>Cliente teste</b><small> '+(human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA')+'</small></div></div><div class="chat-log">'+chat.map((m,i)=>'<div class="bubble '+(m.w==='Cliente'?'client':'')+'"><small>'+esc(m.w)+'</small><div>'+esc(m.t)+'</div>'+(m.card==='delivery'&&i===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'')+'<time>'+esc(m.time||'')+'</time></div>').join('')+(aiBusy?'<div class="bubble"><small>IA Prensa</small><div>Digitando…</div></div>':'')+'</div><input id="chatText" placeholder="Digite uma mensagem de teste…" value="'+esc(draft)+'"'+locked+' onkeydown="if(event.key===\'Enter\')chatSend()"><button class="primary" onclick="chatSend()"'+locked+'>'+(aiBusy?'Aguarde…':'Enviar como cliente')+'</button>'+(human?'<button onclick="humanReply()">Responder como atendente</button>':'')+'</article><article><h3>Pedido em andamento</h3>'+(question?'<div class="ai-warning">Pedido com dúvida pendente.'+(human?'<button onclick="question=\'\';clearReview();chatView()">Marcar dúvida resolvida</button>':'')+'</div>':'')+couponPanel()+'<fieldset '+locked+'><legend>Edição manual</legend><select id="chatProduct" onchange="chatOptions()">'+menu.filter(p=>p.active).map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+money(p.price)+'</option>').join('')+'</select><label>Quantidade<input id="chatQuantity" type="number" value="1" min="1" max="99"></label><div id="chatOptions"></div><button onclick="chatAdd()">Adicionar item</button>'+basket.map((x,i)=>'<p>'+(x.quantity||1)+'× '+esc(x.name)+' '+money(x.cents/100)+x.adds.map(a=>'<br>+ '+esc(a.name)).join('')+x.removes.map(a=>'<br><b style="color:#b91c1c">SEM '+esc(a)+'</b>').join('')+' <button onclick="basket.splice('+i+',1);clearReview();chatView()">Remover</button></p>').join('')+'<label>Modalidade<select onchange="channel=this.value;if(channel!==\'Delivery\'){address=\'\';cep=\'\';}clearReview();chatView()">'+[['','Selecione'],['Delivery','Entrega'],['Balcão','Retirada']].map(([value,label])=>'<option value="'+value+'" '+(channel===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+(channel==='Delivery'?'<label>Endereço fictício<input value="'+esc(address)+'" oninput="address=this.value;clearReview()"></label><label>CEP<input value="'+esc(formatCep(cep))+'" maxlength="9" inputmode="numeric" placeholder="00000-000" oninput="setManualCep(this.value)"></label>':'')+'<label>Pagamento<select onchange="payment=this.value;clearReview()">'+['','Pix','Cartão','Dinheiro'].map(p=>'<option value="'+p+'" '+(p===payment?'selected':'')+'>'+(p||'Selecione')+'</option>').join('')+'</select></label><h3>Total interno '+money(total())+'</h3><button class="primary" onclick="chatReview()">Enviar resumo para confirmação</button></fieldset><small>'+(pending?'Aguardando confirmação do cliente':'Frete e rota fictícios')+'</small></article></div>';
   chatOptions();const log=document.querySelector('.chat-log');if(log)log.scrollTop=log.scrollHeight;
   if(aiStatus===null&&!aiStatusBusy)checkAi();
 }

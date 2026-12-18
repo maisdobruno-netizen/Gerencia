@@ -31,12 +31,18 @@ export class AIQuota {
   }
 }
 // Readiness check uses fixed data, with no model calls, order writes, or user input.
-function checkCartFlow() {
+function checkCartFlow(delivery=false) {
   const menu = validateCatalog([
     {id:1,name:'Classic Burger',category:'Lanches',priceCents:2690,removals:['Queijo'],additions:[],aliases:['classic']},
     {id:9,name:'Refrigerante cola',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['coca']}
   ]);
   const split = knownTurn(interpret({message:'Quero 2 classic, 1 sem queijo e 1 coca'},menu,[]));
+  if (delivery) {
+    const base={cart:split.cart,channel:'Delivery',checkout:true,payment:'Pix'};
+    const partial=knownTurn(interpret({...base,message:'Rua Teste, 42, Centro'},menu,split.cart));
+    const complete=knownTurn(interpret({...base,address:partial.address,message:'13465-000'},menu,split.cart));
+    return partial.next==='cep' && !partial.cep && complete.next==='review' && complete.cep==='13465000';
+  }
   const incorrect = validateCart([
     {productId:1,quantity:2,adds:[],removes:['Queijo']},
     {productId:9,quantity:1,adds:[],removes:[]}
@@ -65,7 +71,7 @@ export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:'cart-flow-3',...(url.searchParams.get('check')==='cart'?{cartCheck:checkCartFlow()}:{})});
+    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:'delivery-cep-1',...(url.searchParams.get('check')==='cart'?{cartCheck:checkCartFlow()}:{}),...(url.searchParams.get('check')==='delivery'?{deliveryCheck:checkCartFlow(true)}:{})});
     if(url.pathname!=='/api/ai/chat' || request.method!=='POST') return json({error:'not_found'},404);
     if(request.headers.get('origin') && request.headers.get('origin')!==url.origin) return json({error:'origin_not_allowed'},403);
     if(!configured(env)) return json({error:'not_configured'},503);
@@ -93,7 +99,7 @@ export default {
         result=applyDecision(decision,context);
       } catch {
         // Never trust malformed JSON or unsupported menu options.
-        return json({cart:context.cart,channel:context.channel,address:context.address,payment:context.payment,question:context.question||'general',checkout:context.checkout,intent:'clarify',focus:[],next:'clarify',changed:false,reply:'Não consegui identificar com segurança todos os detalhes. Pode confirmar o nome do item e as alterações que você quer?',model:MODEL});
+        return json({cart:context.cart,channel:context.channel,address:context.address,cep:context.cep,payment:context.payment,question:context.question||'general',checkout:context.checkout,intent:'clarify',focus:[],next:'clarify',changed:false,reply:'Não consegui identificar com segurança todos os detalhes. Pode confirmar o nome do item e as alterações que você quer?',model:MODEL});
       }
       return json({...result,reply:createReply(result,context),model:MODEL});
     } catch (error) {

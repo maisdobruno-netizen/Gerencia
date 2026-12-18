@@ -41,16 +41,20 @@ test('unknown product creates a clarification and checkout cannot skip it',()=>{
   const next=applyDecision(dec({intent:'checkout'}),context({cart:r.cart,question:r.question}));
   assert.equal(next.next,'clarify');
 });
-test('checkout collects channel, delivery address, payment, then review only',()=>{
+test('checkout collects channel, delivery address, CEP and payment before review',()=>{
   let cart=applyDecision(dec({ops:[add(1)]}),context()).cart;
   assert.equal(applyDecision(dec({intent:'checkout'}),context({cart})).next,'channel');
   assert.equal(applyDecision(dec({channel:'Delivery'}),context({cart,checkout:true})).next,'address');
   let c=context({cart,checkout:true,channel:'Delivery',message:'Rua Teste, 123, Centro'});
   let r=applyDecision(dec({address:'Rua Teste, 123, Centro'}),c);
-  assert.equal(r.next,'payment');
+  assert.equal(r.next,'cep');
   c=context({cart,checkout:true,channel:'Delivery',address:r.address,message:'pix'});
-  r=applyDecision(dec({payment:'Pix'}),c);assert.equal(r.next,'review');
+  assert.equal(applyDecision(dec({payment:'Pix'}),c).next,'cep');
   assert.throws(()=>applyDecision(dec({address:'Rua inventada'}),c));
+  r=knownTurn({...c,message:'13465-000'});
+  assert.equal(r.next,'payment');assert.equal(r.cep,'13465000');
+  c=context({cart,checkout:true,channel:'Delivery',address:r.address,cep:r.cep,message:'Pix'});
+  r=applyDecision(dec({payment:'Pix'}),c);assert.equal(r.next,'review');
 });
 test('pickup never requires address',()=>{
  const cart=applyDecision(dec({ops:[add(1)]}),context()).cart;
@@ -135,8 +139,9 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
     menu:seed,tab:'Pedidos',orders:[],queuePrint:order=>printed.push(order),
     localStorage:{setItem:(key,value)=>stored.set(key,value)},
     fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
-    AbortController,setTimeout,clearTimeout,alert:msg=>{throw Error(msg);}
+    AbortController,setTimeout,clearTimeout,FormData:class {constructor(fields){return new Map(Object.entries(fields));}},alert:msg=>{throw Error(msg);}
   });
+  runInContext(html.match(/function esc\(v\)\{.*?\}(?=function menuSave)/s)[0],sandbox);
   runInContext(script,sandbox);
   await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
   assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
@@ -160,18 +165,25 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   state=await say('Não');
   assert.match(state.last.t,/entrega ou retirada/);
   state=await say('Entrega');
-  assert.match(state.last.t,/endereço completo/);
-  state=await say('Rua de Teste, 42, Centro');
-  assert.match(state.last.t,/forma de pagamento|pagamento:/i);
+  assert.match(state.last.t,/rua, o número, o bairro e o CEP/);
+  assert.match(runInContext('deliveryCard()',sandbox),/Preencher endereço/);
+  assert.match(runInContext('deliveryCard()',sandbox),/name="street" required/);
+  await assert.rejects(()=>runInContext("sendDeliveryCard({cep:'1234',street:'Rua de Teste',number:'42',district:'Centro'})",sandbox),/8 dígitos/);
+  assert.equal(runInContext('cep',sandbox),'');
+  await runInContext("sendDeliveryCard({cep:'13465000',street:'Rua de Teste',number:'42',district:'Centro',extra:'Apto 3'})",sandbox);
+  assert.equal(runInContext('cep',sandbox),'13465000');
+  assert.equal(runInContext('address',sandbox),'Rua de Teste, 42, Centro, Apto 3');
+  assert.match(runInContext('chat.at(-1).t',sandbox),/forma de pagamento|pagamento:/i);
   state=await say('Pix');
   assert.equal(state.pending,true);
   assert.match(state.last.t,/SEM Queijo/);
   assert.match(state.last.t,/R\$ 61,70/);
+  assert.match(state.last.t,/CEP: 13465-000/);
   assert.equal(stored.has('gerencia-demo-v1'),false);
   state=await say('Confirmo');
   assert.match(state.last.t,/Pedido #1 confirmado/);
   const [[order]]=Array.from(stored.values(),JSON.parse);
-  assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
+  assert.equal(order.cep,'13465-000');assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
 });
 
 test('stress: 30 variations of order splits preserve the exact item counts',()=>{
@@ -213,4 +225,34 @@ test('deployment readiness check uses only fixed data and does not require a sec
   const body=await result.json();
   assert.equal(body.authenticated,false);
   assert.equal(body.cartCheck,true);
+  const delivery=await worker.fetch(new Request('https://gerencia.example/api/ai/status?check=delivery'),{});
+  assert.equal((await delivery.json()).deliveryCheck,true);
+});
+
+test('delivery by text accepts separate CEP or complete address and preserves pending fields',()=>{
+  const cart=[add(1)];
+  const start={cart,checkout:true,channel:'Delivery'};
+  const without=knownTurn(context({...start,message:'Rua Teste, 42, Centro'}));
+  assert.equal(without.next,'cep');
+  assert.match(without.reply,/Anotei o endereço/);
+  for(const message of ['13465-000','13465000','o CEP é 13465000']){
+    const result=knownTurn(context({...start,address:without.address,message}));
+    assert.equal(result.cep,'13465000',message);
+    assert.equal(result.next,'payment',message);
+  }
+  for(const message of ['13465','134650000','00000000','Pix']){
+    const result=knownTurn(context({...start,address:without.address,message}));
+    assert.equal(result.cep,'',message);
+    assert.equal(result.next,'cep',message);
+  }
+  const combined=knownTurn(context({...start,message:'Rua Teste, 42, Centro, CEP 13465-000'}));
+  assert.equal(combined.cep,'13465000');assert.equal(combined.address,'Rua Teste, 42, Centro');
+  const only=knownTurn(context({...start,message:'CEP 13465-000'}));
+  assert.equal(only.cep,'13465000');assert.equal(only.next,'address');
+  const follows=knownTurn(context({...start,cep:only.cep,message:'Rua Teste, 42, Centro'}));
+  assert.equal(follows.next,'payment');assert.equal(follows.cep,'13465000');
+  const changed=applyDecision(dec({address:'Rua Nova, 21, Centro'}),context({...start,address:combined.address,cep:combined.cep,message:'Rua Nova, 21, Centro'}));
+  assert.equal(changed.next,'cep');assert.equal(changed.cep,'');
+  const pickup=applyDecision(dec({channel:'Balcão'}),context({...start,address:combined.address,cep:combined.cep,message:'Vou retirar'}));
+  assert.equal(pickup.address,'');assert.equal(pickup.cep,'');assert.equal(pickup.next,'payment');
 });
