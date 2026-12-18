@@ -877,3 +877,14 @@ test('delivery by text accepts separate CEP or complete address and preserves pe
   const pickup=applyDecision(dec({channel:'Balcão'}),context({...start,address:combined.address,cep:combined.cep,message:'Vou retirar'}));
   assert.equal(pickup.address,'');assert.equal(pickup.cep,'');assert.equal(pickup.next,'payment');
 });
+
+test('automatic courier request waits for kitchen completion and collection remains separate',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,channel:'Delivery',stage:2,route:'A',items:[]},{id:2,channel:'Mesa',stage:2,items:[]},{id:3,channel:'Delivery',stage:2,route:'B',items:[]}];setAutoCourier(true);advance(1);advance(2)");
+  assert.deepEqual(app.get("orders.map(o=>[o.stage,Boolean(o.requested)])"),[[3,true],[3,false],[2,false]]);
+  assert.deepEqual(app.get("orders[0].customerUpdates.map(update=>update.event)"),['courier_requested']);
+  app.run('setAutoCourier(false);advance(3)');
+  assert.deepEqual(app.get('[orders[2].stage,Boolean(orders[2].requested)]'),[3,false]);
+  app.run('advance(1)');
+  assert.deepEqual(app.get("[orders[0].stage,orders[0].customerUpdates.at(-1).event]"),[4,'out_for_delivery']);
+});
