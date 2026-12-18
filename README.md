@@ -17,3 +17,5 @@ Teste automatizado local: `node --test order-ai.test.mjs`. O teste usa uma respo
 O Worker interpreta a conversa, valida os itens e calcula os valores a partir do cardápio. O simulador apresenta o resumo com **Confirmar pedido** e **Corrigir pedido**, usando botões interativos `reply` do WhatsApp Cloud API. As respostas `button_reply` são vinculadas à versão do resumo. Um resumo anterior ou já confirmado não registra outro pedido. Depois da confirmação, a operação só pode ajustar bebidas até o pedido sair.
 
 Para conectar o WhatsApp real, a integração precisa enviar a mensagem ao destinatário, verificar a assinatura do webhook da Meta, vincular o `button_reply` ao destinatário e ao resumo persistido e processar a confirmação uma única vez no servidor. O fluxo de demonstração permanece no navegador.
+
+No delivery, crédito e débito na maquininha somam R$ 2,00 uma vez por pedido, já no resumo de confirmação. Dinheiro é isento da taxa de retorno. Ao simular a solicitação da moto, o Gerência registra o aviso da maquininha no formato de `info_antes_aceite` da Machine. O pedido continua em **Pronto para entrega** até a coleta simulada.

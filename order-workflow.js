@@ -1,3 +1,41 @@
+const deliveryCardFeeCents=200;
+
+function needsCardReader(channel,payment) {
+  return channel==='Delivery' && ['Crédito','Débito','Cartão'].includes(payment);
+}
+
+function paymentFeeCents(channel,payment) {
+  return needsCardReader(channel,payment) ? deliveryCardFeeCents : 0;
+}
+
+function paymentLabel(channel,payment) {
+  if(channel==='Delivery' && payment==='Dinheiro') return 'Dinheiro na entrega';
+  return needsCardReader(channel,payment) ? payment+' na entrega' : payment;
+}
+
+function paymentOptions(channel,selected,placeholder=false) {
+  const methods=placeholder ? ['','Pix','Crédito','Débito','Dinheiro'] : ['Pix','Crédito','Débito','Dinheiro'];
+  if(selected==='Cartão') methods.push(selected);
+  return methods.map(method=>{
+    const fee=paymentFeeCents(channel,method);
+    const detail=fee?' (+ '+money(fee/100)+')':channel==='Delivery'&&method==='Dinheiro'?' (sem taxa de retorno)':'';
+    const label=method ? paymentLabel(channel,method)+detail : 'Selecione';
+    return '<option value="'+esc(method)+'" '+(method===selected?'selected':'')+'>'+esc(label)+'</option>';
+  }).join('');
+}
+
+function orderTotal(items,channel,payment) {
+  return (items.reduce((sum,item)=>sum+item.cents,0)+paymentFeeCents(channel,payment))/100;
+}
+
+function cardReaderDispatch(order) {
+  if(!needsCardReader(order.channel,order.payment)) return null;
+  return {
+    info_antes_aceite:'Levar maquininha para pagamento na entrega.',
+    observacao_parada:'Receber no '+order.payment.toLowerCase()+' na entrega.'
+  };
+}
+
 function itemCategory(item) {
   return item.category ?? menu.find(product=>product.id===item.productId)?.category ?? '';
 }
@@ -147,7 +185,7 @@ function updateDrinkTickets(order,before,after) {
     }
     printJobs.push({id:nextPrintJobId(),orderId:order.id,station:name,items:afterForStation,
       beforeDrinks:beforeForStation,drinkUpdate:true,channel:order.channel,table:order.table||'',address:order.address||'',
-      cep:order.cep||'',payment:order.payment||'',total:order.total,status:'Pendente',created:Date.now()});
+      cep:order.cep||'',payment:order.payment||'',paymentFeeCents:order.paymentFeeCents||0,total:order.total,status:'Pendente',created:Date.now()});
   }
   printSave();
 }

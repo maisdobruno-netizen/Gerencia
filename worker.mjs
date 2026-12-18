@@ -3,7 +3,7 @@ import { interpret, validateCatalog, validateCart, applyDecision, createReply, k
 const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
 const MODEL = '@cf/openai/gpt-oss-120b';
 const DAILY_LIMIT = 50;
-const REVISION = 'soda-variety-1';
+const REVISION = 'delivery-card-reader-1';
 const COMPARISON_KEY = 'compare:prensa-catalog-v1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
@@ -74,11 +74,16 @@ function checkCartFlow(delivery=false) {
     const base={cart:split.cart,channel:'Delivery',checkout:true,payment:'Pix'};
     const partial=knownTurn(interpret({...base,message:'Rua Teste, 42, Centro'},menu,split.cart));
     const complete=knownTurn(interpret({...base,address:partial.address,message:'13465-000'},menu,split.cart));
+    const card=knownTurn(interpret({...complete,message:'Cartão'},menu,split.cart));
+    const debit=knownTurn(interpret({...card,message:'Débito na entrega'},menu,split.cart));
+    const cash=knownTurn(interpret({...debit,message:'Vou pagar em dinheiro'},menu,split.cart));
     return choice?.next==='address' && JSON.stringify(choice.cart)===JSON.stringify(order.cart)
       && classicRows.length===2 && classicRows.every(row=>row.quantity===1) && classicRows.flatMap(row=>row.removes).join()==='Queijo' && keptBacon
       && reduced?.cart.length===2 && reduced.cart.every(row=>row.quantity===1)
       && JSON.stringify(canceled?.cart)===JSON.stringify(reduced?.cart)
-      && partial.next==='cep' && !partial.cep && complete.next==='review' && complete.cep==='13465000';
+      && partial.next==='cep' && !partial.cep && complete.next==='review' && complete.cep==='13465000'
+      && card?.next==='payment' && card.reply.includes('R$ 2,00') && debit?.payment==='Débito' && debit.next==='review'
+      && cash?.payment==='Dinheiro' && cash.next==='review';
   }
   const incorrect = validateCart([
     {productId:1,quantity:2,adds:[],removes:['Queijo']},

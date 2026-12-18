@@ -402,7 +402,7 @@ test('stress: 48 WhatsApp simulator orders survive recalculation, duplicate taps
       assert.equal(app.run('pending'),false);
       await app.say('13465-000');
     }
-    await app.say(i%3===0?'Pix':'Cartão');
+    await app.say(i%3===0?'Pix':delivery?'Débito na entrega':'Cartão');
     assert.equal(app.run('pending'),true,i);
     const old=app.run('pendingReviewId');
     app.run(`simulateReviewButton('${old}:edit')`);
@@ -456,6 +456,59 @@ test('stress: 48 WhatsApp simulator orders survive recalculation, duplicate taps
     assert.equal(saved[0].items.filter(item=>item.category==='Bebidas')[0].name,'Fanta Uva');
     assert.deepEqual(saved[0].items.filter(item=>item.category!=='Bebidas'),kitchen);
   }
+});
+
+test('delivery card needs a credit or debit choice and a revised quote when payment changes',async()=>{
+  const app=simulatedApp();
+  for(const message of ['1 Classic 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','Cartão']) await app.say(message);
+  assert.equal(app.run('pending'),false);
+  assert.match(app.run('chat.at(-1).t'),/crédito ou débito.*R\$ 2,00/);
+  await app.say('No crédito na entrega');
+  const old=app.run('pendingReviewId');
+  assert.match(app.run('chat.at(-1).t'),/Crédito na entrega\nMaquininha na entrega: R\$ 2,00\nTotal R\$ 36,80/);
+  await app.say('Pode ser Pix');
+  assert.match(app.run('chat.at(-1).t'),/Pix\nTotal R\$ 34,80/);
+  app.run(`simulateReviewButton('${old}:confirm')`);
+  assert.equal(app.run('orders.length'),0);
+  await app.say('Vou pagar no débito');
+  const current=app.run('pendingReviewId');
+  assert.match(app.run('chat.at(-1).t'),/Débito na entrega\nMaquininha na entrega: R\$ 2,00\nTotal R\$ 36,80/);
+  app.run(`simulateReviewButton('${current}:confirm');advance(1);advance(1)`);
+  assert.deepEqual(app.get('[orders[0].paymentFeeCents,orders[0].total,orders[0].stage]'),[200,36.8,3]);
+  assert.match(app.run('card(orders[0])'),/Solicitar moto com maquininha/);
+  app.run('advance(1)');
+  assert.deepEqual(app.get('[orders[0].stage,orders[0].requested,orders[0].dispatchNotice.info_antes_aceite]'),[3,true,'Levar maquininha para pagamento na entrega.']);
+  assert.match(app.run('orders[0].dispatchNotice.observacao_parada'),/débito/);
+  app.run('openDrinkEditor(1);drinkDraft.rows[0].quantity=2;saveDrinkEditor()');
+  assert.deepEqual(app.get('[orders[0].paymentFeeCents,orders[0].total]'),[200,44.7]);
+  assert.deepEqual(app.get("printJobs.filter(job=>['Caixa','Delivery'].includes(job.station)).map(job=>[job.paymentFeeCents,job.total])"),[[200,44.7],[200,44.7]]);
+  app.run('advance(1)');
+  assert.equal(app.run('orders[0].stage'),4);
+});
+
+test('PDV applies the card reader fee only to card paid at delivery and keeps older totals',()=>{
+  const app=simulatedApp();
+  for(const channel of ['Balcão','Mesa','Delivery'])for(const payment of ['Crédito','Débito','Pix','Dinheiro']){
+    app.run(`posChannel='${channel}';posPayment='${payment}';posTable='1';posAddress='Rua Teste, 42, Centro';setPosCep('13465-000');posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);posFinish()`);
+    const charged=channel==='Delivery' && ['Crédito','Débito'].includes(payment);
+    assert.deepEqual(app.get('[orders.at(-1).paymentFeeCents,orders.at(-1).total,Boolean(cardReaderDispatch(orders.at(-1)))]'),charged?[200,28.9,true]:[0,26.9,false]);
+  }
+  app.run("orders.push({id:99,channel:'Delivery',payment:'Cartão',stage:3,total:26.9});advance(99)");
+  assert.deepEqual(app.get('[orders.at(-1).total,orders.at(-1).dispatchNotice.info_antes_aceite]'),[26.9,'Levar maquininha para pagamento na entrega.']);
+});
+
+test('changing delivery card to cash removes the fee and courier card reader request',async()=>{
+  const app=simulatedApp();
+  for(const message of ['1 Classic 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','Crédito na entrega']) await app.say(message);
+  const cardSummary=app.run('pendingReviewId');
+  await app.say('Vou pagar em dinheiro');
+  assert.match(app.run('chat.at(-1).t'),/Dinheiro na entrega \(sem taxa de retorno\)\nTotal R\$ 34,80/);
+  app.run(`simulateReviewButton('${cardSummary}:confirm')`);
+  assert.equal(app.run('orders.length'),0);
+  const cashSummary=app.run('pendingReviewId');
+  app.run(`simulateReviewButton('${cashSummary}:confirm');advance(1);advance(1);advance(1)`);
+  assert.deepEqual(app.get('[orders[0].stage,orders[0].requested,orders[0].payment,orders[0].paymentFeeCents,orders[0].total,orders[0].dispatchNotice]'),[3,true,'Dinheiro',0,34.8,null]);
+  assert.equal(app.run('printJobs.find(job=>job.station==="Delivery").total'),34.8);
 });
 
 test('stress: 24 counter, table and delivery orders preserve confirmed items and stage rules',()=>{
