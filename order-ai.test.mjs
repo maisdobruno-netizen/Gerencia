@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {webcrypto} from 'node:crypto';
 import {test} from 'node:test';
 import {createContext,runInContext} from 'node:vm';
 import worker,{AIQuota} from './worker.mjs';
 import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTurn} from './order-ai.mjs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const workflow=readFileSync(new URL('./order-workflow.js',import.meta.url),'utf8');
 const seed=JSON.parse(html.match(/const menuSeed=(\[.*?\]);let menu=/s)[1]);
 const menu=validateCatalog(seed.map(p=>({id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,additions:p.additions.split(';').filter(Boolean).map(s=>{const [name,v]=s.split('|');return {name,cents:Math.round(Number(v)*100)}}),removals:p.removals.split(';').filter(Boolean),aliases:({1:['classic'],2:['bacon'],7:['batata'],9:['coca','coca-cola']})[p.id] || []})));
 const message='Dois Bacon Burger, um sem cheddar, uma batata e uma coca';
@@ -300,9 +302,10 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
     menu:seed,tab:'Pedidos',orders:[],queuePrint:order=>printed.push(order),
     localStorage:{setItem:(key,value)=>stored.set(key,value)},
     fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
-    AbortController,setTimeout,clearTimeout,FormData:class {constructor(fields){return new Map(Object.entries(fields));}},alert:msg=>{throw Error(msg);}
+    crypto:webcrypto,AbortController,setTimeout,clearTimeout,FormData:class {constructor(fields){return new Map(Object.entries(fields));}},alert:msg=>{throw Error(msg);}
   });
   runInContext(html.match(/function esc\(v\)\{.*?\}(?=function menuSave)/s)[0],sandbox);
+  runInContext(workflow,sandbox);
   runInContext(script,sandbox);
   await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
   assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
@@ -345,6 +348,177 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   assert.match(state.last.t,/Pedido #1 confirmado/);
   const [[order]]=Array.from(stored.values(),JSON.parse);
   assert.equal(order.cep,'13465-000');assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
+});
+
+function simulatedApp() {
+  const stored=new Map();
+  const elements=new Map();
+  const alerts=[];
+  let acceptDialog=true;
+  const clientEnv={...env,AI:{run:async()=>{throw Error('Unexpected model call in operational stress test');}}};
+  const box=createContext({
+    document:{querySelector:id=>{
+      if(!elements.has(id))elements.set(id,{innerHTML:'',value:''});
+      return elements.get(id);
+    },querySelectorAll:()=>[]},
+    localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
+    crypto:webcrypto,AbortController,setTimeout,clearTimeout,setInterval:()=>0,
+    fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
+    alert:message=>alerts.push(message),confirm:()=>acceptDialog
+  });
+  const run=code=>runInContext(code,box);
+  const [base,pos]=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),match=>match[1]);
+  run(base);
+  run(workflow);
+  run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
+  run(pos);
+  run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
+  return {run,alerts,stored,dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
+}
+
+test('long WhatsApp summaries retain every character before the final reply buttons',()=>{
+  const app=simulatedApp();
+  const summary='2× Classic sem queijo. 🍔\n'.repeat(280);
+  const messages=app.get(`reviewMessages(${JSON.stringify(summary)},'revision-1')`);
+  const button=messages.at(-1);
+  assert.equal(button.type,'interactive');
+  assert.equal(button.interactive.type,'button');
+  assert.deepEqual(button.interactive.action.buttons.map(b=>b.reply.title),['Confirmar pedido','Corrigir pedido']);
+  assert.ok(button.interactive.body.text.length<=1024);
+  assert.ok(messages.slice(0,-1).every(message=>message.text.body.length<=4096));
+  assert.equal(messages.slice(0,-1).map(message=>message.text.body).join(''),summary);
+});
+
+test('stress: 48 WhatsApp simulator orders survive recalculation, duplicate taps, beverage edits and handoff',async()=>{
+  for(let i=0;i<48;i++){
+    const app=simulatedApp();
+    const delivery=i%2===0;
+    const auto=i%4>=2;
+    app.run('auto='+auto);
+    await app.say(['2 Classic, 1 sem queijo e 1 coca','dois classics e uma coca','2 classic 1 coca'][i%3]);
+    await app.say(delivery?'Entrega':'Vou buscar');
+    if(delivery){
+      await app.say('Rua Teste, 42, Centro');
+      assert.equal(app.run('pending'),false);
+      await app.say('13465-000');
+    }
+    await app.say(i%3===0?'Pix':'Cartão');
+    assert.equal(app.run('pending'),true,i);
+    const old=app.run('pendingReviewId');
+    app.run(`simulateReviewButton('${old}:edit')`);
+    assert.equal(app.run('orders.length'),0);
+    app.run('chatReview()');
+    const current=app.run('pendingReviewId');
+    app.run(`simulateReviewButton('${old}:confirm')`);
+    assert.equal(app.run('orders.length'),0);
+    app.run(`for(let n=0;n<8;n++)simulateReviewButton('${current}:confirm')`);
+    assert.equal(app.run('orders.length'),1);
+    assert.equal(app.run('orders[0].stage'),auto?2:1);
+    const kitchen=app.get('orders[0].items.filter(item=>!isDrink(item))');
+    const beforeTotal=app.run('orders[0].total');
+    if(i%3===0 && !auto) app.run('advance(1)');
+    if(i%3===0 && app.run('orders[0].stage')===2) app.run('advance(1)');
+    const kitchenTickets=app.get("printJobs.filter(job=>['Chapa','Produção'].includes(job.station))");
+    if(i%3===0)app.run("printJobs.filter(job=>job.station==='Bar').forEach(job=>job.status='Impressão confirmada')");
+    await app.say('Tira o queijo de todos e troca a coca por uma Fanta');
+    assert.equal(app.run('basket.length'),0);
+    assert.deepEqual(app.get('orders[0].items.filter(item=>!isDrink(item))'),kitchen);
+    app.run('openDrinkEditor(1);drinkDraft.rows[0].productId=2;saveDrinkEditor()');
+    assert.match(app.alerts.at(-1),/bebida disponível/);
+    app.run('drinkDraft.rows[0].productId=11;menu.find(item=>item.id===11).price=8.9');
+    app.dialog(false);
+    app.run('saveDrinkEditor()');
+    assert.equal(app.run('orders[0].items.filter(isDrink)[0].productId'),9);
+    app.dialog(true);
+    app.run('saveDrinkEditor()');
+    assert.deepEqual(app.get('orders[0].items.filter(item=>!isDrink(item))'),kitchen);
+    assert.equal(app.run('orders[0].items.filter(isDrink)[0].name'),'Fanta Uva');
+    assert.equal(app.run('orders[0].total'),beforeTotal+1);
+    assert.deepEqual(app.get("printJobs.filter(job=>['Chapa','Produção'].includes(job.station))"),kitchenTickets);
+    if(app.run('orders[0].stage')===1)app.run('advance(1)');
+    const bar=app.get("printJobs.filter(job=>job.station==='Bar').at(-1)");
+    assert.equal(bar.items[0].name,'Fanta Uva');
+    if(i%3===0)assert.equal(bar.drinkUpdate,true);
+    if(app.run('orders[0].stage')===2)app.run('advance(1)');
+    app.run('openDrinkEditor(1);drinkDraft.rows[0].productId=12');
+    app.run('advance(1)');
+    if(delivery){
+      assert.deepEqual(app.get('[orders[0].stage,orders[0].requested,orders[0].eta]'),[3,true,null]);
+      assert.equal(app.run('canEditDrinks(orders[0])'),true);
+      app.run('advance(1)');
+      assert.deepEqual(app.get('[orders[0].stage,orders[0].eta]'),[4,10]);
+      app.run('advance(1)');
+    }
+    app.run('saveDrinkEditor()');
+    assert.match(app.alerts.at(-1),/pedido foi atualizado/);
+    const saved=JSON.parse(app.stored.get('gerencia-demo-v1'));
+    assert.equal(saved[0].stage,5);
+    assert.equal(saved[0].items.filter(item=>item.category==='Bebidas')[0].name,'Fanta Uva');
+    assert.deepEqual(saved[0].items.filter(item=>item.category!=='Bebidas'),kitchen);
+  }
+});
+
+test('stress: 24 counter, table and delivery orders preserve confirmed items and stage rules',()=>{
+  for(let i=0;i<24;i++){
+    const app=simulatedApp();
+    const channel=['Balcão','Mesa','Delivery'][i%3];
+    app.run(`posOpen();posChannel='${channel}';posItems=validateLocalCart([{productId:1,quantity:${i%4+1},adds:[],removes:['Queijo']},{productId:9,quantity:1,adds:[],removes:[]}])`);
+    if(channel!=='Balcão'){
+      app.run('posFinish()');
+      assert.equal(app.run('orders.length'),0);
+      app.run("posTable='2';posAddress='Rua Teste, 10, Centro';setPosCep('13465-000')");
+    }
+    app.run('posFinish()');
+    assert.equal(app.run('orders[0].channel'),channel);
+    assert.equal(app.run('orders[0].cep'),channel==='Delivery'?'13465-000':'');
+    app.run("menu.find(item=>item.id===1).category='Bebidas';openDrinkEditor(1);drinkDraft.rows[0].productId=1;saveDrinkEditor()");
+    assert.match(app.alerts.at(-1),/bebida disponível/);
+    app.run('drinkDraft.rows=[];saveDrinkEditor();advance(1);advance(1);advance(1)');
+    assert.equal(app.run('orders[0].items[0].category'),'Lanches');
+    assert.equal(app.run('orders[0].items.length'),1);
+    assert.deepEqual(app.get('orders[0].items[0].removes'),['Queijo']);
+    assert.equal(app.run('orders[0].stage'),channel==='Delivery'?3:5);
+    if(channel==='Delivery')app.run('advance(1);advance(1)');
+    assert.equal(app.run('orders[0].stage'),5);
+    assert.equal(app.run('printJobs.filter(job=>job.station==="Chapa").length'),1);
+  }
+});
+
+test('stress: 120 orders share a queue with unique orders and station tickets',()=>{
+  const app=simulatedApp();
+  for(let i=1;i<=120;i++){
+    const channel=['Balcão','Mesa','Delivery'][i%3];
+    app.run(`posChannel='${channel}';posTable='${i}';posAddress='Rua Teste, ${i}, Centro';setPosCep('13465-000');posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]},{productId:9,quantity:1,adds:[],removes:[]}]);posFinish();advance(${i})`);
+    if(i%4===0)app.run(`orders.find(order=>order.id===${i}).deadline=Date.now()-10`);
+    if(i%5===0)app.run(`advance(${i});advance(${i})`);
+  }
+  assert.equal(app.run('new Set(orders.map(order=>order.id)).size'),120);
+  assert.equal(app.run('orders.filter(order=>order.stage===2).length'),96);
+  assert.equal(app.run('orders.filter(order=>order.stage===3&&order.requested).length'),8);
+  assert.equal(app.run('orders.filter(order=>order.stage===4).length'),0);
+  app.run("tab='KDS';render()");
+  const shown=app.get("Array.from(screen.innerHTML.matchAll(/class=\"number\">#(\\d+)/g),match=>Number(match[1]))");
+  const queue=app.get('orders.filter(order=>order.stage===2)');
+  const expectedPriority=queue.filter(order=>order.deadline<Date.now()).length;
+  assert.equal(shown.length,96);
+  assert.ok(shown.slice(0,expectedPriority).every(id=>queue.find(order=>order.id===id).deadline<Date.now()));
+  const originalJobs=app.get('printJobs');
+  assert.equal(new Set(originalJobs.map(job=>job.id)).size,originalJobs.length);
+  assert.equal(new Set(originalJobs.map(job=>job.orderId+":"+job.station)).size,originalJobs.length);
+});
+
+test('pending drink tickets are refreshed and printed tickets get a drinks-only correction',()=>{
+  const app=simulatedApp();
+  app.run("posChannel='Balcão';posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);posFinish();advance(1);openDrinkEditor(1);drinkDraft.rows.push({index:null,productId:11,quantity:2});saveDrinkEditor()");
+  assert.deepEqual(app.get("printJobs.filter(job=>job.station==='Bar').at(-1).items.map(item=>[item.name,item.quantity])"),[['Fanta Uva',2]]);
+  app.run("printJobs.filter(job=>job.station==='Bar').at(-1).status='Impressão confirmada';openDrinkEditor(1);drinkDraft.rows=[];saveDrinkEditor()");
+  const bar=app.get("printJobs.filter(job=>job.station==='Bar')");
+  assert.equal(bar.length,2);
+  assert.equal(bar[0].items[0].quantity,2);
+  assert.equal(bar[1].drinkUpdate,true);
+  assert.equal(bar[1].beforeDrinks[0].name,'Fanta Uva');
+  assert.deepEqual(bar[1].items,[]);
+  assert.deepEqual(app.get("printJobs.filter(job=>job.station==='Caixa').at(-1).items.map(item=>item.name)"),['Classic Burger']);
 });
 
 test('stress: 30 variations of order splits preserve the exact item counts',()=>{
