@@ -64,6 +64,26 @@ export function explainAbsentSalad(c){
   const has=c.cart.some(x=>x.productId===p.id);
   return {cart:c.cart,channel:c.channel,address:c.address,payment:c.payment,question:has?'':'product',checkout:c.checkout,intent:'info',focus:[p.id],next:has?'':'clarify',changed:false,reply:'O '+p.name+' já vem sem salada, conforme nosso cardápio. '+(has?'Mantive seu pedido como está. Deseja mais alguma alteração?':'Você quer incluir esse lanche no pedido?')};
 }
+export function explicitRemoval(c){
+  const m=norm(c.message).replace(/[.!?]+$/,'');
+  const match=m.match(/^(?:quero\s+)?(?:tirar|retirar|remover)\s+(?:o\s+|a\s+)?(.+?)\s+(?:de|do|da)\s+(?:(\d+|um|uma|dois|duas|tres)\s+)?(.+)$/);
+  if(!match)return null;
+  const [,option,qty,target]=match;
+  const products=c.menu.filter(p=>[p.name,...p.aliases].some(a=>norm(a)===target));
+  if(products.length!==1)return null;
+  const p=products[0], removal=p.removals.find(a=>norm(a)===option);
+  if(!removal)return null;
+  const lines=c.cart.map((x,index)=>({x,index})).filter(v=>v.x.productId===p.id);
+  if(lines.length!==1)return null;
+  const {x,index}=lines[0];
+  const n=qty?({um:1,uma:1,dois:2,duas:2,tres:3}[qty]||Number(qty)):x.quantity===1?1:0;
+  if(!Number.isInteger(n)||n<1||n>x.quantity||x.adds.some(a=>norm(a.name)===norm(removal)))return null;
+  const base={productId:p.id,adds:x.adds.map(a=>a.name),removes:x.removes};
+  const modified={...base,quantity:n,removes:uniq([...x.removes,removal])};
+  const ops=n===x.quantity?[{type:'replace',index,...modified}]:[{type:'replace',index,...base,quantity:x.quantity-n},{type:'add',...modified}];
+  const result=applyDecision({intent:'change',ops,focusIds:[p.id],question:'',channel:'',address:'',payment:'',resolved:true},c);
+  return {...result,reply:createReply(result,c)};
+}
 export function interpret(data,menu,cart) {
   const message=clean(data.message,800);if(!message)fail();
   const history=Array.isArray(data.history)?data.history.slice(-16).map(x=>({role:x?.role==='customer'?'cliente':'atendente',text:clean(x?.text,400)})):[];
