@@ -12,6 +12,11 @@ function autoAcceptControl(){
 }
 const defaultClosedMessage='Olá! O Prensa está fechado no momento. Assim que reabrirmos, voltaremos a receber pedidos. Obrigado pela compreensão!';
 const storeAddress='Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060';
+function deliveryMapLink(order){
+  if(order.channel!=='Delivery'||!order.address||!order.cep)return '';
+  const params=new URLSearchParams({api:'1',origin:storeAddress,destination:order.address+', CEP '+order.cep+', Brasil',travelmode:'driving'});
+  return '<a class="store-map" href="https://www.google.com/maps/dir/?'+esc(params.toString())+'" target="_blank" rel="noopener">Ver entrega no Google Maps</a>';
+}
 const storeDays=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 const storeClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 let storeSettings={open:true,message:defaultClosedMessage,radius:8,hours:storeDays.map(()=>['','']),scheduled:false};
@@ -32,10 +37,10 @@ function storeIsOpen(){
 }
 function saveStoreSettings(open,form){
   const message=form.elements.closedMessage.value.trim();
-  const radius=Number(form.elements.storeRadius.value);
+  const radius=8;
   const scheduled=form.elements.useHours.checked;
   const hours=storeDays.map((_,i)=>[form.elements['from'+i].value,form.elements['to'+i].value]);
-  if(!message||message.length>1000||!Number.isFinite(radius)||radius<=0){alert('Revise a mensagem e informe um raio maior que zero.');return;}
+  if(!message||message.length>1000){alert('Revise a mensagem de fechamento.');return;}
   if(hours.some(([start,end])=>Boolean(start)!==Boolean(end)||(start&&start===end))||
     (scheduled&&!hours.some(([start])=>start))){alert('Preencha abertura e fechamento dos dias de funcionamento. Deixe os dois campos vazios nos dias fechados.');return;}
   const next={open,message,radius,scheduled,hours};
@@ -62,8 +67,8 @@ function storeSettingsPanel(){
         ${storeDays.map((name,i)=>`<div class="store-hours"><span>${name}</span><input type="time" name="from${i}" aria-label="Abertura de ${name}" value="${esc(storeSettings.hours[i][0])}"><input type="time" name="to${i}" aria-label="Fechamento de ${name}" value="${esc(storeSettings.hours[i][1])}"></div>`).join('')}
       </fieldset>
       <fieldset><legend>Área de entrega</legend>
-        <label>Raio em km <input type="number" min="0.1" max="100" step="0.1" name="storeRadius" value="${storeSettings.radius}" required></label>
-        <small>A validação da área aguarda a integração do mapa.</small>
+        <p>Raio máximo de entrega de 8 km</p>
+        <small>${aiStatus?.deliveryMap?.configured?'Validação automática pelo Google Maps':'Google Maps aguarda a chave de acesso'}</small>
         <a class="store-map" href="${esc(map)}" target="_blank" rel="noopener">Ver ponto de partida no Google Maps</a>
       </fieldset>
       <button type="submit">Salvar configurações</button>
@@ -119,11 +124,57 @@ function missingPaymentDetails(){return !payment||channel==='Delivery'&&payment=
 function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)){
   return JSON.stringify([items,channel,address,cep,payment,attachedReturnCoupon,quote]);
 }
+let checkedDeliveryArea=null;
+let deliveryAreaInFlight=null;
+function deliveryKey(address,cep){
+  return JSON.stringify([address.trim().toLocaleLowerCase('pt-BR'),cep]);
+}
+function deliveryAreaResult(address,cep){
+  return checkedDeliveryArea?.key===deliveryKey(address,cep)?checkedDeliveryArea.result:null;
+}
+async function fetchDeliveryArea(address,cep){
+  if(!aiToken)return {status:'unauthorized'};
+  const key=deliveryKey(address,cep);
+  if(deliveryAreaInFlight?.key===key)return deliveryAreaInFlight.promise;
+  const promise=(async()=>{
+    try{
+      const response=await fetch('/api/delivery/area',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify({address,cep}),signal:AbortSignal.timeout(12000)});
+      const result=await response.json();
+      if(!response.ok)return {status:result.error};
+      if(['inside','outside','address_not_found'].includes(result.status))checkedDeliveryArea={key,result};
+      return result;
+    }catch{return {status:'maps_unavailable'};}
+  })();
+  deliveryAreaInFlight={key,promise};
+  try{return await promise;}
+  finally{if(deliveryAreaInFlight?.promise===promise)deliveryAreaInFlight=null;}
+}
+function deliveryAreaMessage(result){
+  return ({
+    outside:'Esse endereço fica fora da nossa área de entrega de até 8 km. Você pode retirar no balcão.',
+    address_not_found:'O mapa não localizou esse endereço com segurança. Confira o endereço, o número e o CEP.',
+    unauthorized:'Conecte a chave do Gerência na aba Atendimento para validar a área de entrega.',
+    maps_not_configured:'O Google Maps ainda não está configurado. A entrega aguarda validação.'
+  })[result?.status]||'Não foi possível verificar a área de entrega agora. Tente novamente.';
+}
+async function validateChatDelivery(){
+  const key=deliveryKey(address,cep);
+  const epoch=aiEpoch;
+  const result=deliveryAreaResult(address,cep)??await fetchDeliveryArea(address,cep);
+  if(epoch!==aiEpoch||channel!=='Delivery'||deliveryKey(address,cep)!==key||confirmedChatOrderId!==null||pending)return;
+  if(result.status==='inside'){chatReview();return;}
+  const message=deliveryAreaMessage(result);
+  if(chat.at(-1)?.t!==message)say('Sistema',message);
+  refreshChat();
+}
 function chatReview(){
   if(aiBusy||confirmedChatOrderId!==null)return;
   if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}
   if(question){alert('Esclareça a dúvida do cliente antes de finalizar.');return;}
   if(!basket.length||!channel||missingDeliveryDetails()||missingPaymentDetails()){alert('Complete os itens, a modalidade, o endereço com CEP na entrega e a forma de pagamento.');return;}
+  if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
+    return validateChatDelivery();
+  }
   if(payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)){
     say('Sistema','O pagamento on-line depende da configuração de teste do PagBank.');refreshChat();return;
   }
@@ -169,6 +220,9 @@ function renderReviewButtons(buttons) {
 function finishChatOrder(){
   if(confirmedChatOrderId!==null || !pending)return;
   if(!storeIsOpen()){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
+  if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
+    clearReview();return chatReview();
+  }
   let quote,coupon;
   try{
     if(attachedReturnCoupon)orders=persistedOrderList();
@@ -294,9 +348,9 @@ async function chatSend(message){
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';payment=result.payment;question=result.question;checkout=!!result.checkout;
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
-    if(result.reply)say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
+    if(result.reply&&!(result.next==='review'&&channel==='Delivery'))say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
     aiBusy=false;
-    if(result.next==='review')chatReview();
+    if(result.next==='review')await chatReview();
   }catch(err){
     if(epoch!==aiEpoch)return;
     aiError=err.name==='AbortError'?'A resposta demorou demais. Tente novamente.':err.message;

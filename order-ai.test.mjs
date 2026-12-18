@@ -1,3 +1,4 @@
+import { checkDeliveryArea, deliveryDistanceKm } from './delivery-area.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,webcrypto} from 'node:crypto';
@@ -308,6 +309,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   runInContext(workflow,sandbox);
   runInContext(returnCoupons,sandbox);
   runInContext(script,sandbox);
+  runInContext("deliveryAreaResult=()=>({status:'inside',distanceKm:4})",sandbox);
   await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
   assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
   const say=async message=>{
@@ -351,7 +353,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   assert.equal(order.cep,'13465-000');assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
 });
 
-function simulatedApp(paymentEnv={}) {
+function simulatedApp(paymentEnv={},fixtureDelivery=true) {
   const stored=new Map();
   const elements=new Map();
   const alerts=[];
@@ -368,7 +370,7 @@ function simulatedApp(paymentEnv={}) {
       return elements.get(id);
     },querySelectorAll:()=>[]},
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
-    crypto:webcrypto,AbortController,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
+    crypto:webcrypto,AbortController,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
     fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
     alert:message=>alerts.push(message),confirm:()=>acceptDialog
   });
@@ -380,6 +382,7 @@ function simulatedApp(paymentEnv={}) {
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./online-payments.js',import.meta.url),'utf8'));
   run(pos);
+  if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4})");
   run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
   return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
@@ -887,4 +890,35 @@ test('automatic courier request waits for kitchen completion and collection rema
   assert.deepEqual(app.get('[orders[2].stage,Boolean(orders[2].requested)]'),[3,false]);
   app.run('advance(1)');
   assert.deepEqual(app.get("[orders[0].stage,orders[0].customerUpdates.at(-1).event]"),[4,'out_for_delivery']);
+});
+
+test('Google Maps radius includes 8 km and rejects greater distances and ambiguous addresses',async()=>{
+  const origin={lat:0,lng:0};
+  const point=km=>({lat:0,lng:km/6371.0088*180/Math.PI});
+  assert.ok(Math.abs(deliveryDistanceKm(origin,point(8))-8)<1e-10);
+  const lookup=(km,partial=false)=>async url=>{
+    const source=url.searchParams.get('address').includes('Paineiras');
+    return Response.json({status:'OK',results:[{
+      partial_match:!source&&partial,geometry:{location_type:'ROOFTOP',location:source?origin:point(km)},
+      address_components:[
+        {types:['postal_code'],long_name:source?'13468-060':'13465-000'},
+        {types:['street_number'],long_name:source?'225':'42'}
+      ]
+    }]});
+  };
+  for(const [km,status] of [[7.999,'inside'],[8,'inside'],[8.001,'outside']]){
+    assert.equal((await checkDeliveryArea('Rua Teste, 42','13465000','sandbox',lookup(km))).status,status);
+  }
+  assert.equal((await checkDeliveryArea('Rua Teste, 42','13465000','sandbox',lookup(4,true))).status,'address_not_found');
+});
+
+test('an out-of-area delivery cannot produce a customer confirmation in chat or POS',async()=>{
+  const app=simulatedApp({},false);
+  app.run("deliveryAreaResult=()=>({status:'outside',distanceKm:8.1});channel='Delivery';address='Rua Teste, 42';cep='13465000';payment='Pix';basket=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);");
+  await app.run('chatReview()');
+  assert.equal(app.run('pending'),false);
+  assert.match(app.run('chat.at(-1).t'),/fora da nossa área/);
+  await app.run("tab='PDV';posChannel='Delivery';posAddress=address;posCep=cep;posItems=basket;posFinish()");
+  assert.equal(app.run('orders.length'),0);
+  assert.match(app.alerts.at(-1),/fora da nossa área/);
 });

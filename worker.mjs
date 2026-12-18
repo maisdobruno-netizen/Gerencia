@@ -1,3 +1,4 @@
+import { checkDeliveryArea } from './delivery-area.mjs';
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
 import { pagBankStatus, paymentIdPattern, verifiedPagBankNotification } from './pagbank.mjs';
 export { PagBankCheckout } from './pagbank.mjs';
@@ -228,14 +229,27 @@ async function payments(request,env,url) {
   if(request.method==='GET' && paymentIdPattern.test(id))return paymentActor(env,id).fetch('https://pagbank.internal/status');
   return json({error:'not_found'},404);
 }
+async function deliveryArea(request,env,url){
+  if(request.method!=='POST')return json({error:'not_found'},404);
+  if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
+  if(!await authorized(request,env))return json({error:'unauthorized'},401);
+  if(!env.GOOGLE_MAPS_SERVER_KEY)return json({error:'maps_not_configured'},503);
+  let data;
+  try{data=await boundedBody(request);}catch{return json({error:'invalid_address'},400);}
+  if(typeof data?.address!=='string'||data.address.trim().length<3||data.address.length>300||
+    typeof data.cep!=='string'||!/^\d{8}$/.test(data.cep)||data.cep==='00000000')return json({error:'invalid_address'},400);
+  try{return json(await checkDeliveryArea(data.address.trim(),data.cep,env.GOOGLE_MAPS_SERVER_KEY));}
+  catch{return json({error:'maps_unavailable'},502);}
+}
 export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if(url.pathname==='/api/delivery/area')return deliveryArea(request,env,url);
     if(url.pathname.startsWith('/api/pagbank/'))return payments(request,env,url);
     if(url.pathname==='/api/ai/status' && request.method==='GET') {
       const available=configured(env);
-      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:null,version:'workers-ai-v1',revision:REVISION,pagBank:pagBankStatus(env)};
+      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:null,version:'workers-ai-v1',revision:REVISION,deliveryMap:{configured:Boolean(env.GOOGLE_MAPS_SERVER_KEY),limitKm:8},pagBank:pagBankStatus(env)};
       const check=url.searchParams.get('check');
       if(check==='cart') status.cartCheck=checkCartFlow();
       if(check==='delivery') status.deliveryCheck=checkCartFlow(true);
