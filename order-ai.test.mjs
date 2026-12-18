@@ -116,12 +116,11 @@ test('real Worker routing with controlled model mock, access and quota',async()=
   r=await worker.fetch(mockReq('/api/ai/chat',false,data),env);assert.equal(r.status,401);
   r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,GERENCIA_AI_TOKEN:undefined});assert.equal(r.status,503);
   r=await worker.fetch(mockReq('/api/ai/chat',true,data),env);assert.equal(r.status,200);assert.equal((await r.json()).cart[0].name,'Bacon Burger');
-  r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:429})})}});assert.equal(r.status,429);
-});
-test('quota never permits more than 50 calls a day',async()=>{
-  let data={};const quota=new AIQuota({storage:{transaction:fn=>fn({get:async k=>data[k],put:async(k,v)=>{data[k]=v;}})}});
-  for(let i=0;i<50;i++)assert.equal((await quota.fetch()).status,204);
-  assert.equal((await quota.fetch()).status,429);
+  const exhaustedLegacyQuota={idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:429})})};
+  for(let i=0;i<51;i++){
+    r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,AI_QUOTA:exhaustedLegacyQuota});
+    assert.equal(r.status,200);
+  }
 });
 
 test('compact order consumes every item, even with neither comma nor conjunction',()=>{

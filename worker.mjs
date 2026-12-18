@@ -4,7 +4,6 @@ export { PagBankCheckout } from './pagbank.mjs';
 
 const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
 const MODEL = '@cf/openai/gpt-oss-120b';
-const DAILY_LIMIT = 50;
 const REVISION = 'delivery-card-reader-1';
 const COMPARISON_KEY = 'compare:prensa-catalog-v1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
@@ -26,26 +25,16 @@ const getQuota = env => env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-gl
 export class AIQuota {
   constructor(ctx,env) {this.ctx=ctx;this.env=env;}
   async fetch(request) {
-    const path = request ? new URL(request.url).pathname : '/reserve';
+    const path = new URL(request.url).pathname;
     const comparison = path==='/compare';
-    const probe = path==='/probe' || comparison;
+    if(path!=='/probe' && !comparison)return new Response(null,{status:404});
     const probeKey = comparison ? COMPARISON_KEY : path+':'+REVISION;
-    const day = new Date().toISOString().slice(0,10);
     const permit = await this.ctx.storage.transaction(async txn => {
-      if (probe) {
-        const prior = await txn.get(probeKey);
-        if (prior) return prior;
-        // A fixed, single-run check does not take requests away from the simulator.
-        await txn.put(probeKey,{status:'running'});
-        return {status:'reserved'};
-      }
-      const value = await txn.get('quota');
-      const count = value?.day === day ? value.count : 0;
-      if (count >= DAILY_LIMIT) return {status:'daily_limit'};
-      await txn.put('quota',{day,count:count+1});
+      const prior = await txn.get(probeKey);
+      if (prior) return prior;
+      await txn.put(probeKey,{status:'running'});
       return {status:'reserved'};
     });
-    if (!probe) return new Response(null,{status:permit.status==='reserved'?204:429});
     if (permit.status!=='reserved') return json(permit);
     const result = comparison ? await compareModelFlow(this.env) : await checkModelFlow(this.env);
     await this.ctx.storage.put(probeKey,result);
@@ -246,7 +235,7 @@ export default {
     if(url.pathname.startsWith('/api/pagbank/'))return payments(request,env,url);
     if(url.pathname==='/api/ai/status' && request.method==='GET') {
       const available=configured(env);
-      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:REVISION,pagBank:pagBankStatus(env)};
+      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:null,version:'workers-ai-v1',revision:REVISION,pagBank:pagBankStatus(env)};
       const check=url.searchParams.get('check');
       if(check==='cart') status.cartCheck=checkCartFlow();
       if(check==='delivery') status.deliveryCheck=checkCartFlow(true);
@@ -274,9 +263,6 @@ export default {
     try {
       const known=knownTurn(context);
       if(known)return json({...known,model:MODEL});
-      const permit=await getQuota(env).fetch('https://quota.internal/reserve',{method:'POST'});
-      if(permit.status===429) return json({error:'daily_limit'},429);
-      if(!permit.ok) throw Error('quota_unavailable');
       const {result,error}=await modelTurn(env,context);
       if(error==='provider') return json({error:'ai_unavailable'},502);
       if(error) return json({cart:context.cart,channel:context.channel,address:context.address,cep:context.cep,payment:context.payment,question:context.question||'general',checkout:context.checkout,intent:'clarify',focus:[],next:'clarify',changed:false,reply:'Mantive seu pedido como estava. Pode dizer de outro jeito o que você quer fazer agora?',model:MODEL});

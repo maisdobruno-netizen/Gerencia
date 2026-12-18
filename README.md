@@ -10,7 +10,7 @@ Implantação do Cloudflare Worker **gerencia** com `npx wrangler deploy` na rai
 3. Depois da publicação, abra a aba Atendimento, clique em Verificar conexão e informe a mesma chave em Conectar IA. A chave ficará apenas na memória da página.
 4. Use somente dados fictícios no ambiente de testes.
 
-O simulador usa `@cf/openai/gpt-oss-120b`. O Worker limita o atendimento a 50 chamadas por dia UTC. Outros Workers podem consumir a mesma cota da conta. Se a IA estiver indisponível, assuma o atendimento manual.
+O simulador usa `@cf/openai/gpt-oss-120b`. O atendimento usa a cota do plano Workers AI da Cloudflare. Outros Workers podem consumir a mesma cota da conta. Se a IA estiver indisponível, assuma o atendimento manual.
 
 Teste automatizado local: `node --test order-ai.test.mjs`. O teste usa uma resposta simulada do modelo para verificar regras e autenticação, não chama o serviço de IA real. A validação real depende de publicação e configuração da chave.
 
