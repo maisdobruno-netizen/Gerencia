@@ -2,6 +2,7 @@ import { interpret, validateCatalog, validateCart, applyDecision, createReply, k
 
 const MODEL = '@cf/zai-org/glm-4.7-flash';
 const DAILY_LIMIT = 50;
+const REVISION = 'chat-context-1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
@@ -16,32 +17,56 @@ async function authorized(request, env) {
   for (let i=0;i<a.length;i++) diff |= a[i]^b[i];
   return diff === 0;
 }
+const getQuota = env => env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-global'));
+
 export class AIQuota {
-  constructor(ctx) {this.ctx=ctx;}
-  async fetch() {
+  constructor(ctx,env) {this.ctx=ctx;this.env=env;}
+  async fetch(request) {
+    const probe = request && new URL(request.url).pathname==='/probe';
+    const probeKey = 'model-check:'+REVISION;
     const day = new Date().toISOString().slice(0,10);
-    const allowed = await this.ctx.storage.transaction(async txn => {
+    const permit = await this.ctx.storage.transaction(async txn => {
+      if (probe) {
+        const prior = await txn.get(probeKey);
+        if (prior) return prior;
+      }
       const value = await txn.get('quota');
       const count = value?.day === day ? value.count : 0;
-      if (count >= DAILY_LIMIT) return false;
-      await txn.put('quota',{day,count:count+1});
-      return true;
+      const calls = probe ? 2 : 1;
+      if (count+calls > DAILY_LIMIT) return {status:'daily_limit'};
+      await txn.put('quota',{day,count:count+calls});
+      if (probe) await txn.put(probeKey,{status:'running'});
+      return {status:'reserved'};
     });
-    return new Response(null,{status:allowed?204:429});
+    if (!probe) return new Response(null,{status:permit.status==='reserved'?204:429});
+    if (permit.status!=='reserved') return json(permit);
+    const checks = await checkModelFlow(this.env);
+    const result = {status:checks.order==='pass' && checks.correction==='pass'?'passed':'failed',...checks};
+    await this.ctx.storage.put(probeKey,result);
+    return json(result);
   }
 }
-// Readiness check uses fixed data, with no model calls, order writes, or user input.
-function checkCartFlow(delivery=false) {
-  const menu = validateCatalog([
+
+function probeMenu() {
+  return validateCatalog([
     {id:1,name:'Classic Burger',category:'Lanches',priceCents:2690,removals:['Queijo'],additions:[],aliases:['classic']},
+    {id:2,name:'Bacon Burger',category:'Lanches',priceCents:3190,removals:[],additions:[],aliases:['bacon']},
     {id:9,name:'Refrigerante cola',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['coca']}
   ]);
+}
+
+// Readiness checks use fixed data and never create an order.
+function checkCartFlow(delivery=false) {
+  const menu = probeMenu();
   const split = knownTurn(interpret({message:'Quero 2 classic, 1 sem queijo e 1 coca'},menu,[]));
   if (delivery) {
+    const order=knownTurn(interpret({message:'2 Classic 1 bacon.'},menu,[]));
+    const choice=knownTurn(interpret({message:'Entrega',history:[{role:'assistant',text:order.reply}]},menu,order.cart));
     const base={cart:split.cart,channel:'Delivery',checkout:true,payment:'Pix'};
     const partial=knownTurn(interpret({...base,message:'Rua Teste, 42, Centro'},menu,split.cart));
     const complete=knownTurn(interpret({...base,address:partial.address,message:'13465-000'},menu,split.cart));
-    return partial.next==='cep' && !partial.cep && complete.next==='review' && complete.cep==='13465000';
+    return choice?.next==='address' && JSON.stringify(choice.cart)===JSON.stringify(order.cart)
+      && partial.next==='cep' && !partial.cep && complete.next==='review' && complete.cep==='13465000';
   }
   const incorrect = validateCart([
     {productId:1,quantity:2,adds:[],removes:['Queijo']},
@@ -51,6 +76,48 @@ function checkCartFlow(delivery=false) {
   const expected = [[1,1,[]],[1,1,['Queijo']],[9,1,[]]].map(row=>JSON.stringify(row)).sort();
   const matches = turn => JSON.stringify(turn?.cart.map(row=>JSON.stringify([row.productId,row.quantity,row.removes])).sort())===JSON.stringify(expected);
   return matches(split) && matches(corrected);
+}
+
+async function modelTurn(env,context) {
+  let inference;
+  try {
+    inference=await env.AI.run(MODEL,{messages:context.messages,temperature:0.1,max_completion_tokens:1600,response_format:{type:'json_object'},chat_template_kwargs:{enable_thinking:false},store:false});
+  } catch {return {error:'provider'};}
+  const raw=inference?.choices?.[0]?.message?.content ?? inference?.response;
+  let decision;
+  try {
+    decision=typeof raw==='string'?JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'')):raw;
+    if (!decision || typeof decision!=='object' || Array.isArray(decision)) return {error:'format'};
+  } catch {return {error:'format'};}
+  try {
+    // Apply neutral defaults to omitted metadata. Every supplied operation still goes through catalog validation.
+    const result=applyDecision({ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false,...decision},context);
+    return {result:{...result,reply:createReply(result,context)}};
+  } catch {return {error:'validation'};}
+}
+
+async function checkModelFlow(env) {
+  const menu=probeMenu();
+  const rows = cart => cart.map(row=>JSON.stringify([row.productId,row.quantity,row.removes])).sort().join('|');
+  const check = async (data,cart,expected) => {
+    const context=interpret(data,menu,validateCart(cart,menu));
+    if (knownTurn(context)) return 'fixture';
+    const {result,error}=await modelTurn(env,context);
+    if (error) return error;
+    return rows(result.cart)===rows(expected) && !result.question && !result.reply.includes('R$') ? 'pass' : 'unexpected';
+  };
+  const line=(productId,quantity,removes=[])=>({productId,quantity,removes,adds:[]});
+  const order=[line(1,2),line(9,1)];
+  const history=[
+    {role:'customer',text:'Me vê dois Classic e uma coca'},
+    {role:'assistant',text:'Anotei 2× Classic Burger e 1× Refrigerante cola. Vai querer algum acompanhamento?'}
+  ];
+  const [orderCheck,correction] = await Promise.all([
+    check({message:'Bateu a fome por aqui. Será que dá pra mandar dois Classic e uma coca?'},[],order),
+    check({message:'Mudei de ideia, o meu Classic pode vir sem queijo? O da outra pessoa continua normal.',history},order,
+      [line(1,1,['Queijo']),line(1,1),line(9,1)])
+  ]);
+  return {order:orderCheck,correction};
 }
 
 async function boundedBody(request) {
@@ -71,7 +138,20 @@ export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:'delivery-cep-1',...(url.searchParams.get('check')==='cart'?{cartCheck:checkCartFlow()}:{}),...(url.searchParams.get('check')==='delivery'?{deliveryCheck:checkCartFlow(true)}:{})});
+    if(url.pathname==='/api/ai/status' && request.method==='GET') {
+      const available=configured(env);
+      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:REVISION};
+      const check=url.searchParams.get('check');
+      if(check==='cart') status.cartCheck=checkCartFlow();
+      if(check==='delivery') status.deliveryCheck=checkCartFlow(true);
+      if(check==='model' && available) {
+        try {
+          const response=await getQuota(env).fetch('https://quota.internal/probe',{method:'POST'});
+          status.modelCheck=response.ok ? await response.json() : {status:'unavailable'};
+        } catch {status.modelCheck={status:'unavailable'};}
+      }
+      return json(status);
+    }
     if(url.pathname!=='/api/ai/chat' || request.method!=='POST') return json({error:'not_found'},404);
     if(request.headers.get('origin') && request.headers.get('origin')!==url.origin) return json({error:'origin_not_allowed'},403);
     if(!configured(env)) return json({error:'not_configured'},503);
@@ -86,22 +166,13 @@ export default {
     try {
       const known=knownTurn(context);
       if(known)return json({...known,model:MODEL});
-      const quota=env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-global'));
-      const permit=await quota.fetch('https://quota.internal/reserve',{method:'POST'});
+      const permit=await getQuota(env).fetch('https://quota.internal/reserve',{method:'POST'});
       if(permit.status===429) return json({error:'daily_limit'},429);
       if(!permit.ok) throw Error('quota_unavailable');
-      const inference=await env.AI.run(MODEL,{messages:context.messages,temperature:0.1, max_completion_tokens:1600,response_format:{type:'json_object'},chat_template_kwargs:{enable_thinking:false},store:false});
-      const raw=inference?.choices?.[0]?.message?.content ?? inference?.response;
-      if(!raw) throw Error('empty_model_response');
-      let result;
-      try {
-        const decision=typeof raw==='string'?JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'')):raw;
-        result=applyDecision(decision,context);
-      } catch {
-        // Never trust malformed JSON or unsupported menu options.
-        return json({cart:context.cart,channel:context.channel,address:context.address,cep:context.cep,payment:context.payment,question:context.question||'general',checkout:context.checkout,intent:'clarify',focus:[],next:'clarify',changed:false,reply:'Não consegui identificar com segurança todos os detalhes. Pode confirmar o nome do item e as alterações que você quer?',model:MODEL});
-      }
-      return json({...result,reply:createReply(result,context),model:MODEL});
+      const {result,error}=await modelTurn(env,context);
+      if(error==='provider') return json({error:'ai_unavailable'},502);
+      if(error) return json({cart:context.cart,channel:context.channel,address:context.address,cep:context.cep,payment:context.payment,question:context.question||'general',checkout:context.checkout,intent:'clarify',focus:[],next:'clarify',changed:false,reply:'Mantive seu pedido como estava. Pode dizer de outro jeito o que você quer fazer agora?',model:MODEL});
+      return json({...result,model:MODEL});
     } catch (error) {
       // Never log the conversation or credentials.
       console.warn('Gerencia AI request failed',error?.name || 'Error');
