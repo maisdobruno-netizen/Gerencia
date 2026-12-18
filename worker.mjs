@@ -2,7 +2,7 @@ import { interpret, validateCatalog, validateCart, applyDecision, createReply, k
 
 const MODEL = '@cf/zai-org/glm-4.7-flash';
 const DAILY_LIMIT = 50;
-const REVISION = 'chat-context-4';
+const REVISION = 'chat-context-5';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
@@ -41,7 +41,7 @@ export class AIQuota {
     if (!probe) return new Response(null,{status:permit.status==='reserved'?204:429});
     if (permit.status!=='reserved') return json(permit);
     const checks = await checkModelFlow(this.env);
-    const result = {status:checks.order==='pass' && checks.correction==='pass'?'passed':'failed',...checks};
+    const result = {status:checks.order==='pass' && checks.followup==='pass'?'passed':'failed',...checks};
     await this.ctx.storage.put(probeKey,result);
     return json(result);
   }
@@ -51,7 +51,7 @@ function probeMenu() {
   return validateCatalog([
     {id:1,name:'Classic Burger',category:'Lanches',priceCents:2690,removals:['Queijo'],additions:[],aliases:['classic']},
     {id:2,name:'Bacon Burger',category:'Lanches',priceCents:3190,removals:[],additions:[],aliases:['bacon']},
-    {id:9,name:'Refrigerante cola',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['coca']}
+    {id:9,name:'Refrigerante cola',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['coca','coca-cola']}
   ]);
 }
 
@@ -64,6 +64,7 @@ function checkCartFlow(delivery=false) {
     const choice=knownTurn(interpret({message:'Entrega',history:[{role:'assistant',text:order.reply}]},menu,order.cart));
     const corrected=knownTurn(interpret({message:'Mudei de ideia, o meu Classic pode vir sem queijo? O da outra pessoa continua normal.'},menu,order.cart));
     const reduced=knownTurn(interpret({message:'Pensando melhor, vou ficar com um Classic só. O bacon pode ficar no pedido.'},menu,order.cart));
+    const canceled=knownTurn(interpret({message:'Repensei aqui. Cancele uma das duas unidades de Classic, mantenha o Bacon.',history:[]},menu,order.cart));
     const classicRows=corrected?.cart.filter(row=>row.productId===1) ?? [];
     const keptBacon=corrected?.cart.find(row=>row.productId===2)?.quantity===1;
     const base={cart:split.cart,channel:'Delivery',checkout:true,payment:'Pix'};
@@ -72,6 +73,7 @@ function checkCartFlow(delivery=false) {
     return choice?.next==='address' && JSON.stringify(choice.cart)===JSON.stringify(order.cart)
       && classicRows.length===2 && classicRows.every(row=>row.quantity===1) && classicRows.flatMap(row=>row.removes).join()==='Queijo' && keptBacon
       && reduced?.cart.length===2 && reduced.cart.every(row=>row.quantity===1)
+      && JSON.stringify(canceled?.cart)===JSON.stringify(reduced?.cart)
       && partial.next==='cep' && !partial.cep && complete.next==='review' && complete.cep==='13465000';
   }
   const incorrect = validateCart([
@@ -123,12 +125,12 @@ async function checkModelFlow(env) {
     {role:'customer',text:'Me vê dois Classic e uma coca'},
     {role:'assistant',text:'Anotei 2× Classic Burger e 1× Refrigerante cola. Vai querer algum acompanhamento?'}
   ];
-  const [orderCheck,correction] = await Promise.all([
+  const [orderCheck,followup] = await Promise.all([
     check({message:'Bateu a fome por aqui. Será que dá pra mandar dois Classic e uma coca?'},[],order),
-    check({message:'Repensei aqui. Cancele uma das duas unidades de Classic, mantenha a Coca-Cola.',history},order,
-      [line(1,1),line(9,1)])
+    check({message:'Tem como colocar um Bacon Burger junto? Bateu vontade de experimentar também.',history},order,
+      [...order,line(2,1)])
   ]);
-  return {order:orderCheck,correction};
+  return {order:orderCheck,followup};
 }
 
 async function boundedBody(request) {

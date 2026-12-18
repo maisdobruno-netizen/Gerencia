@@ -375,7 +375,8 @@ function checkoutAnswer(c) {
 
 function adjustQuantity(c) {
   const message=wording(c.message).replace(/[.!]+$/,'');
-  const request=message.match(/^(?:(?:pensando melhor|na verdade|mudei de ideia),? )?(?:(?:vou|quero) ficar com (?:so |apenas )?|(?:deixa|deixe|pode deixar) (?:so|apenas) )(\w+) (.+?)(?: so)?(?:[.,;] (?:a|o|as|os) (.+?) (?:fica|ficam|pode ficar|podem ficar|continua|continuam)(?: no pedido| normal| como esta)?)?$/);
+  const reduction=message.match(/^(?:(?:repensei aqui|pensando melhor|na verdade|mudei de ideia)[.,]? )?(?:cancela|cancele|tira|tire|retira|retire|remove|remova) (\w+) (?:dos|das) (?:\w+ unidades? d[eo] )?(.+?)(?:[.,;] (?:mantem|mantenha|deixa|deixe) (?:a|o|as|os) (.+?)(?: no pedido)?)?$/);
+  const request=reduction || message.match(/^(?:(?:pensando melhor|na verdade|mudei de ideia),? )?(?:(?:vou|quero) ficar com (?:so |apenas )?|(?:deixa|deixe|pode deixar) (?:so|apenas) )(\w+) (.+?)(?: so)?(?:[.,;] (?:a|o|as|os) (.+?) (?:fica|ficam|pode ficar|podem ficar|continua|continuam)(?: no pedido| normal| como esta)?)?$/);
   if (!request) return null;
   const [,count,name,kept]=request;
   const quantity=quantityOf(count);
@@ -391,8 +392,12 @@ function adjustQuantity(c) {
   if (indices.length!==1) return null;
   const [index]=indices;
   const row=c.cart[index];
-  if (quantity===row.quantity) return respond(c,decision('info'), 'Já está anotado '+quantity+'× '+row.name+'. Mantive o restante do pedido.');
-  return respond(c,decision('change',{ops:[{type:'replace',index,quantity}]}));
+  const remaining=reduction ? row.quantity-quantity : quantity;
+  if (remaining<0) return respond(c,decision('clarify',{question:'quantity',focusIds:[row.productId]}),
+    'Seu pedido tem '+row.quantity+'× '+row.name+'. Quantas unidades você quer retirar?');
+  if (remaining===row.quantity) return respond(c,decision('info'), 'Já está anotado '+quantity+'× '+row.name+'. Mantive o restante do pedido.');
+  const operation=remaining ? {type:'replace',index,quantity:remaining} : {type:'remove',index};
+  return respond(c,decision('change',{ops:[operation]}));
 }
 
 export function knownTurn(c) {
@@ -439,7 +444,9 @@ export function applyDecision(d,c){
   if(d.ops.length && (declineWords.test(replyText(c.message)) || /^(?:sim|ok|obrigado|obrigada)$/.test(replyText(c.message))))fail();
   const resultCart=cart.filter((_,i)=>!removed.has(i)).concat(appended);if(resultCart.length>30)fail();
   // Ingredient-only edits must preserve quantities for every product.
-  if(c.cart.length && /^(?:(?:quero|pode|da pra) )?(?:tirar|tira|retirar|retira|remover|remove)\b/.test(norm(c.message)) && !/\b(?:adicionar|acrescentar|trocar|cancelar|inclui|incluir|mais|tambem)\b/.test(norm(c.message)) && d.ops.length){
+  const text=norm(c.message);
+  const removesUnits=/^(?:tira|retira|remove) \w+ (?:dos|das)\b/.test(text) && !/\bsem\b/.test(text);
+  if(c.cart.length && d.ops.length && !removesUnits && /^(?:(?:quero|pode|da pra) )?(?:tirar|tira|retirar|retira|remover|remove)\b/.test(text) && !/\b(?:adicionar|acrescentar|trocar|cancelar|inclui|incluir|mais|tambem)\b/.test(text)){
     const counts=a=>JSON.stringify(Object.entries(a.reduce((m,x)=>(m[x.productId]=(m[x.productId]||0)+x.quantity,m),{})).sort());
     if(counts(c.cart)!==counts(resultCart))fail();
   }
