@@ -46,6 +46,7 @@ intent: greeting, menu, price (somente se perguntarem preço), info (ingrediente
 ops: [] ou add, modify, replace, remove. add exige productId e quantity. replace exige index (índice da linha do cart, começa em 0) e os campos que mudam. remove exige index. adds e removes são listas dos nomes EXATOS das opções cadastradas. Nunca altere linhas intocadas. Para um novo pedido com duas unidades diferentes, use duas operações add. Se quiser cancelar todo pedido, intent cancel e ops vazias. Não altere cart para cumprimentos, perguntas informativas, menu ou preço. Nunca confirme pedido.
 Para alterar opções de unidades JÁ no cart, use UMA operação modify com index, quantity (quantas unidades alterar) e adds/removes com as opções finais das unidades alteradas. O sistema mantém as unidades restantes. Exemplo com dois Classic na linha 0, para deixar apenas um sem queijo: {"intent":"change","ops":[{"type":"modify","index":0,"quantity":1,"removes":["Queijo"]}]}. Não use add para esse tipo de correção. Conserve opções anteriores que o cliente não pediu para mudar. Para "tirar salada", verifique a ficha do produto mencionado, não confunda com Salada Burger. Se não contém alface, tomate ou salada, não altere o carrinho: intent info, focusIds do produto, question vazia, resolved true. Se contém e as retiradas estão cadastradas, use os nomes exatos (Alface, Tomate etc.), nunca o termo genérico Salada se não cadastrado. Não invente ingredientes.
 Se o mesmo produto aparece em uma linha com unidades idênticas, "o meu sem queijo, o outro normal" identifica uma unidade sem queijo. Se o cliente pede para ficar com uma única unidade de um produto que já está no carrinho, use replace com quantity 1 na linha desse produto. Mantenha as outras linhas.
+O cart é a fonte de verdade dos itens atuais. Para a mensagem "Vou ficar só com um desses Classics, mantém a coca", com dois Classic na linha 0 e uma coca na linha 1, retorne {"intent":"change","ops":[{"type":"replace","index":0,"quantity":1}]}. "Mantém a coca" é para não alterar a linha da coca. Cancelar uma unidade tem intent change e reduz a quantidade dessa linha. Intent cancel é reservado ao cancelamento do pedido inteiro. Não reenvie a lista completa de itens nem transforme redução de quantidade em add.
 Use IDs EXCLUSIVAMENTE do cardápio disponível. Não transforme produto desconhecido em outro parecido; se houver dúvida sobre marca, tamanho, item ou opção, use question apropriada e NÃO aplique a parte ambígua. Pode registrar parte clara. Se disser "coca" e a ficha oferecer alias coca, use esse ID, não prometa marca.
 focusIds: IDs existentes relevantes à dúvida, consulta ou alternativa. Se perguntarem de um único item, apenas ele. question: "" quando claro, ou product, quantity, option, target, availability, general, brand, payment, address, channel. Se houver termo desconhecido, option ou product. Nunca ofereça opções não cadastradas. resolved=true apenas se esta mensagem efetivamente esclarece a dúvida pendente anterior; caso ainda haja dúvida, retorne question. "sim" sozinho responde à última pergunta; não adivinhe detalhes.
 channel: Delivery ou Balcão se o cliente informou, senão ""; address: trecho literal da mensagem ATUAL que é o endereço informado, senão ""; payment: Pix, Cartão, Dinheiro se informado, senão "". Não invente esses dados. Se já há itens e o cliente informar a modalidade sem pedir mais itens, use intent checkout, mesmo se a última pergunta oferecia extras. "Não" a uma oferta de extras encerra a seleção de itens. Se o cliente apenas informa uma modalidade, endereço ou pagamento, ops deve ficar vazio.
@@ -372,8 +373,30 @@ function checkoutAnswer(c) {
   return null;
 }
 
+function adjustQuantity(c) {
+  const message=wording(c.message).replace(/[.!]+$/,'');
+  const request=message.match(/^(?:(?:pensando melhor|na verdade|mudei de ideia),? )?(?:(?:vou|quero) ficar com (?:so |apenas )?|(?:deixa|deixe|pode deixar) (?:so|apenas) )(\w+) (.+?)(?: so)?(?:[.,;] (?:a|o|as|os) (.+?) (?:fica|ficam|pode ficar|podem ficar|continua|continuam)(?: no pedido| normal| como esta)?)?$/);
+  if (!request) return null;
+  const [,count,name,kept]=request;
+  const quantity=quantityOf(count);
+  if (!isInt(quantity,1,99)) return null;
+  const names=catalogNames(c.menu);
+  const [product,...otherProducts]=productFor(name,names);
+  if (!product || otherProducts.length) return null;
+  if (kept) {
+    const keep=productFor(kept,names);
+    if (keep.length!==1 || !c.cart.some(row=>row.productId===keep[0].id) || keep[0].id===product.id) return null;
+  }
+  const indices=c.cart.flatMap((row,index)=>row.productId===product.id?[index]:[]);
+  if (indices.length!==1) return null;
+  const [index]=indices;
+  const row=c.cart[index];
+  if (quantity===row.quantity) return respond(c,decision('info'), 'Já está anotado '+quantity+'× '+row.name+'. Mantive o restante do pedido.');
+  return respond(c,decision('change',{ops:[{type:'replace',index,quantity}]}));
+}
+
 export function knownTurn(c) {
-  return declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || compactOrder(c);
+  return declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || adjustQuantity(c) || compactOrder(c);
 }
 export function interpret(data,menu,cart) {
   const message=clean(data.message,800);if(!message)fail();

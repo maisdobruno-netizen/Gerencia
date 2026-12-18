@@ -139,6 +139,14 @@ test('the other Classic stays normal when the customer singles out one of two id
   }
 });
 
+test('setting an existing quantity leaves the other item and its options alone',()=>{
+  const cart=[add(1,2,['Bacon'],['Molho']),add(9)];
+  for(const message of ['Pensando melhor, vou ficar com um Classic só. A coca pode ficar no pedido.','Deixa apenas um Classic','Mudei de ideia, pode deixar só um Classic']){
+    const r=knownTurn(context({message,cart}));
+    assert.deepEqual(r.cart,validateCart([add(1,1,['Bacon'],['Molho']),add(9)],menu),message);
+  }
+});
+
 test('declining an offer advances checkout without changing the draft',()=>{
   const cart=[add(1,2),add(9)];
   const history=[{role:'assistant',text:'Anotado! Vai querer algum acompanhamento?'}];
@@ -204,7 +212,7 @@ test('the live model check accepts only fixed fixtures and consumes its quota on
   }
   assert.equal(calls.length,2);
   assert.match(calls[0],/^Bateu a fome/);
-  assert.match(calls[1],/^Pensando melhor/);
+  assert.match(calls[1],/^Repensei aqui/);
   assert.equal(values.get('quota').count,2);
 });
 
