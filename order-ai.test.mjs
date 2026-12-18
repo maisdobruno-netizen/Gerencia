@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {createContext,runInContext} from 'node:vm';
 import worker,{AIQuota} from './worker.mjs';
-import {validateCatalog,validateCart,interpret,applyDecision,createReply} from './order-ai.mjs';
+import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTurn} from './order-ai.mjs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const seed=JSON.parse(html.match(/const menuSeed=(\[.*?\]);let menu=/s)[1]);
-const menu=validateCatalog(seed.map(p=>({id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,additions:p.additions.split(';').filter(Boolean).map(s=>{const [name,v]=s.split('|');return {name,cents:Math.round(Number(v)*100)}}),removals:p.removals.split(';').filter(Boolean),aliases:[]})));
+const menu=validateCatalog(seed.map(p=>({id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,additions:p.additions.split(';').filter(Boolean).map(s=>{const [name,v]=s.split('|');return {name,cents:Math.round(Number(v)*100)}}),removals:p.removals.split(';').filter(Boolean),aliases:({1:['classic'],2:['bacon'],7:['batata'],9:['coca','coca-cola']})[p.id] || []})));
 const message='Dois Bacon Burger, um sem cheddar, uma batata e uma coca';
 const context=(data={})=>interpret({message,cart:[],...data},menu,validateCart(data.cart||[],menu));
 const dec=(options={})=>({intent:'change',ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false,...options});
@@ -75,4 +76,96 @@ test('quota never permits more than 50 calls a day',async()=>{
   let data={};const quota=new AIQuota({storage:{transaction:fn=>fn({get:async k=>data[k],put:async(k,v)=>{data[k]=v;}})}});
   for(let i=0;i<50;i++)assert.equal((await quota.fetch()).status,204);
   assert.equal((await quota.fetch()).status,429);
+});
+
+test('compact order consumes every item, even with neither comma nor conjunction',()=>{
+  for(const message of ['2 Classic 1 coca','dois classics e uma Coca-Cola','Quero dois Classic, 1 coca!']){
+    const r=knownTurn(context({message}));
+    assert.deepEqual(r.cart.map(x=>[x.productId,x.quantity]),[[1,2],[9,1]]);
+    assert.match(r.reply,/1× Refrigerante cola/);
+    assert.doesNotMatch(r.reply,/R\$|acompanhamento ou bebida/);
+  }
+  for(const message of ['2 Classic 1 sorvete','2 Classic e 1','2 Classic 0 coca','2 Classic 1 coca?','Quero um Classic sem queijo']){
+    assert.equal(knownTurn(context({message,cart:[add(1,2)]})),null);
+  }
+});
+
+test('isolated removal never changes other units or an unrelated pending question',()=>{
+  const cart=[add(1,2,['Bacon'],['Molho']),add(2),add(9)];
+  for(const message of ['Tirar o queijo de um Classic','Um dos Classic sem queijo','Deixa um Classic sem queijo']){
+    const r=knownTurn(context({message,cart,question:'brand'}));
+    assert.deepEqual(r.cart.map(x=>[x.productId,x.quantity,x.removes]),[[1,1,['Molho']],[2,1,[]],[9,1,[]],[1,1,['Molho','Queijo']]]);
+    assert.equal(r.question,'brand');
+    assert.equal(r.cart.filter(x=>x.productId===1).every(x=>x.adds[0].name==='Bacon'),true);
+    assert.equal(r.cart.reduce((sum,x)=>sum+x.cents,0),10860);
+  }
+  const ambiguous=knownTurn(context({message:'Tirar queijo do Classic',cart}));
+  assert.equal(ambiguous.question,'quantity');assert.equal(ambiguous.changed,false);
+  const absent=knownTurn(context({message:'Tira a salada de um Bacon',cart}));
+  assert.match(absent.reply,/já vem sem salada/);assert.equal(absent.changed,false);
+  const unavailable=knownTurn(context({message:'Tira cebola de um Bacon',cart}));
+  assert.match(unavailable.reply,/não está cadastrada/);assert.equal(unavailable.changed,false);
+  const twice=knownTurn(context({message:'Tira queijo de um Classic',cart:[add(1),add(1,1,[],['Queijo'])]}));
+  assert.equal(twice.changed,false);assert.match(twice.reply,/Já anotei/);
+});
+
+test('declining an offer advances checkout without changing the draft',()=>{
+  const cart=[add(1,2),add(9)];
+  const history=[{role:'assistant',text:'Anotado! Vai querer algum acompanhamento?'}];
+  const r=knownTurn(context({message:'Não, obrigado!',history,cart}));
+  assert.equal(r.next,'channel');assert.equal(r.changed,false);
+  assert.deepEqual(r.cart,validateCart(cart,menu));
+  assert.equal(knownTurn(context({message:'Não',history:[{role:'assistant',text:'Deseja cancelar o pedido?'}],cart})),null);
+  assert.equal(knownTurn(context({message:'Não',history,cart,question:'option'})),null);
+  assert.throws(()=>applyDecision(dec({ops:[add(9)]}),context({message:'Não, obrigado!',cart})));
+});
+
+test('the actual chat UI confirms the screenshot order only after checkout and approval',async()=>{
+  const script=readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8');
+  const element={value:''};
+  const stored=new Map();
+  const printed=[];
+  const clientEnv={
+    ...env,
+    AI:{run:async()=>{throw Error('These explicit turns should not need model inference');}},
+    AI_QUOTA:{get:()=>{throw Error('These turns should not use model quota');}}
+  };
+  const sandbox=createContext({
+    document:{querySelector:id=>id==='#chatText'?element:null},
+    menu:seed,tab:'Pedidos',orders:[],queuePrint:order=>printed.push(order),
+    localStorage:{setItem:(key,value)=>stored.set(key,value)},
+    fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
+    AbortController,setTimeout,clearTimeout,alert:msg=>{throw Error(msg);}
+  });
+  runInContext(script,sandbox);
+  await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
+  assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
+  const say=async message=>{
+    element.value=message;
+    await runInContext('chatSend()',sandbox);
+    const result=JSON.parse(runInContext('JSON.stringify({last:chat.at(-1),basket,pending})',sandbox));
+    assert.equal(result.last.w,'IA Prensa');
+    return result;
+  };
+  let state=await say('2 Classic 1 coca');
+  assert.match(state.last.t,/2× Classic Burger/);
+  assert.match(state.last.t,/1× Refrigerante cola/);
+  state=await say('Tirar queijo de um Classic');
+  assert.equal(state.basket.reduce((sum,row)=>sum+row.quantity,0),3);
+  assert.deepEqual(state.basket.filter(row=>row.removes.length).map(row=>[row.quantity,row.removes]),[[1,['Queijo']]]);
+  state=await say('Não');
+  assert.match(state.last.t,/entrega ou retirada/);
+  state=await say('Entrega');
+  assert.match(state.last.t,/endereço completo/);
+  state=await say('Rua de Teste, 42, Centro');
+  assert.match(state.last.t,/forma de pagamento|pagamento:/i);
+  state=await say('Pix');
+  assert.equal(state.pending,true);
+  assert.match(state.last.t,/SEM Queijo/);
+  assert.match(state.last.t,/R\$ 61,70/);
+  assert.equal(stored.has('gerencia-demo-v1'),false);
+  state=await say('Confirmo');
+  assert.match(state.last.t,/Pedido #1 confirmado/);
+  const [[order]]=Array.from(stored.values(),JSON.parse);
+  assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
 });

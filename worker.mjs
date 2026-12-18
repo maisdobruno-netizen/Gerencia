@@ -1,4 +1,4 @@
-import { interpret, validateCatalog, validateCart, applyDecision, createReply, explainAbsentSalad, explicitRemoval, declineOffer } from './order-ai.mjs';
+import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
 
 const MODEL = '@cf/zai-org/glm-4.7-flash';
 const DAILY_LIMIT = 50;
@@ -48,7 +48,7 @@ export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1'});
+    if(url.pathname==='/api/ai/status' && request.method==='GET') return json({available:configured(env),binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:'cart-flow-2'});
     if(url.pathname!=='/api/ai/chat' || request.method!=='POST') return json({error:'not_found'},404);
     if(request.headers.get('origin') && request.headers.get('origin')!==url.origin) return json({error:'origin_not_allowed'},403);
     if(!configured(env)) return json({error:'not_configured'},503);
@@ -60,9 +60,9 @@ export default {
       cart=validateCart(data.cart,menu);
       context=interpret(data,menu,cart);
     } catch {return json({error:'invalid_request'},400);}
-    const known=declineOffer(context)||explicitRemoval(context)||explainAbsentSalad(context);
-    if(known)return json({...known,model:MODEL});
     try {
+      const known=knownTurn(context);
+      if(known)return json({...known,model:MODEL});
       const quota=env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-global'));
       const permit=await quota.fetch('https://quota.internal/reserve',{method:'POST'});
       if(permit.status===429) return json({error:'daily_limit'},429);
