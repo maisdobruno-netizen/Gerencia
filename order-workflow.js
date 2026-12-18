@@ -9,13 +9,15 @@ function paymentFeeCents(channel,payment) {
 }
 
 function paymentLabel(channel,payment) {
+  if(payment==='Online') return 'Online via PagBank';
   if(channel==='Delivery' && payment==='Dinheiro') return 'Dinheiro na entrega';
   return needsCardReader(channel,payment) ? payment+' na entrega' : payment;
 }
 
-function paymentOptions(channel,selected,placeholder=false) {
+function paymentOptions(channel,selected,placeholder=false,online=false) {
   const methods=placeholder ? ['','Pix','Crédito','Débito','Dinheiro'] : ['Pix','Crédito','Débito','Dinheiro'];
   if(selected==='Cartão') methods.push(selected);
+  if(online) methods.push('Online');
   return methods.map(method=>{
     const fee=paymentFeeCents(channel,method);
     const detail=fee?' (+ '+money(fee/100)+')':channel==='Delivery'&&method==='Dinheiro'?' (sem taxa de retorno)':'';
@@ -151,6 +153,7 @@ function saveDrinkEditor() {
   try {change=prepareDrinkChange(order,drinkDraft.rows);}
   catch(error){return alert(error.message);}
   if(JSON.stringify(change.before)===JSON.stringify(change.after)) return closeDrinkEditor();
+  if(order.onlinePaymentId && change.total!==order.total)return alert('Alterações no valor exigem ajuste da cobrança no PagBank.');
   const drinks=change.after.map(item=>item.quantity+'× '+item.name).join('\n') || 'Sem bebidas';
   if(!confirm('Cliente confirmou a alteração?\n\n'+drinks+'\nTotal do pedido: '+money(change.total))) return;
   order.items=change.items;

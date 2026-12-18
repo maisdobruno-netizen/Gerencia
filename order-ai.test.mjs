@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {webcrypto} from 'node:crypto';
+import {createHash,webcrypto} from 'node:crypto';
 import {test} from 'node:test';
 import {createContext,runInContext} from 'node:vm';
-import worker,{AIQuota} from './worker.mjs';
+import worker,{AIQuota,PagBankCheckout} from './worker.mjs';
 import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTurn} from './order-ai.mjs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const workflow=readFileSync(new URL('./order-workflow.js',import.meta.url),'utf8');
@@ -352,7 +352,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   assert.equal(order.cep,'13465-000');assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
 });
 
-function simulatedApp() {
+function simulatedApp(paymentEnv={}) {
   const stored=new Map();
   const elements=new Map();
   const alerts=[];
@@ -362,7 +362,7 @@ function simulatedApp() {
     constructor(...args){super(...(args.length?args:[time]));}
     static now(){return time;}
   }
-  const clientEnv={...env,AI:{run:async()=>{throw Error('Unexpected model call in operational stress test');}}};
+  const clientEnv={...env,AI:{run:async()=>{throw Error('Unexpected model call in operational stress test');}},...paymentEnv};
   const box=createContext({
     document:{querySelector:id=>{
       if(!elements.has(id))elements.set(id,{innerHTML:'',value:''});
@@ -379,10 +379,79 @@ function simulatedApp() {
   run(workflow);
   run(returnCoupons);
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
+  run(readFileSync(new URL('./online-payments.js',import.meta.url),'utf8'));
   run(pos);
   run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
   return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
+
+function paymentTestEnvironment({debit=false}={}) {
+  const calls=[];
+  const actors=new Map();
+  const paymentEnv={...env,PAGBANK_SANDBOX_TOKEN:'token-of-fake-sandbox',PAGBANK_DEBIT_ENABLED:String(debit)};
+  paymentEnv.PAGBANK_PAYMENTS={idFromName:id=>id,get:id=>{
+    if(!actors.has(id)){
+      const values=new Map();
+      const storage={get:async k=>values.get(k),put:async(k,v)=>values.set(k,structuredClone(v))};
+      const actor=new PagBankCheckout({storage:{...storage,transaction:fn=>fn(storage)}},paymentEnv,async(url,init)=>{
+        calls.push({url,body:JSON.parse(init.body)});
+        return Response.json({id:'CHEC_12345',links:[{rel:'PAY',href:'https://pagamento.pagbank.com.br/pagamento?code=test'}]});
+      });
+      actors.set(id,{fetch:(url,init)=>actor.fetch(new Request(url,init))});
+    }
+    return actors.get(id);
+  }};
+  const payNotice=(id,amountCents,method='PIX',{sign=true,status='PAID',refunded=0}={})=>{
+    const body=JSON.stringify({reference_id:id,id:'ORDE_123',charges:[{id:'CHAR_123',status,payment_method:{type:method},
+      amount:{currency:'BRL',value:amountCents,summary:{paid:amountCents,refunded}}}]});
+    const signature=sign?createHash('sha256').update(paymentEnv.PAGBANK_SANDBOX_TOKEN+'-'+body).digest('hex'):'';
+    return worker.fetch(new Request('https://gerencia.example/api/pagbank/webhook',{method:'POST',body,headers:{'x-authenticity-token':signature}}),paymentEnv);
+  };
+  return {paymentEnv,calls,payNotice};
+}
+
+test('PagBank sandbox deduplicates checkout and validates the signed paid amount',async()=>{
+  const {paymentEnv,calls,payNotice}=paymentTestEnvironment({debit:true});
+  const id='c06b27b5-8406-4f8f-9d06-0fef4ac22211';
+  const create=(amountCents,auth=true)=>worker.fetch(mockReq('/api/pagbank/checkout',auth,{id,amountCents}),paymentEnv);
+  const status=async()=>(await (await worker.fetch(mockReq('/api/pagbank/'+id),paymentEnv)).json()).status;
+  assert.equal((await create(4280,false)).status,401);
+  assert.equal((await (await create(4280)).json()).status,'pending');
+  await create(4280);
+  assert.equal((await create(4480)).status,409);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,'https://sandbox.api.pagseguro.com/checkouts');
+  assert.equal(calls[0].body.reference_id,id);
+  assert.deepEqual(calls[0].body.payment_methods.map(method=>method.type),['PIX','CREDIT_CARD','DEBIT_CARD']);
+  assert.equal(calls[0].body.items[0].unit_amount,4280);
+  assert.equal((await payNotice(id,4280,'PIX',{sign:false})).status,401);
+  await payNotice(id,4200);
+  await payNotice(id,4280,'DEBIT_CARD',{status:'AUTHORIZED'});
+  await payNotice(id,4280,'DEBIT_CARD',{refunded:1});
+  assert.equal(await status(),'pending');
+  await payNotice(id,4280,'DEBIT_CARD');
+  await payNotice(id,4280,'DEBIT_CARD');
+  assert.equal(await status(),'paid');
+});
+
+test('online orders hold production until the verified PagBank payment and skip the card reader fee',async()=>{
+  const trial=paymentTestEnvironment();
+  const app=simulatedApp(trial.paymentEnv);
+  app.run("aiStatus.pagBank={available:true,environment:'sandbox'};auto=true");
+  for(const phrase of ['1 Classic 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','por link'])await app.say(phrase);
+  assert.match(app.run('chat.at(-1).t'),/Online via PagBank\nTotal R\$ 34,80/);
+  await app.say('Confirmo');
+  app.run('advance(1)');
+  assert.deepEqual(app.get('[orders.length,orders[0].stage,orders[0].onlineStatus,orders[0].paymentFeeCents,printJobs.length]'),[1,1,'pending',0,0]);
+  const id=app.run('orders[0].onlinePaymentId');
+  await trial.payNotice(id,3480,'DEBIT_CARD');
+  assert.equal((await (await worker.fetch(mockReq('/api/pagbank/'+id),trial.paymentEnv)).json()).status,'pending');
+  await trial.payNotice(id,3480,'PIX');
+  await app.run('updateOnlinePayment(1)');
+  await app.run('updateOnlinePayment(1)');
+  assert.deepEqual(app.get('[orders[0].stage,orders[0].onlineStatus,printJobs.filter(job=>job.station==="Chapa").length]'),[2,'paid',1]);
+  assert.equal(trial.calls.length,1);
+});
 
 test('frequency tags distinguish new, occasional, regular and slowing customers',()=>{
   const app=simulatedApp();

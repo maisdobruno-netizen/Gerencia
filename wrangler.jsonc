@@ -9,8 +9,8 @@
   },
   "ai": { "binding": "AI" },
   "durable_objects": {
-    "bindings": [{"name":"AI_QUOTA","class_name":"AIQuota"}]
+    "bindings": [{"name":"AI_QUOTA","class_name":"AIQuota"},{"name":"PAGBANK_PAYMENTS","class_name":"PagBankCheckout"}]
   },
-  "migrations": [{"tag":"ai-quota-v1","new_sqlite_classes":["AIQuota"]}],
+  "migrations": [{"tag":"ai-quota-v1","new_sqlite_classes":["AIQuota"]},{"tag":"pagbank-checkout-v1","new_sqlite_classes":["PagBankCheckout"]}],
   "keep_vars": true
 }

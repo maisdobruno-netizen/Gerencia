@@ -1,4 +1,6 @@
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
+import { pagBankStatus, paymentIdPattern, verifiedPagBankNotification } from './pagbank.mjs';
+export { PagBankCheckout } from './pagbank.mjs';
 
 const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
 const MODEL = '@cf/openai/gpt-oss-120b';
@@ -193,7 +195,7 @@ async function compareModelFlow(env) {
   return {status:'completed',total:cases.length,results};
 }
 
-async function boundedBody(request) {
+async function boundedText(request) {
   if (!request.body) throw Error('invalid_body');
   const reader = request.body.getReader(); let bytes=0; const parts=[];
   try {
@@ -205,15 +207,46 @@ async function boundedBody(request) {
   } finally { await reader.cancel().catch(()=>{}); }
   const all=new Uint8Array(bytes); let offset=0;
   for(const part of parts){all.set(part,offset);offset+=part.byteLength;}
-  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(all));
+  return new TextDecoder('utf-8',{fatal:true}).decode(all);
+}
+
+const boundedBody=async request=>JSON.parse(await boundedText(request));
+
+function paymentActor(env,id){return env.PAGBANK_PAYMENTS.get(env.PAGBANK_PAYMENTS.idFromName(id));}
+
+async function payments(request,env,url) {
+  const status=pagBankStatus(env);
+  if(!status.available)return json({error:'pagbank_not_configured'},503);
+  if(url.pathname==='/api/pagbank/webhook' && request.method==='POST'){
+    let notice;
+    try {
+      const body=await boundedText(request);
+      if(!await verifiedPagBankNotification(body,request.headers.get('x-authenticity-token'),env.PAGBANK_SANDBOX_TOKEN))return json({error:'invalid_signature'},401);
+      notice=JSON.parse(body);
+    }catch{return json({error:'invalid_request'},400);}
+    if(!paymentIdPattern.test(notice?.reference_id||''))return new Response(null,{status:204});
+    return paymentActor(env,notice.reference_id).fetch('https://pagbank.internal/notice',{method:'POST',body:JSON.stringify(notice)});
+  }
+  if(request.headers.get('origin') && request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
+  if(!await authorized(request,env))return json({error:'unauthorized'},401);
+  if(url.pathname==='/api/pagbank/checkout' && request.method==='POST'){
+    let data;
+    try{data=await boundedBody(request);}catch{return json({error:'invalid_request'},400);}
+    if(!paymentIdPattern.test(data?.id||'') || !Number.isSafeInteger(data.amountCents) || data.amountCents<1 || data.amountCents>1000000)return json({error:'invalid_request'},400);
+    return paymentActor(env,data.id).fetch('https://pagbank.internal/create',{method:'POST',body:JSON.stringify({id:data.id,amountCents:data.amountCents,origin:url.origin})});
+  }
+  const id=url.pathname.split('/').at(-1);
+  if(request.method==='GET' && paymentIdPattern.test(id))return paymentActor(env,id).fetch('https://pagbank.internal/status');
+  return json({error:'not_found'},404);
 }
 export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if(url.pathname.startsWith('/api/pagbank/'))return payments(request,env,url);
     if(url.pathname==='/api/ai/status' && request.method==='GET') {
       const available=configured(env);
-      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:REVISION};
+      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:DAILY_LIMIT,version:'workers-ai-v1',revision:REVISION,pagBank:pagBankStatus(env)};
       const check=url.searchParams.get('check');
       if(check==='cart') status.cartCheck=checkCartFlow();
       if(check==='delivery') status.deliveryCheck=checkCartFlow(true);

@@ -3,7 +3,7 @@
 Protótipo operacional. Cardápio, pedidos e cupons permanecem locais no navegador; WhatsApp, Machine e impressoras de rede ainda não estão integrados.
 
 ## Workers AI (teste)
-Implantação do Cloudflare Worker **gerencia** com `npx wrangler deploy` na raiz do repositório. A configuração liga Workers AI e o contador diário via Durable Object SQLite. Os assets públicos são `index.html`, `icon.svg`, `chat-ui.js`, `order-workflow.js` e `return-coupons.js`.
+Implantação do Cloudflare Worker **gerencia** com `npx wrangler deploy` na raiz do repositório. A configuração liga Workers AI, o contador diário e a integração de teste com o PagBank. Os assets públicos são `index.html`, `icon.svg`, `chat-ui.js`, `order-workflow.js`, `return-coupons.js` e `online-payments.js`.
 
 1. No Cloudflare, verifique se o projeto está no plano Free (não habilite plano pago).
 2. Em Workers & Pages → gerencia → Settings → Variables and Secrets, crie um **Secret** chamado `GERENCIA_AI_TOKEN`, com uma chave aleatória e forte de pelo menos 20 caracteres. Não use a senha da conta, não publique a chave no GitHub e não a compartilhe em chat. Ex.: gere na sua máquina com `openssl rand -hex 32`. A chave não é uma API key Cloudflare.
@@ -25,3 +25,11 @@ O perfil do cliente compara as compras concluídas nos últimos 28 dias com os 2
 No simulador, o cupom é disponibilizado uma hora após a entrega com o navegador aberto, ou quando o navegador é reaberto após esse horário. Vale por sete dias após a disponibilização e cobre até R$ 8,00 do frete de um próximo delivery com pelo menos R$ 60,00 em produtos. Para testar o resgate, informe o frete fictício cotado na aba Atendimento e aplique o código. Na operação real, será preciso agendar o envio no servidor, identificar o cliente pelo contato autenticado e conectar o modelo de marketing aprovado no WhatsApp.
 
 Para recuperar clientes que eram frequentes, o simulador considera o maior prazo entre 14 dias e o dobro do intervalo mediano entre as compras recentes. Disponibiliza um cupom de recuperação por período de inatividade, depois de expirar qualquer oferta anterior e se não houver pedido em andamento. A avaliação é independente da conclusão de uma nova entrega.
+
+## PagBank (teste)
+
+1. No Portal do Desenvolvedor PagBank, copie o token da aba **Tokens** do ambiente Sandbox.
+2. No Worker **gerencia**, em **Settings → Variables and Secrets**, crie o Secret `PAGBANK_SANDBOX_TOKEN` com esse token de teste.
+3. Reconecte a chave do Gerência em **Atendimento**, selecione **Online via PagBank**, confira o resumo e confirme. O link abre o checkout hospedado pelo PagBank com Pix e crédito à vista. Habilite a variável `PAGBANK_DEBIT_ENABLED=true` quando o PagBank liberar débito no checkout.
+
+O Worker cria o checkout apenas no sandbox e usa a referência do resumo para impedir duplicatas. A rota `/api/pagbank/webhook` recebe notificações assinadas. A aprovação exige a referência certa e o valor integral capturado em reais. O simulador mantém o pedido aguardando e consulta a aprovação para liberar o aceite ou a cozinha, de acordo com o aceite automático escolhido. Trocas de bebida com o mesmo valor seguem disponíveis, e alterações de valor requerem ajuste da cobrança. Passos de homologação e produção ficam separados deste piloto.
