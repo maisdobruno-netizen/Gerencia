@@ -113,6 +113,7 @@ function finishChatOrder(){
   const order={id,channel,route:channel==='Delivery'?'A':'',stage:auto&&!online?2:1,deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing',onlineAutoAccept:auto});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
+  if(order.stage===2)recordOrderUpdate(order,'preparing');
   orders.push(order);
   try{localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}
   catch{
@@ -502,10 +503,11 @@ function chatView(){
   const productScroll=document.querySelector('#manualCatalogRows')?.scrollTop||0;
   const locked=aiBusy?' disabled':'';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
+  const updates=orders.find(order=>order.id===confirmedChatOrderId)?.customerUpdates??[];
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
-  }).join('');
+  }).join('')+updates.map(update=>`<div class="bubble"><small>WhatsApp simulado</small><div>${esc(update.text)}</div></div>`).join('');
   screen.innerHTML=`<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div>
   <div class="chat-grid">
     <article>

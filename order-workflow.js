@@ -198,3 +198,16 @@ function updateDrinkTickets(order,before,after) {
 function nextPrintJobId() {
   return Math.max(0,...printJobs.map(job=>job.id))+1;
 }
+
+function recordOrderUpdate(order,event){
+  const messages={
+    preparing:'Seu pedido está sendo preparado!',
+    courier_requested:'Já solicitamos a moto para a entrega do seu pedido. Estamos aguardando o motoboy.',
+    out_for_delivery:'O motoboy recolheu seu pedido e ele saiu para entrega.'+
+      (order.eta>0?' Previsão de chegada: aproximadamente '+order.eta+' minutos.':'')
+  };
+  if(!messages[event]||(event!=='preparing'&&order.channel!=='Delivery'))return;
+  order.customerUpdates??=[];
+  if(order.customerUpdates.some(update=>update.event===event))return;
+  order.customerUpdates.push({event,text:messages[event]});
+}
