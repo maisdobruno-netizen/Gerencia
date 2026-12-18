@@ -1,4 +1,4 @@
-import { interpret, validateCatalog, validateCart, applyDecision, createReply, explainAbsentSalad, explicitRemoval } from './order-ai.mjs';
+import { interpret, validateCatalog, validateCart, applyDecision, createReply, explainAbsentSalad, explicitRemoval, declineOffer } from './order-ai.mjs';
 
 const MODEL = '@cf/zai-org/glm-4.7-flash';
 const DAILY_LIMIT = 50;
@@ -60,7 +60,7 @@ export default {
       cart=validateCart(data.cart,menu);
       context=interpret(data,menu,cart);
     } catch {return json({error:'invalid_request'},400);}
-    const known=explicitRemoval(context)||explainAbsentSalad(context);
+    const known=declineOffer(context)||explicitRemoval(context)||explainAbsentSalad(context);
     if(known)return json({...known,model:MODEL});
     try {
       const quota=env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-global'));
