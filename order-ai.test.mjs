@@ -309,7 +309,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   runInContext(workflow,sandbox);
   runInContext(returnCoupons,sandbox);
   runInContext(script,sandbox);
-  runInContext("deliveryAreaResult=()=>({status:'inside',distanceKm:4})",sandbox);
+  runInContext("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)",sandbox);
   await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
   assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
   const say=async message=>{
@@ -382,7 +382,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true) {
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./online-payments.js',import.meta.url),'utf8'));
   run(pos);
-  if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4})");
+  if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)");
   run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
   return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
@@ -582,10 +582,10 @@ test('post-delivery coupon waits one hour, discounts freight once and preserves 
   assert.throws(()=>app.run(`findReturnCoupon('${offer.code}',customer,${offer.expiresAt})`),/expirou/);
   app.run('resetChat()');
   for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
-  app.run("setChatFreight('9,50')");
+  app.run("freightRates[3]=950");
   await app.say(offer.code);
   await app.say('Débito na entrega');
-  assert.match(app.run('chat.at(-1).t'),/Frete demonstrativo: R\$ 9,50\nCupom FRETE-\w+: −R\$ 8,00/);
+  assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 9,50\nCupom FRETE-\w+: −R\$ 8,00/);
   assert.match(app.run('chat.at(-1).t'),/Maquininha na entrega: R\$ 2,00\nTotal R\$ 81,20/);
   const revision=app.run('pendingReviewId');
   app.run(`simulateReviewButton('${revision}:confirm');simulateReviewButton('${revision}:confirm')`);
@@ -602,7 +602,7 @@ test('an expired coupon invalidates even a summary issued while it was valid',as
   const app=simulatedApp();
   app.run("orders=[{id:1,customer,stage:5,returnCoupon:{code:'FRETE-00000001',sentAt:Date.now()-1000,expiresAt:Date.now()+1000,minimumCents:6000,freightCapCents:800}}]");
   for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
-  app.run("setChatFreight('7,50')");
+  app.run("freightRates[3]=750");
   await app.say('FRETE-00000001');
   await app.say('Pix');
   const revision=app.run('pendingReviewId');
@@ -921,4 +921,17 @@ test('an out-of-area delivery cannot produce a customer confirmation in chat or 
   await app.run("tab='PDV';posChannel='Delivery';posAddress=address;posCep=cep;posItems=basket;posFinish()");
   assert.equal(app.run('orders.length'),0);
   assert.match(app.alerts.at(-1),/fora da nossa área/);
+});
+
+test('freight prices follow the exact distance band and persist after saving',()=>{
+  const app=simulatedApp({},false);
+  app.run("tab='Frete';render();saveFreightRates({elements:Object.fromEntries(['0','4,50','6','7','8','9','10','12,50'].map((value,i)=>['rate'+i,{value}]))});");
+  assert.match(app.run('screen.innerHTML'),/Mais de 7 até 8 km/);
+  assert.deepEqual(JSON.parse(app.stored.get('gerencia-freight-rates')),[0,450,600,700,800,900,1000,1250]);
+  for(const [distance,cents] of [[0,0],[1,0],[1.001,450],[2,450],[2.001,600],[8,1250],[8.001,null]]){
+    app.run(`deliveryAreaResult=()=>({status:'inside',distanceKm:${distance}})`);
+    assert.equal(app.run("deliveryFreight('Rua Teste, 42','13465000')"),cents);
+  }
+  app.run("deliveryAreaResult=()=>({status:'inside',distanceKm:8});posChannel='Delivery';posAddress='Rua Teste, 42';posCep='13465000';posPayment='Pix';posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);posFinish()");
+  assert.deepEqual(app.get('[orders[0].freightCents,orders[0].total]'),[1250,39.4]);
 });

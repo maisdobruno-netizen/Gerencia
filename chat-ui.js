@@ -67,7 +67,7 @@ function storeSettingsPanel(){
         ${storeDays.map((name,i)=>`<div class="store-hours"><span>${name}</span><input type="time" name="from${i}" aria-label="Abertura de ${name}" value="${esc(storeSettings.hours[i][0])}"><input type="time" name="to${i}" aria-label="Fechamento de ${name}" value="${esc(storeSettings.hours[i][1])}"></div>`).join('')}
       </fieldset>
       <fieldset><legend>Área de entrega</legend>
-        <p>Raio máximo de entrega de 8 km</p>
+        <p>Raio máximo de entrega de 8 km</p><button type="button" onclick="tab='Frete';render()">Configurar valores do frete</button>
         <small>${aiStatus?.deliveryMap?.configured?'Validação automática pelo Google Maps':'Google Maps aguarda a chave de acesso'}</small>
         <a class="store-map" href="${esc(map)}" target="_blank" rel="noopener">Ver ponto de partida no Google Maps</a>
       </fieldset>
@@ -75,13 +75,53 @@ function storeSettingsPanel(){
       <button type="button" class="primary" onclick="if(this.form.reportValidity())saveStoreSettings(!storeSettings.open,this.form)">${storeSettings.open?'Fechar manualmente':'Reativar loja'}</button>
     </form></details>`;
 }
-let quotedFreightCents=0,attachedReturnCoupon='';
+let freightRates=Array(8).fill(null);
+try{
+  const saved=JSON.parse(localStorage.getItem('gerencia-freight-rates'));
+  if(Array.isArray(saved)&&saved.length===8)freightRates=saved.map(cents=>Number.isSafeInteger(cents)&&cents>=0&&cents<=1000000?cents:null);
+}catch{}
+function deliveryFreight(address,cep){
+  const result=deliveryAreaResult(address,cep);
+  if(result?.status!=='inside'||!Number.isFinite(result.distanceKm)||result.distanceKm<0||result.distanceKm>8)return null;
+  return freightRates[Math.max(1,Math.ceil(result.distanceKm))-1];
+}
+function freightSettingsView(){
+  screen.innerHTML=`<article class="freight-settings"><h2>Frete por distância</h2>
+    <p>Valores por entrega, em reais. O Google Maps valida a distância a partir do Prensa.</p>
+    <form onsubmit="event.preventDefault();saveFreightRates(this)">
+      <table><thead><tr><th scope="col">Faixa</th><th scope="col">Distância</th><th scope="col">Frete (R$)</th></tr></thead>
+        <tbody>${freightRates.map((cents,i)=>`<tr><th scope="row">${String(i+1).padStart(2,'0')}</th>
+          <td>${i===0?'Até 1 km':'Mais de '+i+' até '+(i+1)+' km'}</td>
+          <td><input name="rate${i}" aria-label="Frete da faixa ${i+1}" inputmode="decimal" placeholder="0,00" value="${cents===null?'':(cents/100).toFixed(2).replace('.',',')}"></td></tr>`).join('')}</tbody>
+      </table>
+      <small>Campo vazio deixa a faixa sem preço. Digite 0,00 para oferecer frete grátis.</small>
+      <button type="submit" class="primary">Salvar valores</button>
+    </form><p role="status" id="freightSaveStatus"></p></article>`;
+}
+function saveFreightRates(form){
+  const values=freightRates.map((_,i)=>form.elements['rate'+i].value.trim());
+  const invalid=values.findIndex(value=>value&&!/^\d{1,5}(?:[,.]\d{1,2})?$/.test(value));
+  if(invalid!==-1){alert('Informe um valor em reais na faixa '+(invalid+1)+'.');return;}
+  const rates=values.map(value=>value?Math.round(Number(value.replace(',','.'))*100):null);
+  if(rates.some(cents=>cents>1000000)){alert('O valor máximo por faixa é R$ 10.000,00.');return;}
+  try{localStorage.setItem('gerencia-freight-rates',JSON.stringify(rates));}
+  catch{alert('Não foi possível salvar os valores do frete.');return;}
+  freightRates=rates;
+  clearReview();
+  const status=document.querySelector('#freightSaveStatus');
+  if(status)status.textContent='Valores salvos.';
+}
+function freightLabel(address,cep){
+  const rate=deliveryFreight(address,cep);
+  return rate===null?'Aguardando validação do endereço e da faixa.':money(rate/100);
+}
+let attachedReturnCoupon='';
 let manualCategory='',manualSearch='',manualSelection=null;
 const money=n=>'R$ '+n.toFixed(2).replace('.',',');
 function say(w,t,card,buttons){chat.push({w,t,card,buttons,time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})})}
 function chatQuote(items=basket,requireDiscount=false){
   const subtotalCents=items.reduce((sum,item)=>sum+item.cents,0);
-  const freightCents=channel==='Delivery'?quotedFreightCents:0;
+  const freightCents=channel==='Delivery'?(deliveryFreight(address,cep)??0):0;
   let discountCents=0;
   try{discountCents=returnCouponDiscount(attachedReturnCoupon,customer,channel,subtotalCents,freightCents);}
   catch(error){if(requireDiscount)throw error;}
@@ -175,6 +215,11 @@ function chatReview(){
   if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
     return validateChatDelivery();
   }
+  if(channel==='Delivery'&&deliveryFreight(address,cep)===null){
+    const message='A faixa de distância desse endereço está sem valor na tabela de frete.';
+    if(chat.at(-1)?.t!==message)say('Sistema',message);
+    refreshChat();return;
+  }
   if(payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)){
     say('Sistema','O pagamento on-line depende da configuração de teste do PagBank.');refreshChat();return;
   }
@@ -184,7 +229,7 @@ function chatReview(){
   const summary=basket.map(x=>x.quantity+'× '+x.name+x.adds.map(a=>' + '+a.name).join('')+x.removes.map(a=>' SEM '+a).join('')+' — '+money(x.cents/100)).join('\n');
   const fee=paymentFeeCents(channel,payment);
   const paymentDetail=fee?'\nMaquininha na entrega: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?' (sem taxa de retorno)':'';
-  const deliverySummary='Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete demonstrativo: '+money(quote.freightCents/100);
+  const deliverySummary='Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete: '+money(quote.freightCents/100);
   const couponSummary=quote.discountCents?'\nCupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
   const text='Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?deliverySummary:'Retirada no balcão')+couponSummary+'\nPagamento: '+paymentLabel(channel,payment)+paymentDetail+'\nTotal '+money(quote.total)+'\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
@@ -220,7 +265,7 @@ function renderReviewButtons(buttons) {
 function finishChatOrder(){
   if(confirmedChatOrderId!==null || !pending)return;
   if(!storeIsOpen()){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
-  if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
+  if(channel==='Delivery'&&(deliveryAreaResult(address,cep)?.status!=='inside'||deliveryFreight(address,cep)===null)){
     clearReview();return chatReview();
   }
   let quote,coupon;
@@ -249,14 +294,14 @@ function finishChatOrder(){
   confirmedChatOrderId=id;
   queuePrint(order);
   say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':auto?'Enviado à produção.':'Aguardando aceite da equipe.'));
-  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';quotedFreightCents=0;attachedReturnCoupon='';
+  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
   refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
 }
 function resetChat(){
   if(aiBusy||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
   manualCategory='';manualSearch='';
-  chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;quotedFreightCents=0;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
+  chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
   aiEpoch++;aiBusy=false;human=!human;clearReview();
@@ -323,7 +368,7 @@ async function chatSend(message){
   say('Cliente',t);
   if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
   if(pendingCancel&&n==='cancelar pedido'){
-    basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';quotedFreightCents=0;attachedReturnCoupon='';
+    basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
     say(human?'Atendente':'IA Prensa','Tudo bem, o rascunho do pedido foi cancelado.');refreshChat();return;
   }
   clearReview();
@@ -344,7 +389,6 @@ async function chatSend(message){
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
-    if(result.channel!=='Delivery'||result.address!==address||result.cep!==cep)quotedFreightCents=0;
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';payment=result.payment;question=result.question;checkout=!!result.checkout;
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
@@ -563,16 +607,8 @@ function setChatAddress(value){
   resetChatFreight();
 }
 function resetChatFreight(){
-  quotedFreightCents=0;
-  const input=document.querySelector('#chatFreight');
-  if(input)input.value='0.00';
-  clearReview();
-  syncChatQuote();
-}
-function setChatFreight(value) {
-  const cents=Math.round(Number(value.replace(',','.'))*100);
-  if(!Number.isSafeInteger(cents)||cents<0||cents>1000000){alert('Informe um valor válido de frete.');return;}
-  quotedFreightCents=cents;
+  const label=document.querySelector('#chatFreight');
+  if(label)label.textContent=freightLabel(address,cep);
   clearReview();syncChatQuote();
 }
 function applyChatReturnCoupon(value) {
@@ -615,12 +651,12 @@ function chatOrderPanel(locked){
         <div class="manual-cart-heading"><b>Itens do pedido</b><small id="manualCartCount" role="status">${manualCartCount()}</small></div>
         <div id="manualCart">${manualCartRows()}</div>
       </div>
-      <label>Modalidade <select onchange="channel=this.value;if(channel!=='Delivery'){address='';cep='';quotedFreightCents=0;}clearReview();chatView()">
+      <label>Modalidade <select onchange="channel=this.value;if(channel!=='Delivery'){address='';cep='';}clearReview();chatView()">
         ${[['','Selecione'],['Delivery','Entrega'],['Balcão','Retirada']].map(([value,label])=>`<option value="${value}" ${channel===value?'selected':''}>${label}</option>`).join('')}
       </select></label>
       ${channel==='Delivery'?`<label>Endereço fictício <input value="${esc(address)}" oninput="setChatAddress(this.value)"></label>
         <label>CEP <input value="${esc(formatCep(cep))}" maxlength="9" inputmode="numeric" placeholder="00000-000" oninput="setManualCep(this.value)"></label>
-        <label>Frete cotado (simulação) <input id="chatFreight" type="number" min="0" step="0.01" value="${(quotedFreightCents/100).toFixed(2)}" onchange="setChatFreight(this.value)"></label>`:''}
+        <p>Frete por distância <strong id="chatFreight">${freightLabel(address,cep)}</strong></p>`:''}
       ${returnCouponControls()}
       <label>Pagamento <select onchange="payment=this.value;clearReview();syncChatQuote()">${paymentOptions(channel,payment,true,Boolean(aiStatus?.pagBank?.available&&aiToken))}</select></label>
       ${!aiStatus?.pagBank?.available?'<small>PagBank online · aguardando o token de teste</small>':''}
