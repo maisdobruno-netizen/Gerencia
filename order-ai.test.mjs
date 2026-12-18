@@ -34,6 +34,19 @@ test('replace modifies only selected line, unknown option preserves draft',()=>{
   assert.throws(()=>applyDecision(dec({ops:[{type:'remove',index:9}]}),c));
   assert.equal(c.cart.length,2);
 });
+
+test('one model operation can split a single unit without changing total quantities or other options',()=>{
+  const c=context({message:'Mudei de ideia, o meu Classic pode vir sem queijo? O da outra pessoa continua normal.',cart:[add(1,2,['Bacon'],['Molho']),add(9)]});
+  const op={type:'modify',index:0,quantity:1,removes:['Molho','Queijo']};
+  const r=applyDecision(dec({ops:[op]}),c);
+  assert.deepEqual(r.cart.map(x=>[x.productId,x.quantity,x.adds.map(a=>a.name),x.removes]),[
+    [1,1,['Bacon'],['Molho']],[9,1,[],[]],[1,1,['Bacon'],['Molho','Queijo']]
+  ]);
+  assert.equal(r.cart.reduce((total,row)=>total+row.cents,0),c.cart.reduce((total,row)=>total+row.cents,0));
+  for(const bad of [{quantity:3},{index:3},{productId:2},{removes:['Alface']}]){
+    assert.throws(()=>applyDecision(dec({ops:[{...op,...bad}]}),c));
+  }
+});
 test('unknown product creates a clarification and checkout cannot skip it',()=>{
   const c=context();
   const r=applyDecision(dec({intent:'clarify',ops:[add(1)],question:'product'}),c);
@@ -168,7 +181,7 @@ test('the live model check accepts only fixed fixtures and consumes its quota on
   const quota=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{AI:{run:async(_,input)=>{
     const {message}=JSON.parse(input.messages[1].content);
     calls.push(message);
-    const ops=message.startsWith('Bateu')?[add(1,2),add(9)]:[{...add(1),type:'replace',index:0},add(1,1,[],['Queijo'])];
+    const ops=message.startsWith('Bateu')?[add(1,2),add(9)]:[{type:'modify',index:0,quantity:1,removes:['Queijo']}];
     return {response:{intent:'change',ops}};
   }}});
   const checkEnv={...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>quota.fetch(new Request(url,init))})}};

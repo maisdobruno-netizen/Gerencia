@@ -2,7 +2,7 @@ import { interpret, validateCatalog, validateCart, applyDecision, createReply, k
 
 const MODEL = '@cf/zai-org/glm-4.7-flash';
 const DAILY_LIMIT = 50;
-const REVISION = 'chat-context-1';
+const REVISION = 'chat-context-2';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
@@ -93,7 +93,10 @@ async function modelTurn(env,context) {
     // Apply neutral defaults to omitted metadata. Every supplied operation still goes through catalog validation.
     const result=applyDecision({ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false,...decision},context);
     return {result:{...result,reply:createReply(result,context)}};
-  } catch {return {error:'validation'};}
+  } catch (error) {
+    const reason=['draft','line','product','addition','removal','decision','operation','index','modify'].find(code=>error.message==='invalid_'+code);
+    return {error:reason?'validation_'+reason:'validation'};
+  }
 }
 
 async function checkModelFlow(env) {
