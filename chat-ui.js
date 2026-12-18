@@ -4,7 +4,13 @@ const money=n=>'R$ '+n.toFixed(2).replace('.',',');
 function say(w,t,card){chat.push({w,t,card,time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})})}
 function total(){return basket.reduce((s,x)=>s+x.cents,0)/100}
 function refreshChat(){if(tab==='Atendimento')chatView()}
-const knownAliases={1:['Classic Burger','classic'],2:['Bacon Burger','bacon'],3:['Salada Burger','salada'],4:['Double Burger','double'],5:['Chicken Crispy','chicken'],6:['Veggie Burger','veggie'],7:['Batata frita','batata'],8:['Anéis de cebola','anel de cebola'],9:['Refrigerante cola','coca cola','coca-cola','coca','cola','refrigerante'],10:['Brownie']};
+const knownAliases={
+  1:['Classic Burger','classic'],2:['Bacon Burger','bacon'],3:['Salada Burger','salada'],4:['Double Burger','double'],
+  5:['Chicken Crispy','chicken'],6:['Veggie Burger','veggie'],7:['Batata frita','batata'],8:['Anéis de cebola','anel de cebola'],
+  9:['Refrigerante cola','coca cola','coca-cola','coca','cola'],10:['Brownie'],
+  11:['Fanta Uva','fanta de uva','fanta','refrigerante de uva'],12:['Fanta Laranja','fanta de laranja','fanta','refrigerante de laranja'],
+  13:['Sprite','refrigerante de limão'],14:['Guaraná','refrigerante de guaraná']
+};
 function activeCatalog(){
   return menu.filter(p=>p.active&&Number.isFinite(p.price)&&p.price>=0).map(p=>({
     id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,

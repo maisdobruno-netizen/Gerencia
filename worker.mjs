@@ -3,7 +3,7 @@ import { interpret, validateCatalog, validateCart, applyDecision, createReply, k
 const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
 const MODEL = '@cf/openai/gpt-oss-120b';
 const DAILY_LIMIT = 50;
-const REVISION = 'free-model-oss-1';
+const REVISION = 'soda-variety-1';
 const COMPARISON_KEY = 'compare:prensa-catalog-v1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
@@ -117,14 +117,19 @@ async function modelTurn(env,context,model=MODEL) {
 
 async function checkModelFlow(env) {
   const menu=probeMenu();
+  const sodaMenu=validateCatalog([...menu,
+    {id:11,name:'Fanta Uva',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['fanta','fanta de uva']},
+    {id:12,name:'Fanta Laranja',category:'Bebidas',priceCents:790,removals:[],additions:[],aliases:['fanta','fanta de laranja']}
+  ]);
   const rows = cart => cart.map(row=>JSON.stringify([row.productId,row.quantity,row.removes])).sort().join('|');
-  const check = async (data,cart,expected,next='') => {
-    const context=interpret(data,menu,validateCart(cart,menu));
+  const check = async (data,cart,expected,{next='',catalog=menu,focus=[]}={}) => {
+    const context=interpret(data,catalog,validateCart(cart,catalog));
     if (knownTurn(context)) return 'fixture';
     const {result,error}=await modelTurn(env,context);
     if (error) return error;
     if (result.next!==next) return result.question?'open_question':'wrong_step';
     if (rows(result.cart)!==rows(expected)) return result.changed?'wrong_cart':'unchanged_cart';
+    if (focus.length && (result.focus.length!==focus.length || !focus.every(id=>result.focus.includes(id)))) return 'missing_options';
     return result.reply.includes('R$') ? 'unexpected_price' : 'pass';
   };
   const line=(productId,quantity,removes=[])=>({productId,quantity,removes,adds:[]});
@@ -133,13 +138,17 @@ async function checkModelFlow(env) {
     {role:'customer',text:'Me vê dois Classic e uma coca'},
     {role:'assistant',text:'Anotei 2× Classic Burger e 1× Refrigerante cola. Vai querer algum acompanhamento?'}
   ];
-  const [orderCheck,followup,unknownProduct] = await Promise.all([
+  const exchange={message:'Dá pra trocar a coca por uma Fanta Uva? Eu só quero se tiver Fanta.',history};
+  const [orderCheck,followup,unknownProduct,availableProduct,chooseFlavor] = await Promise.all([
     check({message:'Bateu a fome por aqui. Será que dá pra mandar dois Classic e uma coca?'},[],order),
     check({message:'Tem como colocar um Bacon Burger junto? Bateu vontade de experimentar também.',history},order,
       [...order,line(2,1)]),
-    check({message:'Dá pra trocar a coca por uma Fanta Uva? Eu só quero se tiver Fanta.',history},order,order,'clarify')
+    check(exchange,order,order,{next:'clarify'}),
+    check(exchange,order,[line(1,2),line(11,1)],{catalog:sodaMenu}),
+    check({message:'Dá pra trocar a coca por uma Fanta?',history},order,order,{next:'clarify',catalog:sodaMenu,focus:[11,12]})
   ]);
-  return {status:[orderCheck,followup,unknownProduct].every(outcome=>outcome==='pass')?'passed':'failed',order:orderCheck,followup,unknownProduct};
+  const checks={order:orderCheck,followup,unknownProduct,availableProduct,chooseFlavor};
+  return {status:Object.values(checks).every(outcome=>outcome==='pass')?'passed':'failed',...checks};
 }
 
 async function compareModelFlow(env) {
