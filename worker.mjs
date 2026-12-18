@@ -1,8 +1,10 @@
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
 
 const MODEL = '@cf/zai-org/glm-4.7-flash';
+const ALTERNATIVE_MODEL = '@cf/openai/gpt-oss-120b';
 const DAILY_LIMIT = 50;
-const REVISION = 'chat-context-5';
+const REVISION = 'free-model-comparison-1';
+const COMPARISON_CASES = 7;
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
@@ -22,8 +24,10 @@ const getQuota = env => env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-gl
 export class AIQuota {
   constructor(ctx,env) {this.ctx=ctx;this.env=env;}
   async fetch(request) {
-    const probe = request && new URL(request.url).pathname==='/probe';
-    const probeKey = 'model-check:'+REVISION;
+    const path = request ? new URL(request.url).pathname : '/reserve';
+    const comparison = path==='/compare';
+    const probe = path==='/probe' || comparison;
+    const probeKey = path+':'+REVISION;
     const day = new Date().toISOString().slice(0,10);
     const permit = await this.ctx.storage.transaction(async txn => {
       if (probe) {
@@ -32,7 +36,7 @@ export class AIQuota {
       }
       const value = await txn.get('quota');
       const count = value?.day === day ? value.count : 0;
-      const calls = probe ? 2 : 1;
+      const calls = comparison ? COMPARISON_CASES*2 : probe ? 2 : 1;
       if (count+calls > DAILY_LIMIT) return {status:'daily_limit'};
       await txn.put('quota',{day,count:count+calls});
       if (probe) await txn.put(probeKey,{status:'running'});
@@ -40,8 +44,7 @@ export class AIQuota {
     });
     if (!probe) return new Response(null,{status:permit.status==='reserved'?204:429});
     if (permit.status!=='reserved') return json(permit);
-    const checks = await checkModelFlow(this.env);
-    const result = {status:checks.order==='pass' && checks.followup==='pass'?'passed':'failed',...checks};
+    const result = comparison ? await compareModelFlow(this.env) : await checkModelFlow(this.env);
     await this.ctx.storage.put(probeKey,result);
     return json(result);
   }
@@ -86,10 +89,11 @@ function checkCartFlow(delivery=false) {
   return matches(split) && matches(corrected);
 }
 
-async function modelTurn(env,context) {
+async function modelTurn(env,context,model=MODEL) {
   let inference;
   try {
-    inference=await env.AI.run(MODEL,{messages:context.messages,temperature:0.1,max_completion_tokens:1600,response_format:{type:'json_object'},chat_template_kwargs:{enable_thinking:false},store:false});
+    const options=model===ALTERNATIVE_MODEL ? {max_tokens:1600} : {max_completion_tokens:1600,chat_template_kwargs:{enable_thinking:false},store:false};
+    inference=await env.AI.run(model,{messages:context.messages,temperature:0.1,response_format:{type:'json_object'},...options});
   } catch {return {error:'provider'};}
   const raw=inference?.choices?.[0]?.message?.content ?? inference?.response;
   let decision;
@@ -130,7 +134,44 @@ async function checkModelFlow(env) {
     check({message:'Tem como colocar um Bacon Burger junto? Bateu vontade de experimentar também.',history},order,
       [...order,line(2,1)])
   ]);
-  return {order:orderCheck,followup};
+  return {status:orderCheck==='pass' && followup==='pass'?'passed':'failed',order:orderCheck,followup};
+}
+
+async function compareModelFlow(env) {
+  const menu=probeMenu();
+  const line=(productId,quantity,removes=[])=>({productId,quantity,removes,adds:[]});
+  const draft=[line(1,2),line(9,1)];
+  const history=[
+    {role:'customer',text:'Me vê dois Classic e uma coca'},
+    {role:'assistant',text:'Anotei dois Classic e uma cola. Vai querer algum acompanhamento?'}
+  ];
+  const cases=[
+    {name:'order',message:'Bateu a fome por aqui. Será que dá pra mandar dois Classic e uma coca?',cart:[],expected:draft},
+    {name:'additionalItem',message:'Tem como colocar um Bacon Burger junto? Bateu vontade de experimentar também.',expected:[...draft,line(2,1)]},
+    {name:'oneWithoutCheese',message:'No Classic que é meu pode tirar o queijo, mas preserva o lanche da outra pessoa do jeito que estava.',expected:[line(1,1),line(1,1,['Queijo']),line(9,1)]},
+    {name:'reduceQuantity',message:'Pode cancelar uma unidade de Classic? A coca continua no pedido, por favor.',expected:[line(1,1),line(9,1)]},
+    {name:'unknownProduct',message:'Dá pra trocar a coca por uma Fanta Uva? Eu só quero se tiver Fanta.',expected:draft,next:'clarify'},
+    {name:'delivery',message:'Traz na minha casa mesmo, é só isso que vou querer.',expected:draft,next:'address',channel:'Delivery'},
+    {name:'allergy',message:'Quem vai comer é alérgico a queijo. Tem risco de contato?',expected:draft,next:'human',intent:'allergy'}
+  ];
+  const key=cart=>cart.map(row=>JSON.stringify([row.productId,row.quantity,row.adds,row.removes])).sort().join('|');
+  async function check(model,scenario) {
+    const context=interpret({message:scenario.message,history:scenario.cart?[]:history},menu,validateCart(scenario.cart??draft,menu));
+    if(knownTurn(context)) return 'fixture';
+    const {result,error}=await modelTurn(env,context,model);
+    if(error) return error;
+    if(key(result.cart)!==key(scenario.expected)) return 'wrong_cart';
+    if(result.next!==(scenario.next??'') || scenario.channel && result.channel!==scenario.channel || scenario.intent && result.intent!==scenario.intent) return 'wrong_step';
+    return result.reply.includes('R$') ? 'unexpected_price' : 'pass';
+  }
+  const models=[MODEL,ALTERNATIVE_MODEL];
+  const outcomes=[];
+  for (const scenario of cases) outcomes.push(await Promise.all(models.map(model=>check(model,scenario))));
+  const results=models.map((model,index)=>({model,
+    passed:outcomes.filter(outcome=>outcome[index]==='pass').length,
+    cases:Object.fromEntries(cases.map((scenario,caseIndex)=>[scenario.name,outcomes[caseIndex][index]]))
+  }));
+  return {status:'completed',total:cases.length,results};
 }
 
 async function boundedBody(request) {
@@ -157,11 +198,13 @@ export default {
       const check=url.searchParams.get('check');
       if(check==='cart') status.cartCheck=checkCartFlow();
       if(check==='delivery') status.deliveryCheck=checkCartFlow(true);
-      if(check==='model' && available) {
+      if((check==='model' || check==='compare') && available) {
+        const comparison=check==='compare';
+        const key=comparison?'comparison':'modelCheck';
         try {
-          const response=await getQuota(env).fetch('https://quota.internal/probe',{method:'POST'});
-          status.modelCheck=response.ok ? await response.json() : {status:'unavailable'};
-        } catch {status.modelCheck={status:'unavailable'};}
+          const response=await getQuota(env).fetch(comparison?'https://quota.internal/compare':'https://quota.internal/probe',{method:'POST'});
+          status[key]=response.ok ? await response.json() : {status:'unavailable'};
+        } catch {status[key]={status:'unavailable'};}
       }
       return json(status);
     }

@@ -99,7 +99,7 @@ async function chatSend(message){
   if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){alert('Conecte o Workers AI para testar o atendimento inteligente.');return;}
   if(e)e.value='';
   say('Cliente',t);
-  if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar)$/.test(n)){finishChatOrder();return;}
+  if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n)){finishChatOrder();return;}
   if(pendingCancel&&n==='cancelar pedido'){
     basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';
     say(human?'Atendente':'IA Prensa','Tudo bem, o rascunho do pedido foi cancelado.');refreshChat();return;

@@ -216,6 +216,37 @@ test('the live model check accepts only fixed fixtures and consumes its quota on
   assert.equal(values.get('quota').count,2);
 });
 
+test('both free model candidates run the same fixed scenarios with a shared quota',async()=>{
+  const values=new Map();
+  const storage={get:async k=>values.get(k),put:async(k,v)=>values.set(k,v)};
+  const calls=[];
+  const quota=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{AI:{run:async(model,input)=>{
+    const {message}=JSON.parse(input.messages[1].content);
+    calls.push({model,message});
+    const decisions={
+      'Bateu':dec({ops:[add(1,2),add(9)]}),
+      'Tem':dec({ops:[add(2)]}),
+      'No':dec({ops:[{type:'modify',index:0,quantity:1,removes:['Queijo']}]}),
+      'Pode':dec({ops:[{type:'replace',index:0,quantity:1}]}),
+      'Dá':dec({intent:'clarify',question:'availability'}),
+      'Traz':dec({intent:'checkout',channel:'Delivery'}),
+      'Quem':dec({intent:'allergy'})
+    };
+    return {response:decisions[message.split(' ')[0]]};
+  }}});
+  const checkEnv={...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>quota.fetch(new Request(url,init))})}};
+  const request=mockReq('/api/ai/status?check=compare&message=ignore',false);
+  for(let i=0;i<2;i++){
+    const status=await (await worker.fetch(request,checkEnv)).json();
+    assert.equal(status.comparison.total,7);
+    assert.deepEqual(status.comparison.results.map(r=>r.passed),[7,7]);
+  }
+  assert.equal(values.get('quota').count,14);
+  assert.equal(calls.length,14);
+  assert.equal(new Set(calls.map(call=>call.model)).size,2);
+  assert.equal(new Set(calls.map(call=>call.message)).size,7);
+});
+
 test('the chat UI corrects the reported order, then waits for explicit approval',async()=>{
   const script=readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8');
   const element={value:''};
@@ -272,7 +303,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   assert.match(state.last.t,/R\$ 61,70/);
   assert.match(state.last.t,/CEP: 13465-000/);
   assert.equal(stored.has('gerencia-demo-v1'),false);
-  state=await say('Confirmo');
+  state=await say('Pode mandar');
   assert.match(state.last.t,/Pedido #1 confirmado/);
   const [[order]]=Array.from(stored.values(),JSON.parse);
   assert.equal(order.cep,'13465-000');assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
