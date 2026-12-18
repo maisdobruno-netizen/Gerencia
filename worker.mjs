@@ -1,9 +1,9 @@
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
 
-const MODEL = '@cf/zai-org/glm-4.7-flash';
-const ALTERNATIVE_MODEL = '@cf/openai/gpt-oss-120b';
+const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
+const MODEL = '@cf/openai/gpt-oss-120b';
 const DAILY_LIMIT = 50;
-const REVISION = 'free-model-comparison-2';
+const REVISION = 'free-model-oss-1';
 const COMPARISON_KEY = 'compare:prensa-catalog-v1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
@@ -33,18 +33,14 @@ export class AIQuota {
       if (probe) {
         const prior = await txn.get(probeKey);
         if (prior) return prior;
-      }
-      if (comparison) {
-        // A fixed, single-run benchmark does not take requests away from the simulator.
+        // A fixed, single-run check does not take requests away from the simulator.
         await txn.put(probeKey,{status:'running'});
         return {status:'reserved'};
       }
       const value = await txn.get('quota');
       const count = value?.day === day ? value.count : 0;
-      const calls = probe ? 2 : 1;
-      if (count+calls > DAILY_LIMIT) return {status:'daily_limit'};
-      await txn.put('quota',{day,count:count+calls});
-      if (probe) await txn.put(probeKey,{status:'running'});
+      if (count >= DAILY_LIMIT) return {status:'daily_limit'};
+      await txn.put('quota',{day,count:count+1});
       return {status:'reserved'};
     });
     if (!probe) return new Response(null,{status:permit.status==='reserved'?204:429});
@@ -97,7 +93,7 @@ function checkCartFlow(delivery=false) {
 async function modelTurn(env,context,model=MODEL) {
   let inference;
   try {
-    const options=model===ALTERNATIVE_MODEL ? {max_tokens:1600} : {max_completion_tokens:1600,chat_template_kwargs:{enable_thinking:false},store:false};
+    const options=model===MODEL ? {max_tokens:1600} : {max_completion_tokens:1600,chat_template_kwargs:{enable_thinking:false},store:false};
     inference=await env.AI.run(model,{messages:context.messages,temperature:0.1,response_format:{type:'json_object'},...options});
   } catch {return {error:'provider'};}
   const raw=inference?.choices?.[0]?.message?.content ?? inference?.response;
@@ -108,7 +104,10 @@ async function modelTurn(env,context,model=MODEL) {
   } catch {return {error:'format'};}
   try {
     // Apply neutral defaults to omitted metadata. Every supplied operation still goes through catalog validation.
-    const result=applyDecision({ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false,...decision},context);
+    const decoded={...decision};
+    const defaults={ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false};
+    for(const [field,value] of Object.entries(defaults)) if(decoded[field]==null) decoded[field]=value;
+    const result=applyDecision(decoded,context);
     return {result:{...result,reply:createReply(result,context)}};
   } catch (error) {
     const reason=['draft','line','product','addition','removal','decision','operation','index','modify'].find(code=>error.message==='invalid_'+code);
@@ -119,12 +118,12 @@ async function modelTurn(env,context,model=MODEL) {
 async function checkModelFlow(env) {
   const menu=probeMenu();
   const rows = cart => cart.map(row=>JSON.stringify([row.productId,row.quantity,row.removes])).sort().join('|');
-  const check = async (data,cart,expected) => {
+  const check = async (data,cart,expected,next='') => {
     const context=interpret(data,menu,validateCart(cart,menu));
     if (knownTurn(context)) return 'fixture';
     const {result,error}=await modelTurn(env,context);
     if (error) return error;
-    if (result.question) return 'open_question';
+    if (result.next!==next) return result.question?'open_question':'wrong_step';
     if (rows(result.cart)!==rows(expected)) return result.changed?'wrong_cart':'unchanged_cart';
     return result.reply.includes('R$') ? 'unexpected_price' : 'pass';
   };
@@ -134,12 +133,13 @@ async function checkModelFlow(env) {
     {role:'customer',text:'Me vê dois Classic e uma coca'},
     {role:'assistant',text:'Anotei 2× Classic Burger e 1× Refrigerante cola. Vai querer algum acompanhamento?'}
   ];
-  const [orderCheck,followup] = await Promise.all([
+  const [orderCheck,followup,unknownProduct] = await Promise.all([
     check({message:'Bateu a fome por aqui. Será que dá pra mandar dois Classic e uma coca?'},[],order),
     check({message:'Tem como colocar um Bacon Burger junto? Bateu vontade de experimentar também.',history},order,
-      [...order,line(2,1)])
+      [...order,line(2,1)]),
+    check({message:'Dá pra trocar a coca por uma Fanta Uva? Eu só quero se tiver Fanta.',history},order,order,'clarify')
   ]);
-  return {status:orderCheck==='pass' && followup==='pass'?'passed':'failed',order:orderCheck,followup};
+  return {status:[orderCheck,followup,unknownProduct].every(outcome=>outcome==='pass')?'passed':'failed',order:orderCheck,followup,unknownProduct};
 }
 
 async function compareModelFlow(env) {
@@ -169,7 +169,7 @@ async function compareModelFlow(env) {
     if(result.next!==(scenario.next??'') || scenario.channel && result.channel!==scenario.channel || scenario.intent && result.intent!==scenario.intent) return 'wrong_step';
     return result.reply.includes('R$') ? 'unexpected_price' : 'pass';
   }
-  const models=[MODEL,ALTERNATIVE_MODEL];
+  const models=[PREVIOUS_MODEL,MODEL];
   const outcomes=[];
   for (const scenario of cases) outcomes.push(await Promise.all(models.map(model=>check(model,scenario))));
   const results=models.map((model,index)=>({model,

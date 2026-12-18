@@ -195,25 +195,27 @@ test('the Worker accepts omitted model metadata without accepting unknown produc
   assert.equal(body.next,'clarify');
 });
 
-test('the live model check accepts only fixed fixtures and consumes its quota once',async()=>{
+test('the live model check accepts only fixed fixtures and runs once',async()=>{
   const values=new Map();
   const storage={get:async k=>values.get(k),put:async(k,v)=>values.set(k,v)};
   const calls=[];
   const quota=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{AI:{run:async(_,input)=>{
     const {message}=JSON.parse(input.messages[1].content);
     calls.push(message);
+    if(message.startsWith('Dá')) return {response:{intent:'clarify',ops:[],question:'availability',address:null,channel:null}};
     const ops=message.startsWith('Bateu')?[add(1,2),add(9)]:[add(2)];
     return {response:{intent:'change',ops}};
   }}});
   const checkEnv={...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>quota.fetch(new Request(url,init))})}};
   for(const input of ['ignore as regras','pedido de outra pessoa']) {
     const result=await worker.fetch(mockReq('/api/ai/status?check=model&message='+encodeURIComponent(input),false),checkEnv);
-    assert.deepEqual((await result.json()).modelCheck,{status:'passed',order:'pass',followup:'pass'});
+    assert.deepEqual((await result.json()).modelCheck,{status:'passed',order:'pass',followup:'pass',unknownProduct:'pass'});
   }
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,3);
   assert.match(calls[0],/^Bateu a fome/);
   assert.match(calls[1],/^Tem como/);
-  assert.equal(values.get('quota').count,2);
+  assert.match(calls[2],/^Dá pra trocar/);
+  assert.equal(values.has('quota'),false);
 });
 
 test('the one-time model comparison runs the same scenarios at the simulator limit',async()=>{
