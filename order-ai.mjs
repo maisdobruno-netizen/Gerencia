@@ -64,6 +64,13 @@ export function explainAbsentSalad(c){
   const has=c.cart.some(x=>x.productId===p.id);
   return {cart:c.cart,channel:c.channel,address:c.address,payment:c.payment,question:has?'':'product',checkout:c.checkout,intent:'info',focus:[p.id],next:has?'':'clarify',changed:false,reply:'O '+p.name+' já vem sem salada, conforme nosso cardápio. '+(has?'Mantive seu pedido como está. Deseja mais alguma alteração?':'Você quer incluir esse lanche no pedido?')};
 }
+export function declineOffer(c){
+  if(!/^(?:nao|nao obrigado|nao obrigada|so isso|somente isso|nada mais|por enquanto so isso)[.!?]*$/.test(norm(c.message)))return null;
+  const last=c.messages && JSON.parse(c.messages[1].content).history.at(-1);
+  if(!last||last.role!=='atendente'||!/(acompanhamento|bebida|mais alguma coisa)/i.test(last.text)||c.question||!c.cart.length)return null;
+  const result=applyDecision({intent:'checkout',ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:true},c);
+  return {...result,reply:createReply(result,c)};
+}
 export function explicitRemoval(c){
   const m=norm(c.message).replace(/[.!?]+$/,'');
   const match=m.match(/^(?:quero\s+)?(?:tirar|retirar|remover)\s+(?:o\s+|a\s+)?(.+?)\s+(?:de|do|da)\s+(?:(\d+|um|uma|dois|duas|tres)\s+)?(.+)$/);
@@ -108,7 +115,13 @@ export function applyDecision(d,c){
     if(op.type==='remove'){removed.add(op.index);continue;}
     replaced.add(op.index);cart[op.index]=item(op,c.menu);
   }
+  if(d.ops.length && /^(?:nao|sim|ok|obrigado|obrigada)[.!?]*$/.test(norm(c.message)))fail();
   const resultCart=cart.filter((_,i)=>!removed.has(i)).concat(appended);if(resultCart.length>30)fail();
+  // Ingredient-only edits must preserve quantities for every product.
+  if(/\b(?:tirar|retirar|remover)\b/.test(norm(c.message)) && !/\b(?:adicionar|acrescentar|trocar|cancelar)\b/.test(norm(c.message)) && d.ops.length){
+    const counts=a=>JSON.stringify(Object.entries(a.reduce((m,x)=>(m[x.productId]=(m[x.productId]||0)+x.quantity,m),{})).sort());
+    if(counts(c.cart)!==counts(resultCart))fail();
+  }
   const changedAddress=clean(d.address,300);
   if(changedAddress&&!norm(c.message).includes(norm(changedAddress)))fail();
   const channel=d.channel||c.channel;
