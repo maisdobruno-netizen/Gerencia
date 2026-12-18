@@ -385,6 +385,49 @@ function simulatedApp(paymentEnv={}) {
   return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
 
+test('manual takeover keeps the existing cart and supports quick adds, single-unit edits and customer approval',async()=>{
+  const app=simulatedApp();
+  app.run(`aiToken=''; aiStatus={available:false}; tab='Atendimento';
+    basket=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);chatView()`);
+  assert.match(app.run('screen.innerHTML'),/Assumir para editar/);
+  app.run('addManualItem(9);toggleHuman()');
+  assert.equal(app.run('basket.length'),1);
+  assert.match(app.run('screen.innerHTML'),/Buscar no cardápio/);
+  app.run("filterManualCatalog('coca','Bebidas')");
+  assert.deepEqual(app.get('manualCatalogMatches().map(product=>product.id)'),[9]);
+  app.run("filterManualCatalog('guarana','');addManualItem(1);addManualItem(9);addManualItem(12);addManualItem(7);removeManualItem(3)");
+  assert.deepEqual(app.get('manualCatalogMatches().map(product=>product.id)'),[14]);
+  app.run("stepManualItem(1,1);saveManualCustomization(1,basket[0],1,[{name:'Bacon'}],['Queijo'])");
+  assert.deepEqual(app.get('basket.map(row=>[row.productId,row.quantity,row.cents])'),[[1,1,2690],[9,2,1580],[12,1,790],[1,1,3290]]);
+  assert.match(app.run('manualCartRows()'),/\+ Bacon/);
+  assert.match(app.run('manualCartRows()'),/SEM Queijo/);
+  assert.doesNotMatch(app.run("chat.map(message=>message.t).join(' ')"),/R\$/);
+  app.run("channel='Balcão';payment='Pix';chatReview()");
+  assert.match(app.run('chat.at(-1).t'),/Total R\$ 83,50/);
+  assert.equal(app.run('orders.length'),0);
+  const staleReview=app.run("pendingReviewId+':confirm'");
+  app.run('stepManualItem(1,-1)');
+  app.run('simulateReviewButton('+JSON.stringify(staleReview)+')');
+  assert.equal(app.run('orders.length'),0);
+  app.run('chatReview()');
+  assert.match(app.run('chat.at(-1).t'),/Total R\$ 75,60/);
+  app.run("simulateReviewButton(pendingReviewId+':confirm');addManualItem(7)");
+  assert.deepEqual(app.get('[orders.length,orders[0].items.length,orders[0].total,basket.length]'),[1,4,75.6,0]);
+  assert.match(app.run('screen.innerHTML'),/Itens da cozinha travados/);
+  assert.deepEqual(app.alerts,[]);
+});
+
+test('manual customization rejects conflicting options without losing the items already entered',()=>{
+  const app=simulatedApp();
+  app.run('toggleHuman();addManualItem(1);addManualItem(1);addManualItem(9)');
+  assert.throws(()=>app.run("saveManualCustomization(1,basket[0],1,[{name:'Queijo'}],['Queijo'])"),/Opções conflitantes/);
+  assert.throws(()=>app.run("saveManualCustomization(1,basket[0],1,[],['Cebola'])"),/Retirada não cadastrada/);
+  assert.deepEqual(app.get('basket.map(row=>[row.productId,row.quantity])'),[[1,2],[9,1]]);
+  app.run('menu.find(product=>product.id===9).active=false;addManualItem(9);removeManualItem(1)');
+  assert.match(app.alerts.at(-1),/não está mais disponível/);
+  assert.deepEqual(app.get('basket.map(row=>[row.productId,row.quantity])'),[[1,2]]);
+});
+
 function paymentTestEnvironment({debit=false}={}) {
   const calls=[];
   const actors=new Map();
