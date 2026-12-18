@@ -408,6 +408,39 @@ test('frequency tags distinguish new, occasional, regular and slowing customers'
   assert.equal(app.run('Boolean(orders.at(-1).returnCoupon)'),false);
 });
 
+test('inactive regulars get one recovery coupon after missing their usual interval',()=>{
+  const app=simulatedApp();
+  const now=app.run('Date.now()');
+  const days=86400000;
+  const profiles=[['Semanal',[14,21,28,35]],['Quinzenal',[21,35,49]],['Novo',[40]],['Ocasional',[14,35]],['Em atendimento',[20,27,34]]];
+  const history=profiles.flatMap(([customer,ages])=>ages.map(age=>({customer,stage:5,completedAt:now-age*days})));
+  history.push({customer:'Em atendimento',stage:2});
+  app.run('orders='+JSON.stringify(history));
+  app.run('processReturnCoupons();processReturnCoupons()');
+  const recovery=app.get('orders.filter(order=>order.reactivationCoupon)');
+  assert.deepEqual(recovery.map(order=>order.customer),['Semanal']);
+  assert.equal(recovery[0].reactivationCoupon.expiresAt,now+7*days);
+  assert.match(recovery[0].reactivationCoupon.message,/Que tal pedir no Prensa de novo/);
+  assert.match(app.run("customerBadge('Semanal')"),/frequente inativo/);
+  const code=recovery[0].reactivationCoupon.code;
+  assert.equal(app.run(`returnCouponDiscount('${code}','Semanal','Delivery',6000,1200)`),800);
+  app.clock(now+7*days);
+  app.run('processReturnCoupons()');
+  assert.deepEqual(app.get('orders.filter(order=>order.reactivationCoupon).map(order=>order.customer)'),['Semanal','Quinzenal']);
+  assert.equal(app.run("orders.find(order=>order.customer==='Semanal'&&order.reactivationCoupon).reactivationCoupon.code"),code);
+});
+
+test('a valid post-delivery coupon defers recovery until it expires',()=>{
+  const app=simulatedApp();
+  const now=app.run('Date.now()');
+  app.run("orders=[14,21,28].map(age=>({customer,stage:5,completedAt:Date.now()-age*dayMs}));orders[0].returnCoupon={code:'FRETE-00000001',sentAt:Date.now()-1000,expiresAt:Date.now()+1000}");
+  app.run('processReturnCoupons()');
+  assert.equal(app.run('Boolean(orders[0].reactivationCoupon)'),false);
+  app.clock(now+1000);
+  app.run('processReturnCoupons()');
+  assert.equal(app.run('orders[0].reactivationCoupon.sentAt'),now+1000);
+});
+
 test('post-delivery coupon waits one hour, discounts freight once and preserves card reader fees',async()=>{
   const app=simulatedApp();
   app.run('orders=[30,37,44,51,7].map((age,i)=>({id:i+1,stage:5,customer,completedAt:Date.now()-age*dayMs}))');

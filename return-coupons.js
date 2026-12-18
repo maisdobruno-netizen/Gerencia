@@ -1,10 +1,11 @@
 const dayMs=24*3600000;
 const returnOffer={freightCapCents:800,minimumCents:6000,delayMs:3600000,validityMs:7*dayMs};
+const inactivityMinimum=14*dayMs;
 const couponDateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
 let returnCouponTimer;
 
-function customerFrequency(customerName,now=Date.now()) {
-  const purchaseHistory=orders.filter(order=>order.customer===customerName && order.stage===5);
+function customerFrequency(customerName,now=Date.now(),history=orders) {
+  const purchaseHistory=history.filter(order=>order.customer===customerName && order.stage===5);
   const recentStart=now-28*dayMs;
   const previousStart=recentStart-28*dayMs;
   const recent=purchaseHistory.filter(order=>order.completedAt>=recentStart && order.completedAt<=now).length;
@@ -14,12 +15,38 @@ function customerFrequency(customerName,now=Date.now()) {
     slowing:previous>=3 && (previous-recent)*4>=previous};
 }
 
+function inactivityProfile(customerName,now=Date.now(),history=orders) {
+  const completed=history.filter(order=>order.customer===customerName && order.stage===5 &&
+    Number.isFinite(order.completedAt) && order.completedAt<=now).sort((a,b)=>a.completedAt-b.completedAt);
+  const last=completed.at(-1);
+  if(!last || customerFrequency(customerName,last.completedAt,history).segment!=='frequent') return null;
+  const recent=completed.filter(order=>order.completedAt>=last.completedAt-56*dayMs).slice(-6);
+  const gaps=recent.slice(1).map((order,index)=>order.completedAt-recent[index].completedAt).sort((a,b)=>a-b);
+  if(gaps.length<2) return null;
+  const middle=Math.floor(gaps.length/2);
+  const cadence=gaps.length%2 ? gaps[middle] : (gaps[middle-1]+gaps[middle])/2;
+  const dueAt=last.completedAt+Math.max(inactivityMinimum,2*cadence);
+  return {last,cadence,dueAt};
+}
+
 function customerBadge(customerName) {
   if(!customerName) return '';
   const {segment}=customerFrequency(customerName);
+  const now=Date.now();
+  const inactive=inactivityProfile(customerName,now);
+  if(inactive?.dueAt<=now) return '<span role="img" aria-label="Cliente frequente inativo">❤️</span>';
   if(segment==='frequent') return '<span role="img" aria-label="Cliente frequente">❤️</span>';
   if(segment==='new') return '<span role="img" aria-label="Cliente novo">⭐</span>';
   return '';
+}
+
+function orderCoupons(order) {
+  return [order.returnCoupon,order.reactivationCoupon].filter(Boolean);
+}
+
+function couponScheduledFor(at) {
+  return {code:'FRETE-'+crypto.randomUUID().slice(0,8).toUpperCase(),scheduledAt:at,
+    freightCapCents:returnOffer.freightCapCents,minimumCents:returnOffer.minimumCents};
 }
 
 function completeOrder(order,now=Date.now()) {
@@ -27,11 +54,10 @@ function completeOrder(order,now=Date.now()) {
   order.completedAt=now;
   if(order.channel!=='Delivery' || order.stage!==5 || !order.customer || order.returnCoupon) return;
   if(!customerFrequency(order.customer,now).slowing) return;
-  const active=orders.some(other=>other.customer===order.customer && other.returnCoupon &&
-    (!other.returnCoupon.sentAt || other.returnCoupon.expiresAt>now));
+  const active=orders.some(other=>other.customer===order.customer &&
+    orderCoupons(other).some(coupon=>!coupon.sentAt || coupon.expiresAt>now));
   if(active) return;
-  order.returnCoupon={code:'FRETE-'+crypto.randomUUID().slice(0,8).toUpperCase(),
-    scheduledAt:now+returnOffer.delayMs,freightCapCents:returnOffer.freightCapCents,minimumCents:returnOffer.minimumCents};
+  order.returnCoupon=couponScheduledFor(now+returnOffer.delayMs);
 }
 
 function persistedOrderList() {
@@ -44,12 +70,24 @@ function persistedOrderList() {
 
 function processReturnCoupons(now=Date.now()) {
   const latest=persistedOrderList();
-  const pending=latest.map(order=>order.returnCoupon).filter(coupon=>coupon && !coupon.sentAt);
+  const customers=new Set(latest.map(order=>order.customer).filter(Boolean));
+  const nextChecks=[];
+  for(const customerName of customers){
+    const profile=inactivityProfile(customerName,now,latest);
+    if(!profile || profile.last.reactivationCoupon || latest.some(order=>order.customer===customerName && order.stage<5))continue;
+    const coupons=latest.filter(order=>order.customer===customerName).flatMap(orderCoupons);
+    const nextEligible=Math.max(profile.dueAt,...coupons.map(coupon=>coupon.expiresAt??coupon.scheduledAt+returnOffer.validityMs));
+    if(now>=nextEligible)profile.last.reactivationCoupon=couponScheduledFor(nextEligible);
+    else nextChecks.push(nextEligible);
+  }
+  const reactivation=new Set(latest.map(order=>order.reactivationCoupon).filter(Boolean));
+  const pending=latest.flatMap(orderCoupons).filter(coupon=>!coupon.sentAt);
   const due=pending.filter(coupon=>coupon.scheduledAt<=now);
   for(const coupon of due){
     coupon.sentAt=now;
     coupon.expiresAt=now+returnOffer.validityMs;
-    coupon.message='Obrigado por pedir no Prensa! Use '+coupon.code+' no próximo delivery. O cupom dá até '+money(coupon.freightCapCents/100)+' de desconto no frete, em pedidos a partir de '+money(coupon.minimumCents/100)+' em produtos. Válido até '+couponDateTime.format(coupon.expiresAt)+'.';
+    const greeting=reactivation.has(coupon)?'Que tal pedir no Prensa de novo?':'Obrigado por pedir no Prensa!';
+    coupon.message=greeting+' Use '+coupon.code+' no próximo delivery. O cupom dá até '+money(coupon.freightCapCents/100)+' de desconto no frete, em pedidos a partir de '+money(coupon.minimumCents/100)+' em produtos. Válido até '+couponDateTime.format(coupon.expiresAt)+'.';
   }
   if(due.length){
     localStorage.setItem('gerencia-demo-v1',JSON.stringify(latest));
@@ -57,12 +95,12 @@ function processReturnCoupons(now=Date.now()) {
     refreshChat();
   }
   clearTimeout(returnCouponTimer);
-  const next=Math.min(...pending.filter(coupon=>!coupon.sentAt).map(coupon=>coupon.scheduledAt));
-  if(Number.isFinite(next)) returnCouponTimer=setTimeout(processReturnCoupons,Math.max(0,next-Date.now()));
+  const next=Math.min(...nextChecks,...pending.filter(coupon=>!coupon.sentAt).map(coupon=>coupon.scheduledAt));
+  if(Number.isFinite(next)) returnCouponTimer=setTimeout(processReturnCoupons,Math.min(2147483647,Math.max(0,next-Date.now())));
 }
 
 function findReturnCoupon(code,customerName,now=Date.now()) {
-  const coupon=orders.find(order=>order.customer===customerName && order.returnCoupon?.code===code)?.returnCoupon;
+  const coupon=orders.filter(order=>order.customer===customerName).flatMap(orderCoupons).find(offer=>offer.code===code);
   if(!coupon || !coupon.sentAt || coupon.sentAt>now) throw Error('O cupom ainda não foi disponibilizado para esta conversa.');
   if(coupon.redeemedOrderId) throw Error('Este cupom já foi usado.');
   if(coupon.expiresAt<=now) throw Error('Este cupom expirou.');
@@ -79,13 +117,17 @@ function returnCouponDiscount(code,customerName,orderChannel,subtotalCents,freig
 }
 
 function returnCouponPanel(customerName,now=Date.now()) {
-  const sources=orders.filter(order=>order.customer===customerName && order.returnCoupon).slice().reverse();
+  const sources=orders.filter(order=>order.customer===customerName).slice().reverse();
   const frequency=customerFrequency(customerName,now);
-  const cards=sources.map(({id,returnCoupon:coupon})=>{
+  const inactive=inactivityProfile(customerName,now);
+  const cards=sources.flatMap(order=>orderCoupons(order).map(coupon=>{
+    const id=order.id;
     if(!coupon.sentAt) return '<p>Pedido #'+id+' · Envio simulado agendado para '+esc(couponDateTime.format(coupon.scheduledAt))+'</p>';
     const status=coupon.redeemedOrderId?'Usado':coupon.expiresAt<=now?'Expirado':'Disponível';
-    return '<p><b>Pedido #'+id+' · '+status+'</b><br>'+esc(coupon.message)+'</p>';
-  });
+    const label=coupon===order.reactivationCoupon?'Recuperação de cliente inativo':'Pedido #'+id;
+    return '<p><b>'+label+' · '+status+'</b><br>'+esc(coupon.message)+'</p>';
+  }));
   const comparison=frequency.previous+' pedidos nos 28 dias anteriores e '+frequency.recent+' nos últimos 28 dias.';
-  return '<details><summary>Cupom de retorno</summary><p>'+comparison+'</p>'+(frequency.slowing?'<p>Queda de frequência detectada.</p>':'')+(cards.join('')||'<p>Nenhum cupom agendado.</p>')+'</details>';
+  const inactiveNote=inactive?.dueAt<=now?'<p>Cliente frequente inativo há '+Math.floor((now-inactive.last.completedAt)/dayMs)+' dias.</p>':'';
+  return '<details><summary>Cupom de retorno</summary><p>'+comparison+'</p>'+inactiveNote+(frequency.slowing?'<p>Queda de frequência detectada.</p>':'')+(cards.join('')||'<p>Nenhum cupom agendado.</p>')+'</details>';
 }
