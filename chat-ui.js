@@ -10,6 +10,28 @@ function setAutoAccept(enabled){
 function autoAcceptControl(){
   return '<label class="auto-accept"><input type="checkbox" role="switch" '+(auto?'checked':'')+' onchange="setAutoAccept(this.checked)"> Aceite automático</label>';
 }
+const defaultClosedMessage='Olá! O Prensa está fechado no momento. Assim que reabrirmos, voltaremos a receber pedidos. Obrigado pela compreensão!';
+let storeSettings={open:true,message:defaultClosedMessage};
+try{
+  const saved=JSON.parse(localStorage.getItem('gerencia-store-settings'));
+  if(typeof saved?.open==='boolean'&&typeof saved.message==='string'&&saved.message.trim())storeSettings=saved;
+}catch{}
+function saveStoreSettings(open,message){
+  const next={open,message:message.trim()};
+  if(!next.message||next.message.length>1000){alert('Informe uma mensagem de até 1.000 caracteres.');return;}
+  try{localStorage.setItem('gerencia-store-settings',JSON.stringify(next));}
+  catch{alert('Não foi possível salvar a configuração da loja.');return;}
+  if(storeSettings.open&&!next.open){aiEpoch++;aiBusy=false;clearReview();}
+  storeSettings=next;
+  render();
+}
+function storeSettingsPanel(){
+  return '<details class="store-settings"><summary>Loja '+(storeSettings.open?'aberta':'fechada')+'</summary>'+
+    '<form onsubmit="event.preventDefault();saveStoreSettings(storeSettings.open,this.elements.closedMessage.value)">'+
+    '<label>Mensagem automática ao fechar<textarea name="closedMessage" maxlength="1000" required>'+esc(storeSettings.message)+'</textarea></label>'+
+    '<button type="submit">Salvar mensagem</button>'+
+    '<button type="button" class="primary" onclick="saveStoreSettings(!storeSettings.open,this.form.elements.closedMessage.value)">'+(storeSettings.open?'Fechar loja':'Abrir loja')+'</button></form></details>';
+}
 let quotedFreightCents=0,attachedReturnCoupon='';
 let manualCategory='',manualSearch='',manualSelection=null;
 const money=n=>'R$ '+n.toFixed(2).replace('.',',');
@@ -61,6 +83,7 @@ function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)
 }
 function chatReview(){
   if(aiBusy||confirmedChatOrderId!==null)return;
+  if(!storeSettings.open){alert('A loja está fechada para novos pedidos.');return;}
   if(question){alert('Esclareça a dúvida do cliente antes de finalizar.');return;}
   if(!basket.length||!channel||missingDeliveryDetails()||missingPaymentDetails()){alert('Complete os itens, a modalidade, o endereço com CEP na entrega e a forma de pagamento.');return;}
   if(payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)){
@@ -107,6 +130,7 @@ function renderReviewButtons(buttons) {
 
 function finishChatOrder(){
   if(confirmedChatOrderId!==null || !pending)return;
+  if(!storeSettings.open){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
   let quote,coupon;
   try{
     if(attachedReturnCoupon)orders=persistedOrderList();
@@ -185,6 +209,13 @@ async function chatSend(message){
     say('Sistema',canEditDrinks(order)
       ? 'O pedido #'+confirmedChatOrderId+' já foi confirmado. A equipe pode ajustar as bebidas antes da saída.'
       : 'O pedido #'+confirmedChatOrderId+' já foi confirmado e a edição está encerrada.');
+    refreshChat();return;
+  }
+  if(!storeSettings.open){
+    if(e)e.value='';
+    clearReview();
+    say('Cliente',t);
+    say('Resposta automática',storeSettings.message);
     refreshChat();return;
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
