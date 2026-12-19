@@ -682,7 +682,7 @@ test('stress: 48 WhatsApp simulator orders survive recalculation, duplicate taps
       assert.deepEqual(app.get('[orders[0].stage,orders[0].requested,orders[0].eta]'),[3,true,null]);
       assert.equal(app.run('canEditDrinks(orders[0])'),true);
       app.run('advance(1)');
-      assert.deepEqual(app.get('[orders[0].stage,orders[0].eta]'),[4,10]);
+      assert.deepEqual(app.get('[orders[0].stage,orders[0].eta]'),[4,15]);
       app.run('advance(1)');
     }
     app.run('saveDrinkEditor()');
@@ -949,4 +949,12 @@ test('Kanban finds accented customer names and shows order charges and removals'
   assert.match(detail,/SEM Queijo/);
   assert.match(detail,/Frete.*10,90/);
   assert.match(detail,/Total.*37,80/);
+});
+
+test('delivery has no manually selected route and only Machine route IDs appear on cards',()=>{
+  const app=simulatedApp();
+  app.run("posChannel='Delivery';posView()");
+  assert.doesNotMatch(app.run('screen.innerHTML'),/Rota simulada|posRoute/);
+  assert.doesNotMatch(app.run("card({id:1,channel:'Delivery',route:'A',stage:2})"),/Rota A/);
+  assert.match(app.run("card({id:1,channel:'Delivery',machineRouteId:'12345',stage:2})"),/Rota 12345/);
 });

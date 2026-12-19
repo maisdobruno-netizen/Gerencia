@@ -280,7 +280,7 @@ function finishChatOrder(){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
-  const order={id,channel,route:channel==='Delivery'?'A':'',stage:auto&&!online?2:1,deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  const order={id,channel,stage:auto&&!online?2:1,deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
@@ -480,7 +480,7 @@ function syncChatQuote(){
   if(!pending){
     document.querySelectorAll('.review-actions').forEach(element=>element.remove());
     const status=document.querySelector('#chatReviewStatus');
-    if(status)status.textContent='Frete e rota fictícios';
+    if(status)status.textContent='Ambiente de demonstração';
   }
 }
 function setManualCart(items){
@@ -664,7 +664,7 @@ function chatOrderPanel(locked){
       <h3 id="chatTotal">Total interno ${money(total())}</h3>
       <button class="primary" onclick="chatReview()">Enviar resumo para confirmação</button>
     </fieldset>
-    <small id="chatReviewStatus">${pending?'Aguardando confirmação do cliente':'Frete e rota fictícios'}</small>`;
+    <small id="chatReviewStatus">${pending?'Aguardando confirmação do cliente':'Ambiente de demonstração'}</small>`;
 }
 function chatView(){
   const draft=document.querySelector('#chatText')?.value||'';
