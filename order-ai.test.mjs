@@ -935,3 +935,18 @@ test('freight prices follow the exact distance band and persist after saving',()
   app.run("deliveryAreaResult=()=>({status:'inside',distanceKm:8});posChannel='Delivery';posAddress='Rua Teste, 42';posCep='13465000';posPayment='Pix';posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);posFinish()");
   assert.deepEqual(app.get('[orders[0].freightCents,orders[0].total]'),[1250,39.4]);
 });
+
+test('Kanban finds accented customer names and shows order charges and removals',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:17,channel:'Delivery',stage:2,customer:'João',address:'Rua Teste, 42',cep:'13465-000',payment:'Pix',freightCents:1090,items:validateLocalCart([{productId:1,quantity:1,adds:[],removes:['Queijo']}])},{id:170,channel:'Mesa',stage:2,customer:'Joana'}];");
+  app.run("kanbanQuery='joao'");
+  assert.deepEqual(app.get('orders.filter(kanbanMatches).map(o=>o.id)'),[17]);
+  app.run("kanbanQuery='#17';kanbanChannel='Mesa'");
+  assert.deepEqual(app.get('orders.filter(kanbanMatches).map(o=>o.id)'),[]);
+  app.run("kanbanChannel='Delivery';document.querySelector('#orderDetail').showModal=()=>{};openOrderDetail(17)");
+  assert.deepEqual(app.get('orders.filter(kanbanMatches).map(o=>o.id)'),[17]);
+  const detail=app.run("document.querySelector('#orderDetail').innerHTML");
+  assert.match(detail,/SEM Queijo/);
+  assert.match(detail,/Frete.*10,90/);
+  assert.match(detail,/Total.*37,80/);
+});
