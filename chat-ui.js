@@ -75,7 +75,7 @@ function storeSettingsPanel(){
       <button type="button" class="primary" onclick="if(this.form.reportValidity())saveStoreSettings(!storeSettings.open,this.form)">${storeSettings.open?'Fechar manualmente':'Reativar loja'}</button>
     </form></details>`;
 }
-let freightRates=Array(8).fill(null);
+let freightRates=[1090,1090,1290,1390,1590,1690,2500,2900];
 try{
   const saved=JSON.parse(localStorage.getItem('gerencia-freight-rates'));
   if(Array.isArray(saved)&&saved.length===8)freightRates=saved.map(cents=>Number.isSafeInteger(cents)&&cents>=0&&cents<=1000000?cents:null);
