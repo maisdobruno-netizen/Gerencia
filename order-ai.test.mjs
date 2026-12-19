@@ -958,3 +958,11 @@ test('delivery has no manually selected route and only Machine route IDs appear 
   assert.doesNotMatch(app.run("card({id:1,channel:'Delivery',route:'A',stage:2})"),/Rota A/);
   assert.match(app.run("card({id:1,channel:'Delivery',machineRouteId:'12345',stage:2})"),/Rota 12345/);
 });
+
+test('Kanban card exposes payment, destination and countdown while the KDS stays compact',()=>{
+  const app=simulatedApp();
+  const card=app.run("card({id:17,channel:'Delivery',stage:2,createdAt:Date.now(),deadline:Date.now()+125000,customer:'João',address:'Rua Teste, 42',customerPhone:'19999990000',payment:'Online',onlineStatus:'paid',total:42.8})");
+  for(const value of ['Pedido #17','João','Rua Teste, 42','19999990000','Pago','R$ 42,80','Preparar em até 02:05'])assert.ok(card.includes(value),value);
+  assert.match(app.run('kanbanCountdown(1000,4100)'),/Em atraso/);
+  assert.doesNotMatch(app.run("card({id:17,channel:'Delivery',stage:2,customer:'João',address:'Rua Teste, 42',total:42.8},true)"),/João|Rua Teste|42,80/);
+});
