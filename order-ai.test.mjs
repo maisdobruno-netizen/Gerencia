@@ -966,3 +966,14 @@ test('Kanban card exposes payment, destination and countdown while the KDS stays
   assert.match(app.run('kanbanCountdown(1000,4100)'),/Em atraso/);
   assert.doesNotMatch(app.run("card({id:17,channel:'Delivery',stage:2,customer:'João',address:'Rua Teste, 42',total:42.8},true)"),/João|Rua Teste|42,80/);
 });
+
+test('salon joins existing tables and closes only after serving',()=>{
+  const app=simulatedApp();
+  app.run("tab='Salão';orders=[{id:1,channel:'Mesa',table:'1',stage:3,total:20},{id:2,channel:'Mesa',table:'2',stage:5,total:30}];joinSalonTables({querySelectorAll:()=>[{value:'1'},{value:'2'}]});closeSalonTable('1')");
+  assert.deepEqual(app.get('salonGroups()'),[['1','2']]);
+  assert.equal(app.run("openTableOrders(['1','2']).length"),2);
+  assert.match(app.alerts.at(-1),/Sirva todos os pedidos/);
+  app.run("orders[0].stage=5;orders.forEach(o=>o.completedAt=Date.now());closeSalonTable('1')");
+  assert.equal(app.run("openTableOrders(['1','2']).length"),0);
+  assert.equal(app.run('orderPerformance().total'),5000);
+});

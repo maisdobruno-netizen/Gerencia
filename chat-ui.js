@@ -87,7 +87,7 @@ function deliveryFreight(address,cep){
 }
 function freightSettingsView(){
   screen.innerHTML=`<article class="freight-settings"><h2>Frete por distância</h2>
-    <p>Valores por entrega, em reais. O Google Maps valida a distância a partir do Prensa.</p>
+    <div class="freight-coverage"><div><b>Cobertura de até 8 km</b><p>${esc(storeAddress)}</p><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${esc(encodeURIComponent(storeAddress))}">Ver ponto de partida no Google Maps</a></div><figure class="coverage-diagram"><div class="coverage-rings" aria-hidden="true"></div><figcaption>Esquema dos raios de 1 a 8 km</figcaption></figure></div>
     <form onsubmit="event.preventDefault();saveFreightRates(this)">
       <table><thead><tr><th scope="col">Faixa</th><th scope="col">Distância</th><th scope="col">Frete (R$)</th></tr></thead>
         <tbody>${freightRates.map((cents,i)=>`<tr><th scope="row">${String(i+1).padStart(2,'0')}</th>
@@ -231,7 +231,7 @@ function chatReview(){
   const paymentDetail=fee?'\nMaquininha na entrega: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?' (sem taxa de retorno)':'';
   const deliverySummary='Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete: '+money(quote.freightCents/100);
   const couponSummary=quote.discountCents?'\nCupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
-  const text='Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?deliverySummary:'Retirada no balcão')+couponSummary+'\nPagamento: '+paymentLabel(channel,payment)+paymentDetail+'\nTotal '+money(quote.total)+'\nApós a confirmação, apenas bebidas podem ser alteradas.';
+  const text='Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?deliverySummary:'Retirada no balcão')+couponSummary+'\nPagamento: '+paymentLabel(channel,payment)+paymentDetail+'\nTotal '+money(quote.total)+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\nPrazo estimado: '+orderWindowLabel(channel):'')+'\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
     say(human?'Atendente':'IA Prensa',message.text?.body??message.interactive.body.text,'review',message.interactive?.action.buttons);
   }
