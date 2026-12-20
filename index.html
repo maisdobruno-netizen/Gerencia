@@ -111,6 +111,32 @@ body:has(#kanbanColumns) .notice{display:none}
 .board-cart summary{font-weight:700}
 .board-cart label{display:block;margin:8px 0}
 .board-cart input:not([type=checkbox]),.board-cart select{max-width:100%}
+#nav .nav-letter{display:none}
+body:has(.order-workspace.nav-folded)>header,body:has(.order-workspace.nav-folded)>main{margin-left:66px}
+body:has(.order-workspace.nav-folded) #nav{width:66px;padding:12px 7px}
+body:has(.order-workspace.nav-folded) #nav::before,body:has(.order-workspace.nav-folded) #nav::after,body:has(.order-workspace.nav-folded) #nav .nav-name{display:none}
+body:has(.order-workspace.nav-folded) #nav .nav-letter{display:inline;font-size:20px}
+body:has(.order-workspace.nav-folded) #nav button{text-align:center}
+#boardChat{flex:0 0 var(--chat-share,46%);min-width:390px;max-width:60%;width:auto;resize:none;overflow:visible;padding:0}
+.board-divider{flex:0 0 11px;display:grid;place-items:center;cursor:col-resize;touch-action:none;background:#e2eaf5;border-radius:6px;color:#445d7e;user-select:none}
+.order-workspace{gap:7px}
+.board-chat-title{padding:10px 12px;margin:0;border-bottom:1px solid #e2e8f0}
+.board-inbox{display:grid;grid-template-columns:minmax(105px,34%) minmax(0,1fr)}
+.board-contacts{padding:9px;border-right:1px solid #e2e8f0;min-width:0}
+.board-contacts h3{margin:0 0 8px}.board-contacts input{width:100%;padding:7px;border:1px solid #dce4ee;border-radius:7px}
+.board-contacts [role="group"]{display:flex;gap:4px;flex-wrap:wrap;margin:7px 0}
+.board-contacts [aria-pressed="true"]{background:#e0eaff;color:#234581}
+.board-contacts .board-person{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #edf0f5;border-radius:6px;margin:1px 0;overflow-wrap:anywhere}
+.board-person.current{background:#eaf3ff;color:#234581}.board-person small{display:block}
+.board-thread{padding:10px;min-width:0}
+#boardChat .chat-log{height:clamp(280px,43vh,475px);font-size:13px}
+.board-chat-contact{padding:7px}.board-chat-tools{flex-wrap:wrap}
+.board-quick{display:flex;justify-content:space-between;gap:6px;align-items:flex-start;background:#f5f7fb;border-radius:8px;padding:7px}
+.board-quick summary{cursor:pointer;font-weight:700}.board-quick details button{margin:3px}
+.board-quick textarea{max-width:100%;margin:3px 0}
+#kanbanColumns .kanban-order{padding:8px}
+#kanbanColumns .kanban-order-actions button{padding:6px;min-height:34px}
+#boardChat .board-chat-compose textarea{width:100%;min-height:46px;padding:8px;font:inherit;border:1px solid #dce3ee;border-radius:7px;resize:vertical}.board-quick form label{display:block}.board-quick form textarea{display:block;width:100%;min-height:44px}
 </style><header><h1 id="screenTitle">Operação em tempo real</h1><div id="storeControls"></div></header><main><div class="notice">Pedidos e cardápio fictícios locais. WhatsApp e Machine desconectados.</div><nav id="nav"></nav><section id="screen"></section></main><div id="drinkEditor"></div><dialog id="orderDetail" aria-labelledby="orderDetailTitle"></dialog><dialog id="manualItemDialog" aria-labelledby="manualItemTitle"></dialog><script>
 const stages=['Rascunho','Confirmado','Produção','Pronto para entrega','Em entrega','Entregue'];const tabs=['Pedidos','KDS','Expedição','Cardápio','Atendimento','Salão','Frete','Prazos','Desempenho','Impressão'];let tab='Pedidos';let orders=[];try{orders=JSON.parse(localStorage.getItem('gerencia-demo-v1')||'[]')}catch{};const screen=document.querySelector('#screen');const nav=document.querySelector('#nav');function save(){localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));render()}function add(){const channel=document.querySelector('#channel').value;orders.push({id:Math.max(0,...orders.map(o=>o.id))+1,channel,stage:0,createdAt:Date.now(),deadline:Date.now()+20*60000});save()}let autoCourier=false;
 try{autoCourier=localStorage.getItem('gerencia-auto-courier')==='true';}catch{}
@@ -186,7 +212,7 @@ try {
   }
 } catch {}
 const demoPhotos=["https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1553979459-d2229ba7433a?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1561758033-d89a9ad46330?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1606755962773-d324e0a13086?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1520072959219-c595dc870360?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1639024471283-03518883512d?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1554866585-cd94860890b7?auto=format&fit=crop&w=480&h=320&q=80","https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=480&h=320&q=80"];menu.forEach(p=>{if(!p.photo&&demoPhotos[p.id-1])p.photo=demoPhotos[p.id-1]});const fields={name:'Nome',category:'Categoria',price:'Preço (R$)',description:'Descrição',ingredients:'Ingredientes',portion:'Peso / volume',minutes:'Preparo (min)',allergens:'Alergênicos',additions:'Adicionais (nome|preço;...)',removals:'Retiradas',ai:'Orientações para IA',photo:'URL da foto'};function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}function menuSave(i,k,v){menu[i][k]=k==='active'?v:k==='price'||k==='minutes'?Number(v):v;localStorage.setItem('gerencia-menu-v1',JSON.stringify(menu))}function menuView(){screen.innerHTML='<h2>Cardápio demonstrativo · '+menu.length+' produtos</h2><div class="menu-grid">'+menu.map((p,i)=>'<article><div class="food-placeholder">'+(p.photo&&/^https:\/\//.test(p.photo)?'<img src="'+esc(p.photo)+'" alt="'+esc(p.name)+'">': '<span>Foto pendente</span>')+'</div><h3>'+esc(p.name)+'</h3><small>'+esc(p.category)+'</small><p>R$ '+Number(p.price).toFixed(2).replace('.',',')+'</p><details><summary>Editar ficha completa</summary>'+Object.entries(fields).map(([k,label])=>'<label>'+label+'<input '+(k==='price'||k==='minutes'?'type="number" min="0" step="any"':'type="text"')+' value="'+esc(p[k])+'" onchange="menuSave('+i+',\''+k+'\',this.value)"></label>').join('')+'<label><input type="checkbox" '+(p.active?'checked':'')+' onchange="menuSave('+i+',\'active\',this.checked)"> Disponível</label></details></article>').join('')+'</div>'} 
-let coupons=JSON.parse(localStorage.getItem('gerencia-coupons-v1')||'[]');function couponSave(){localStorage.setItem('gerencia-coupons-v1',JSON.stringify(coupons))}function couponCreate(){const v=Number(document.querySelector('#couponValue').value),d=document.querySelector('#couponDate').value,m=document.querySelector('#couponReason').value.trim();if(!Number.isFinite(v)||v<=0||!m||(d&&d<new Date().toLocaleDateString('sv-SE')))return alert('Confira valor, motivo e validade.');coupons.push({id:Date.now(),customer:'Cliente teste',cents:Math.round(v*100),expiry:d||null,reason:m,status:'Disponível'});couponSave();say('Simulador','Disponibilizamos um crédito de '+money(v)+' para seu próximo pedido. '+(d?'Válido até '+d.split('-').reverse().join('/')+'.':'Sem vencimento.'));chatView()}function couponPanel(){return '<details><summary>+ Cupom Express</summary><label>Valor (R$)<input id="couponValue" type="number" min="0.01" step="0.01" value="10"></label><label>Validade (deixe em branco para não vencer)<input id="couponDate" type="date"></label><label>Motivo interno<input id="couponReason"></label><button onclick="couponCreate()">Conceder crédito</button>'+coupons.map(c=>'<p>'+money(c.cents/100)+' · '+esc(c.status)+' · '+esc(c.expiry||'Sem validade')+' '+(c.status==='Disponível'?'<button onclick="couponCancel('+c.id+')">Cancelar</button>':'')+'</p>').join('')+'</details>'}function couponCancel(id){const c=coupons.find(c=>c.id===id);if(c&&c.status==='Disponível'){c.status='Cancelado';couponSave();chatView()}}</script><script src="/order-workflow.js?v=kanban-auto-1"></script><script src="/return-coupons.js"></script><script src="/chat-ui.js?v=split-board-1"></script><script src="/online-payments.js?v=auto-accept-2"></script><script>
+let coupons=JSON.parse(localStorage.getItem('gerencia-coupons-v1')||'[]');function couponSave(){localStorage.setItem('gerencia-coupons-v1',JSON.stringify(coupons))}function couponCreate(){const v=Number(document.querySelector('#couponValue').value),d=document.querySelector('#couponDate').value,m=document.querySelector('#couponReason').value.trim();if(!Number.isFinite(v)||v<=0||!m||(d&&d<new Date().toLocaleDateString('sv-SE')))return alert('Confira valor, motivo e validade.');coupons.push({id:Date.now(),customer:'Cliente teste',cents:Math.round(v*100),expiry:d||null,reason:m,status:'Disponível'});couponSave();say('Simulador','Disponibilizamos um crédito de '+money(v)+' para seu próximo pedido. '+(d?'Válido até '+d.split('-').reverse().join('/')+'.':'Sem vencimento.'));chatView()}function couponPanel(){return '<details><summary>+ Cupom Express</summary><label>Valor (R$)<input id="couponValue" type="number" min="0.01" step="0.01" value="10"></label><label>Validade (deixe em branco para não vencer)<input id="couponDate" type="date"></label><label>Motivo interno<input id="couponReason"></label><button onclick="couponCreate()">Conceder crédito</button>'+coupons.map(c=>'<p>'+money(c.cents/100)+' · '+esc(c.status)+' · '+esc(c.expiry||'Sem validade')+' '+(c.status==='Disponível'?'<button onclick="couponCancel('+c.id+')">Cancelar</button>':'')+'</p>').join('')+'</details>'}function couponCancel(id){const c=coupons.find(c=>c.id===id);if(c&&c.status==='Disponível'){c.status='Cancelado';couponSave();chatView()}}</script><script src="/order-workflow.js?v=split-right-1"></script><script src="/return-coupons.js"></script><script src="/chat-ui.js?v=split-right-1"></script><script src="/online-payments.js?v=auto-accept-2"></script><script>
 
 let posEditIndex=-1;function posEdit(i){const x=posItems[i];const p=menu.find(p=>p.id===x.productId&&p.active);if(!p){alert('Produto indisponível para edição.');return}posEditIndex=i;posSelected=p;posView();document.querySelector('#posQty').value=x.quantity;document.querySelectorAll('.pos-add').forEach(e=>e.checked=x.adds.some(a=>a.name===e.dataset.name));document.querySelectorAll('.pos-remove').forEach(e=>e.checked=x.removes.includes(e.value))}let posItems=[],posCategory='Todos',posChannel='Mesa',posTable='',posAddress='',posCep='',posPayment='Pix',posSelected=null;function posOpen(table=''){if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}posEditIndex=-1;posItems=[];posSelected=null;posCategory='Todos';posSearch='';posReturnTab=tab==='Salão'?'Salão':'Pedidos';posTable=table;if(table)posChannel='Mesa';posAddress='';posCep='';tab='PDV';render()}function posChoose(id){posEditIndex=-1;posSelected=menu.find(p=>p.id===id&&p.active);posView()}function posAdd(){const p=posSelected;if(!p||!p.active||!Number.isFinite(p.price)||p.price<0)return;const q=Number(document.querySelector('#posQty').value);if(!Number.isInteger(q)||q<1||q>99)return;const adds=[...document.querySelectorAll('.pos-add:checked')].map(e=>({name:e.dataset.name,cents:Number(e.value)}));const removes=[...document.querySelectorAll('.pos-remove:checked')].map(e=>e.value);const item={productId:p.id,name:p.name,quantity:q,adds,removes,cents:q*(Math.round(p.price*100)+adds.reduce((s,a)=>s+a.cents,0))};if(posEditIndex>=0)posItems[posEditIndex]=item;else posItems.push(item);posEditIndex=-1;posSelected=null;posView()}function posTotal(){return orderTotal(posItems,posChannel,posPayment)+(posChannel==='Delivery'?(deliveryFreight(posAddress,posCep)??0)/100:0)}function setPosCep(value){const code=value.trim();posCep=/^\d{5}-?\d{3}$/.test(code)?code.replace('-',''):''}
 async function validatePosDelivery(){
@@ -224,23 +250,50 @@ function kanbanToolbar(){
     '<div class="kanban-filters" role="group" aria-label="Modalidade">'+channels.map(([value,label])=>'<button type="button" data-channel="'+value+'" aria-pressed="'+(kanbanChannel===value)+'" onclick="kanbanChannel=this.dataset.channel;filterKanban()">'+label+'</button>').join('')+
     '</div><small id="kanbanResults" role="status"></small><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
 }
-let boardChatOpen=true,boardFinalOpen=false,boardCartOpen=false,boardNewOverride=null,boardChatWidth=384,boardChatDraft='';
+let boardChatOpen=true,boardFinalOpen=false,boardCartOpen=false,boardNewOverride=null,boardChatPercent=46,boardChatDraft='',boardNavFolded=true;
 try{
   boardChatOpen=localStorage.getItem('gerencia-board-chat')!=='false';
   boardFinalOpen=localStorage.getItem('gerencia-board-final')==='true';
+  boardNavFolded=localStorage.getItem('gerencia-board-nav')!=='false';
+  const savedWidth=Number(localStorage.getItem('gerencia-board-width'));
+  if(savedWidth>=32&&savedWidth<=60)boardChatPercent=savedWidth;
 }catch{}
 function saveBoardPreference(key,value){
   try{localStorage.setItem(key,String(value));}catch{}
 }
 function toggleBoardChat(){
-  if(boardChatOpen)rememberBoardChatWidth();
   boardChatOpen=!boardChatOpen;
   saveBoardPreference('gerencia-board-chat',boardChatOpen);
   boardView();
 }
-function rememberBoardChatWidth(){
-  const width=document.querySelector('#boardChat')?.offsetWidth;
-  if(Number.isFinite(width)&&width>=310&&width<=560)boardChatWidth=width;
+function setBoardChatWidth(value,persist=false){
+  boardChatPercent=Math.max(32,Math.min(60,Math.round(value)));
+  const workspace=document.querySelector('.order-workspace');
+  if(workspace?.style)workspace.style.setProperty('--chat-share',boardChatPercent+'%');
+  const divider=document.querySelector('.board-divider');
+  if(divider?.setAttribute)divider.setAttribute('aria-valuenow',String(boardChatPercent));
+  if(persist)saveBoardPreference('gerencia-board-width',boardChatPercent);
+}
+function dragBoardDivider(event){
+  if(event.button!==0)return;
+  const divider=event.currentTarget;
+  const bounds=divider.parentElement.getBoundingClientRect();
+  divider.setPointerCapture(event.pointerId);
+  divider.onpointermove=move=>setBoardChatWidth((bounds.right-move.clientX)/bounds.width*100);
+  divider.onlostpointercapture=()=>{
+    divider.onpointermove=null;
+    setBoardChatWidth(boardChatPercent,true);
+  };
+}
+function moveBoardDivider(event){
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  event.preventDefault();
+  setBoardChatWidth(event.key==='Home'?32:event.key==='End'?60:boardChatPercent+(event.key==='ArrowLeft'?2:-2),true);
+}
+function toggleBoardNav(){
+  boardNavFolded=!boardNavFolded;
+  saveBoardPreference('gerencia-board-nav',boardNavFolded);
+  render();
 }
 function showBoardConversation(){
   if(!boardChatOpen)toggleBoardChat();
@@ -266,13 +319,12 @@ function focusBoardOrder(id){
 }
 function boardView(){
   boardChatDraft=document.querySelector('#chatText')?.value??boardChatDraft;
-  if(boardChatOpen)rememberBoardChatWidth();
   const collapsed=[!boardNewOpen(),false,false,false,!boardFinalOpen];
   const columns=['Novos','Em preparo','Pronto para entrega','Em entrega','Finalizados'];
   const widths=collapsed.map(folded=>folded?'56px':'minmax(172px,1fr)').join(' ');
-  const chat=boardChatOpen?'<aside id="boardChat" aria-label="Atendimento WhatsApp" style="width:'+boardChatWidth+'px"></aside>':
-    '<button class="board-chat-reopen" onclick="toggleBoardChat()">WhatsApp ›</button>';
-  screen.innerHTML='<div class="order-workspace">'+chat+'<div class="board-work-area">'+kanbanToolbar()+
+  const chat=boardChatOpen?'<div class="board-divider" role="separator" aria-label="Largura do WhatsApp" aria-orientation="vertical" aria-valuemin="32" aria-valuemax="60" aria-valuenow="'+boardChatPercent+'" tabindex="0" onpointerdown="dragBoardDivider(event)" onkeydown="moveBoardDivider(event)">↔</div><aside id="boardChat" aria-label="Atendimento WhatsApp"></aside>':
+    '<button class="board-chat-reopen" onclick="toggleBoardChat()">‹ WhatsApp</button>';
+  screen.innerHTML='<div class="order-workspace '+(boardNavFolded?'nav-folded':'')+'" style="--chat-share:'+boardChatPercent+'%"><div class="board-work-area">'+kanbanToolbar()+
     '<div class="board-lanes-scroll"><div class="grid" id="kanbanColumns" style="grid-template-columns:'+widths+'">'+columns.map((title,index)=>{
     const list=orders.filter(order=>index===0?order.stage<=1:order.stage===index+1);
     const control=index===0?autoAcceptControl():index===2?
@@ -287,7 +339,7 @@ function boardView(){
     const heading=title+'<span data-column-count>'+list.length+'</span>';
     return '<section><h3>'+((index===0||index===4)?'<button class="board-lane-title" aria-expanded="true" onclick="toggleBoardLane('+index+')">'+heading+'</button>':heading)+'</h3>'+control+
       list.map(order=>card(order)).join('')+'</section>';
-  }).join('')+'</div></div></div></div>';
+  }).join('')+'</div></div></div>'+chat+'</div>';
   filterKanban();
   if(boardChatOpen&&document.querySelector('#boardChat'))chatView(boardChatDraft);
 }
@@ -435,5 +487,5 @@ function salonView(){
   screen.innerHTML='<div class="operation-heading"><h2>Salão</h2><form class="table-create" onsubmit="event.preventDefault();addSalonTable(this)"><label>Número da mesa <input name="tableNumber" inputmode="numeric" required></label><button class="primary">Criar mesa</button></form></div>'+
     (rows?'<form onsubmit="event.preventDefault();joinSalonTables(this)"><button type="submit">Juntar mesas selecionadas</button><div class="salon-grid">'+rows+'</div></form>':'<p>Cadastre a primeira mesa do salão.</p>');
 }
-function render(){const title=document.querySelector('#screenTitle');if(title)title.textContent=tab==='Pedidos'?'Pedidos':'Operação em tempo real';const controls=document.querySelector('#storeControls');if(controls)controls.innerHTML=storeSettingsPanel();refreshStoreBadge();nav.innerHTML=tabs.map(t=>'<button class="'+(tab===t?'primary':'')+'" onclick="tab=\''+t+'\';render()">'+t+'</button>').join('');if(tab==='Impressão'){printView();return}if(tab==='PDV'){posView();return}if(tab==='Atendimento'){chatView();return}if(tab==='Frete'){freightSettingsView();return}if(tab==='Prazos'){orderWindowsView();return}if(tab==='Salão'){salonView();return}if(tab==='Desempenho'){performanceView();return}if(tab==='Cardápio'){menuView();return}if(tab==='Pedidos'){boardView()}else if(tab==='KDS'){const queue=orders.filter(o=>o.stage===2).sort((a,b)=>priority(a)-priority(b)||(priority(a)===3?String(a.machineRouteId??'').localeCompare(String(b.machineRouteId??'')):0)||a.deadline-b.deadline);screen.innerHTML='<h2>Fila de produção</h2><div class="grid">'+queue.map(o=>card(o,true)).join('')+'</div>'+(queue.length?'':'<p>Nenhum pedido em produção.</p>')}else{screen.innerHTML='<h2>Expedição</h2><div class="grid">'+orders.filter(o=>o.stage===3||o.stage===4).map(o=>card(o)).join('')+'</div>'}}processReturnCoupons();render();setInterval(()=>{refreshStoreBadge();if(tab==='KDS')render();refreshPendingPayments()},15000);setInterval(updateKanbanCountdowns,1000);
+function render(){const title=document.querySelector('#screenTitle');if(title)title.textContent=tab==='Pedidos'?'Pedidos':'Operação em tempo real';const controls=document.querySelector('#storeControls');if(controls)controls.innerHTML=storeSettingsPanel();refreshStoreBadge();nav.innerHTML=(tab==='Pedidos'?'<button class="board-nav-toggle" aria-label="'+(boardNavFolded?'Expandir':'Recolher')+' menu lateral" onclick="toggleBoardNav()">☰</button>':'')+tabs.map(t=>'<button class="'+(tab===t?'primary':'')+'" aria-label="'+t+'" title="'+t+'" onclick="tab=\''+t+'\';render()"><span class="nav-letter" aria-hidden="true">'+({Pedidos:'▤',KDS:'◷',Expedição:'⇢',Cardápio:'≡',Atendimento:'●',Salão:'◫',Frete:'◉',Prazos:'◴',Desempenho:'▥',Impressão:'▣'})[t]+'</span><span class="nav-name">'+t+'</span></button>').join('');if(tab==='Impressão'){printView();return}if(tab==='PDV'){posView();return}if(tab==='Atendimento'){chatView();return}if(tab==='Frete'){freightSettingsView();return}if(tab==='Prazos'){orderWindowsView();return}if(tab==='Salão'){salonView();return}if(tab==='Desempenho'){performanceView();return}if(tab==='Cardápio'){menuView();return}if(tab==='Pedidos'){boardView()}else if(tab==='KDS'){const queue=orders.filter(o=>o.stage===2).sort((a,b)=>priority(a)-priority(b)||(priority(a)===3?String(a.machineRouteId??'').localeCompare(String(b.machineRouteId??'')):0)||a.deadline-b.deadline);screen.innerHTML='<h2>Fila de produção</h2><div class="grid">'+queue.map(o=>card(o,true)).join('')+'</div>'+(queue.length?'':'<p>Nenhum pedido em produção.</p>')}else{screen.innerHTML='<h2>Expedição</h2><div class="grid">'+orders.filter(o=>o.stage===3||o.stage===4).map(o=>card(o)).join('')+'</div>'}}processReturnCoupons();render();setInterval(()=>{refreshStoreBadge();if(tab==='KDS')render();refreshPendingPayments()},15000);setInterval(updateKanbanCountdowns,1000);
 </script></html>

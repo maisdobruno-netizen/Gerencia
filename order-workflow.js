@@ -209,5 +209,5 @@ function recordOrderUpdate(order,event){
   if(!messages[event]||(event!=='preparing'&&order.channel!=='Delivery'))return;
   order.customerUpdates??=[];
   if(order.customerUpdates.some(update=>update.event===event))return;
-  order.customerUpdates.push({event,text:messages[event]});
+  order.customerUpdates.push({event,text:messages[event],at:Date.now()});
 }

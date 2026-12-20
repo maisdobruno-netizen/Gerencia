@@ -673,6 +673,76 @@ function chatOrderPanel(locked){
     </fieldset>
     <small id="chatReviewStatus">${pending?'Aguardando confirmação do cliente':'Ambiente de demonstração'}</small>`;
 }
+const demoContacts=[
+  {name:'Cliente teste',unread:false,seed:''},
+  {name:'Mariana Lopes',unread:true,seed:'Oi! Podem me mandar o cardápio?'},
+  {name:'Rafael Dias',unread:true,seed:'Boa noite! Vocês entregam no meu bairro?'}
+];
+const contactSessions=new Map();
+let contactIndex=0,contactSearch='',unreadOnly=false,quickOpen=false;
+let quickReplies=['Olá! Como posso ajudar?','Pode me informar o CEP, a rua e o número?','Seu pedido está levando um pouco mais de tempo. Avisaremos assim que sair.'];
+try{
+  const saved=JSON.parse(localStorage.getItem('gerencia-quick-replies'));
+  if(Array.isArray(saved)&&saved.length===3&&saved.every(value=>typeof value==='string'&&value.length<=500))quickReplies=saved;
+}catch{}
+function contactRows(){
+  const search=manualSearchKey(contactSearch);
+  const rows=demoContacts.map((entry,index)=>{
+    if((unreadOnly&&!entry.unread)||!manualSearchKey(entry.name).includes(search))return '';
+    const session=contactSessions.get(index);
+    const preview=index===contactIndex?chat.at(-1)?.t:session?.chat.at(-1)?.t;
+    return '<button class="board-person '+(index===contactIndex?'current':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
+      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
+  }).join('');
+  return rows||'<p>Nenhuma conversa encontrada.</p>';
+}
+function filterBoardContacts(search){
+  contactSearch=search;
+  const list=document.querySelector('#boardContactRows');
+  if(list)list.innerHTML=contactRows();
+}
+function selectBoardContact(index){
+  if(aiBusy||!demoContacts[index]||index===contactIndex)return;
+  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
+  contactIndex=index;
+  const contact=demoContacts[index],saved=contactSessions.get(index);
+  contact.unread=false;
+  aiEpoch++;
+  customer=contact.name;
+  ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  if(!saved&&contact.seed)say('Cliente',contact.seed);
+  boardChatDraft=saved?.draft??'';
+  quickOpen=false;
+  chatView(boardChatDraft);
+}
+function fillBoardReply(value){
+  const input=document.querySelector('#chatText');
+  if(!input||aiBusy)return;
+  if(!human)toggleHuman();
+  const draft=document.querySelector('#chatText');
+  if(draft){draft.value=value;draft.focus?.();}
+}
+function draftBoardMenu(){
+  const products=activeCatalog();
+  if(!products.length){alert('O cardápio ainda não tem itens disponíveis.');return;}
+  fillBoardReply('Cardápio do Prensa Americana\n'+products.map(product=>product.name+' · '+money(product.priceCents/100)).join('\n'));
+}
+function saveBoardReplies(form){
+  const replies=quickReplies.map((_,index)=>form.elements['reply'+index].value.trim());
+  if(replies.some(value=>!value||value.length>500)){alert('Preencha as três respostas com até 500 caracteres.');return;}
+  if(!saveOperationSetting('gerencia-quick-replies',replies))return;
+  quickReplies=replies;
+  chatView();
+}
+function quickReplyPanel(){
+  const names=['Saudação','Pedir CEP','Avisar atraso'];
+  return `<div class="board-quick"><details ${quickOpen?'open':''} ontoggle="quickOpen=this.open"><summary>Respostas rápidas</summary>
+    ${names.map((name,index)=>`<button type="button" onclick="fillBoardReply(quickReplies[${index}])">${name}</button>`).join('')}
+    <details><summary>Editar respostas</summary><form onsubmit="event.preventDefault();saveBoardReplies(this)">
+      ${names.map((name,index)=>`<label>${name}<textarea name="reply${index}" maxlength="500" required>${esc(quickReplies[index])}</textarea></label>`).join('')}
+      <button class="primary">Salvar respostas</button></form></details>
+    </details><button onclick="draftBoardMenu()">Enviar cardápio</button></div>`;
+}
 function chatView(savedDraft){
   const compact=tab==='Pedidos';
   const target=compact?document.querySelector('#boardChat'):screen;
@@ -686,9 +756,16 @@ function chatView(savedDraft){
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
-  }).join('')+updates.map(update=>`<div class="bubble"><small>WhatsApp simulado</small><div>${esc(update.text)}</div></div>`).join('');
+  }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({preparing:'Em preparo',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega'})[update.event]||'Atualização')}</small><div>${esc(update.text)}</div><time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
-    <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">‹ Recolher</button></div>
+    <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>
+    <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
+      <h3>Contatos</h3><input type="search" aria-label="Buscar contato" placeholder="Buscar contato" value="${esc(contactSearch)}" oninput="filterBoardContacts(this.value)">
+      <div role="group" aria-label="Filtrar conversas">
+        <button aria-pressed="${!unreadOnly}" onclick="unreadOnly=false;chatView()">Todas</button>
+        <button aria-pressed="${unreadOnly}" onclick="unreadOnly=true;chatView()">Não lidas ${demoContacts.filter(entry=>entry.unread).length}</button>
+      </div><div id="boardContactRows">${contactRows()}</div>
+    </section><div class="board-thread">
     <div class="board-chat-contact">
       <div><b>${esc(customer)}</b> ${customerBadge(customer)}<small>${human?'Atendimento humano':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
       ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
@@ -698,15 +775,16 @@ function chatView(savedDraft){
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
     </div>
     <div class="chat-log" aria-label="Mensagens da conversa">${messages}${aiBusy?'<div class="bubble">Digitando…</div>':''}</div>
+    ${quickReplyPanel()}
     <div class="board-chat-compose">
-      <input id="chatText" aria-label="Mensagem de teste" placeholder="Escreva uma mensagem" value="${esc(draft)}"${locked} onkeydown="if(event.key==='Enter')chatSend()">
-      <button class="primary" onclick="chatSend()"${locked}>Enviar como cliente</button>
-      ${human?'<button onclick="humanReply()">Responder como atendente</button>':''}
+      <textarea id="chatText" aria-label="Mensagem de teste" placeholder="Escreva uma mensagem"${locked}>${esc(draft)}</textarea>
+      ${human?'<button class="primary" onclick="humanReply()">Enviar como atendente</button>':''}
+      <button ${human?'':'class="primary" '}onclick="chatSend()"${locked}>${human?'Simular mensagem do cliente':'Enviar como cliente'}</button>
     </div>
     <details class="board-cart" ${boardCartOpen?'open':''} ontoggle="boardCartOpen=this.open">
       <summary>${confirmedChatOrderId===null?'Carrinho':'Pedido #'+confirmedChatOrderId}</summary>
       ${returnCouponPanel(customer)}${chatOrderPanel(locked)}
-    </details>`;
+    </details></div></div>`;
   else target.innerHTML=`<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div>
   <div class="chat-grid">
     <article>

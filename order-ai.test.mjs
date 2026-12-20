@@ -999,5 +999,18 @@ test('Kanban folds new orders with automatic acceptance and keeps the test chat 
   app.run("setAutoAccept(false);toggleBoardLane(4)");
   assert.equal(app.stored.get('gerencia-board-final'),'true');
   app.run('toggleBoardChat()');
-  assert.match(app.run('screen.innerHTML'),/WhatsApp ›/);
+  assert.match(app.run('screen.innerHTML'),/‹ WhatsApp/);
+});
+
+test('compact WhatsApp keeps a separate draft and history per contact',()=>{
+  const app=simulatedApp();
+  app.run("selectBoardContact(1);fillBoardReply('Qual é o seu CEP?')");
+  assert.equal(app.run("document.querySelector('#chatText').value"),'Qual é o seu CEP?');
+  assert.equal(app.run("chat.some(message=>message.t==='Qual é o seu CEP?')"),false);
+  app.run('humanReply();selectBoardContact(2)');
+  assert.equal(app.run("chat.some(message=>message.t==='Qual é o seu CEP?')"),false);
+  app.run('selectBoardContact(1)');
+  assert.equal(app.run("chat.at(-1).t"),'Qual é o seu CEP?');
+  app.run('draftBoardMenu()');
+  assert.match(app.run("document.querySelector('#chatText').value"),/Classic Burger/);
 });
