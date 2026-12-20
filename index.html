@@ -112,11 +112,11 @@ body:has(#kanbanColumns) .notice{display:none}
 .board-cart label{display:block;margin:8px 0}
 .board-cart input:not([type=checkbox]),.board-cart select{max-width:100%}
 #nav .nav-letter{display:none}
-body:has(.order-workspace.nav-folded)>header,body:has(.order-workspace.nav-folded)>main{margin-left:66px}
-body:has(.order-workspace.nav-folded) #nav{width:66px;padding:12px 7px}
-body:has(.order-workspace.nav-folded) #nav::before,body:has(.order-workspace.nav-folded) #nav::after,body:has(.order-workspace.nav-folded) #nav .nav-name{display:none}
-body:has(.order-workspace.nav-folded) #nav .nav-letter{display:inline;font-size:20px}
-body:has(.order-workspace.nav-folded) #nav button{text-align:center}
+body:has(.order-workspace.nav-folded #kanbanColumns)>header,body:has(.order-workspace.nav-folded #kanbanColumns)>main{margin-left:66px}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav{width:66px;padding:12px 7px}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav::before,body:has(.order-workspace.nav-folded #kanbanColumns) #nav::after,body:has(.order-workspace.nav-folded #kanbanColumns) #nav .nav-name{display:none}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav .nav-letter{display:inline;font-size:20px}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav button{text-align:center}
 #boardChat{flex:0 0 var(--chat-share,46%);min-width:390px;max-width:60%;width:auto;resize:none;overflow:visible;padding:0}
 .board-divider{flex:0 0 11px;display:grid;place-items:center;cursor:col-resize;touch-action:none;background:#e2eaf5;border-radius:6px;color:#445d7e;user-select:none}
 .order-workspace{gap:7px}
@@ -172,10 +172,10 @@ body:has(.order-workspace)>main{flex:1;min-height:0;display:flex;flex-direction:
 #kanbanColumns{min-height:100%}
 #kanbanColumns>section{min-height:0}
 #boardChat{max-height:100%;overflow:auto;overscroll-behavior:contain}
-body:has(.order-workspace.nav-folded)>header,body:has(.order-workspace.nav-folded)>main{margin-left:44px}
-body:has(.order-workspace.nav-folded) #nav{width:44px;padding:8px 4px;gap:3px}
-body:has(.order-workspace.nav-folded) #nav button{padding:5px 0;min-height:32px}
-body:has(.order-workspace.nav-folded) #nav .nav-letter{font-size:16px}
+body:has(.order-workspace.nav-folded #kanbanColumns)>header,body:has(.order-workspace.nav-folded #kanbanColumns)>main{margin-left:44px}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav{width:44px;padding:8px 4px;gap:3px}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav button{padding:5px 0;min-height:32px}
+body:has(.order-workspace.nav-folded #kanbanColumns) #nav .nav-letter{font-size:16px}
 body:has(.order-workspace:not(.nav-folded)) #nav button{white-space:normal;overflow-wrap:anywhere}
 .pos-products{display:block}
 .pos-group{margin:0 0 12px}
