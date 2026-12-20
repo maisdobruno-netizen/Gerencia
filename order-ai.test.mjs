@@ -381,9 +381,10 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true) {
   run(returnCoupons);
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./online-payments.js',import.meta.url),'utf8'));
+  run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
   run(pos);
   if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)");
-  run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
+
   return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
 
@@ -985,4 +986,18 @@ test('confirmed POS orders honor the saved auto-accept switch and print once',()
   assert.deepEqual(app.get("[orders.length,orders[0].stage,orders[0].customerUpdates[0].event,printJobs.filter(j=>j.station==='Chapa').length]"),[1,2,'preparing',1]);
   app.run('setAutoAccept(false);'+draft+'posFinish()');
   assert.deepEqual(app.get('orders.map(order=>order.stage)'),[2,1]);
+});
+
+test('Kanban folds new orders with automatic acceptance and keeps the test chat beside the board',()=>{
+  const app=simulatedApp();
+  app.run("setAutoAccept(true)");
+  assert.match(app.run('screen.innerHTML'),/Novos · Aceite automático ativo/);
+  assert.match(app.run('screen.innerHTML'),/Abrir Finalizados/);
+  assert.match(app.run("document.querySelector('#boardChat').innerHTML"),/Assumir atendimento/);
+  app.run('toggleBoardLane(0)');
+  assert.doesNotMatch(app.run('screen.innerHTML'),/Abrir Novos/);
+  app.run("setAutoAccept(false);toggleBoardLane(4)");
+  assert.equal(app.stored.get('gerencia-board-final'),'true');
+  app.run('toggleBoardChat()');
+  assert.match(app.run('screen.innerHTML'),/WhatsApp ›/);
 });

@@ -5,7 +5,7 @@ try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
 function setAutoAccept(enabled){
   try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
   catch{alert('Não foi possível salvar a configuração do aceite automático.');render();return;}
-  auto=enabled;render();
+  auto=enabled;boardNewOverride=null;render();
 }
 function autoAcceptEnabled(){
   try{
@@ -135,7 +135,7 @@ function chatQuote(items=basket,requireDiscount=false){
   return {freightCents,discountCents,total:(subtotalCents+freightCents-discountCents+paymentFeeCents(channel,payment))/100};
 }
 function total(){return chatQuote().total;}
-function refreshChat(){if(tab==='Atendimento')chatView()}
+function refreshChat(){if(tab==='Atendimento'||tab==='Pedidos'&&document.querySelector('#boardChat'))chatView()}
 const knownAliases={
   1:['Classic Burger','classic'],2:['Bacon Burger','bacon'],3:['Salada Burger','salada'],4:['Double Burger','double'],
   5:['Chicken Crispy','chicken'],6:['Veggie Burger','veggie'],7:['Batata frita','batata'],8:['Anéis de cebola','anel de cebola'],
@@ -302,7 +302,7 @@ function finishChatOrder(){
   queuePrint(order);
   say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?'Enviado à produção.':'Aguardando aceite da equipe.'));
   basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
-  refreshChat();
+  if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
 }
 function resetChat(){
@@ -673,8 +673,12 @@ function chatOrderPanel(locked){
     </fieldset>
     <small id="chatReviewStatus">${pending?'Aguardando confirmação do cliente':'Ambiente de demonstração'}</small>`;
 }
-function chatView(){
-  const draft=document.querySelector('#chatText')?.value||'';
+function chatView(savedDraft){
+  const compact=tab==='Pedidos';
+  const target=compact?document.querySelector('#boardChat'):screen;
+  if(!target)return;
+  const draft=savedDraft??document.querySelector('#chatText')?.value??'';
+  const toolsOpen=compact&&Boolean(document.querySelector('.board-chat-tools details')?.open);
   const productScroll=document.querySelector('#manualCatalogRows')?.scrollTop||0;
   const locked=aiBusy?' disabled':'';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
@@ -683,7 +687,27 @@ function chatView(){
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>WhatsApp simulado</small><div>${esc(update.text)}</div></div>`).join('');
-  screen.innerHTML=`<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div>
+  if(compact)target.innerHTML=`
+    <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">‹ Recolher</button></div>
+    <div class="board-chat-contact">
+      <div><b>${esc(customer)}</b> ${customerBadge(customer)}<small>${human?'Atendimento humano':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
+      ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
+    </div>
+    <div class="board-chat-tools">
+      <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
+      <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
+    </div>
+    <div class="chat-log" aria-label="Mensagens da conversa">${messages}${aiBusy?'<div class="bubble">Digitando…</div>':''}</div>
+    <div class="board-chat-compose">
+      <input id="chatText" aria-label="Mensagem de teste" placeholder="Escreva uma mensagem" value="${esc(draft)}"${locked} onkeydown="if(event.key==='Enter')chatSend()">
+      <button class="primary" onclick="chatSend()"${locked}>Enviar como cliente</button>
+      ${human?'<button onclick="humanReply()">Responder como atendente</button>':''}
+    </div>
+    <details class="board-cart" ${boardCartOpen?'open':''} ontoggle="boardCartOpen=this.open">
+      <summary>${confirmedChatOrderId===null?'Carrinho':'Pedido #'+confirmedChatOrderId}</summary>
+      ${returnCouponPanel(customer)}${chatOrderPanel(locked)}
+    </details>`;
+  else target.innerHTML=`<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div>
   <div class="chat-grid">
     <article>
       <h3>Conversas</h3>
