@@ -160,6 +160,32 @@ body:has(.pos-layout)>header,body:has(.pos-layout)>main{max-width:none}
 .pos-checkout{display:grid;gap:6px;border-top:1px solid #dce3ee;padding-top:8px}.pos-checkout p{margin:0}
 .pos-total{display:flex;justify-content:space-between;align-items:center}.pos-total output{font-weight:800;font-size:20px}
 @media(max-width:850px){.pos-layout{grid-template-columns:minmax(0,1fr) 245px}.pos-products{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+
+body:has(.order-workspace){height:100dvh;min-height:0;overflow-y:hidden;display:flex;flex-direction:column}
+body:has(.order-workspace)>header{flex:none}
+body:has(.order-workspace)>main{flex:1;min-height:0;display:flex;flex-direction:column;margin-top:0;margin-bottom:0}
+#screen:has(.order-workspace){flex:1;min-height:0;display:flex}
+.order-workspace{flex:1;min-width:0;min-height:0}
+.board-work-area{display:flex;flex-direction:column;min-height:0}
+.board-work-area .kanban-toolbar{flex:none}
+.board-lanes-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#kanbanColumns{min-height:100%}
+#kanbanColumns>section{min-height:0}
+#boardChat{max-height:100%;overflow:auto;overscroll-behavior:contain}
+body:has(.order-workspace.nav-folded)>header,body:has(.order-workspace.nav-folded)>main{margin-left:44px}
+body:has(.order-workspace.nav-folded) #nav{width:44px;padding:8px 4px;gap:3px}
+body:has(.order-workspace.nav-folded) #nav button{padding:5px 0;min-height:32px}
+body:has(.order-workspace.nav-folded) #nav .nav-letter{font-size:16px}
+body:has(.order-workspace:not(.nav-folded)) #nav button{white-space:normal;overflow-wrap:anywhere}
+.pos-products{display:block}
+.pos-group{margin:0 0 12px}
+.pos-group h3{font-size:15px;margin:0 0 6px;padding:3px 0;border-bottom:1px solid #dce3ee}
+.pos-product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:9px}
+@media(max-width:850px){.pos-product-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+.salon-controls{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.salon-setup{background:white;border:1px solid #dce3ee;border-radius:9px;padding:8px 12px}
+.salon-setup summary{cursor:pointer;font-weight:700}
+.salon-setup .table-create{margin-top:10px}
 </style><header><h1 id="screenTitle">Operação em tempo real</h1><div id="storeControls"></div></header><main><div class="notice">Pedidos e cardápio fictícios locais. WhatsApp e Machine desconectados.</div><nav id="nav"></nav><section id="screen"></section></main><div id="drinkEditor"></div><dialog id="orderDetail" aria-labelledby="orderDetailTitle"></dialog><dialog id="manualItemDialog" aria-labelledby="manualItemTitle"></dialog><script>
 const stages=['Rascunho','Confirmado','Produção','Pronto para entrega','Em entrega','Entregue'];const tabs=['Pedidos','KDS','Expedição','Cardápio','Atendimento','Salão','Frete','Prazos','Desempenho','Impressão'];let tab='Pedidos';let orders=[];try{orders=JSON.parse(localStorage.getItem('gerencia-demo-v1')||'[]')}catch{};const screen=document.querySelector('#screen');const nav=document.querySelector('#nav');function save(){localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));render()}function add(){const channel=document.querySelector('#channel').value;orders.push({id:Math.max(0,...orders.map(o=>o.id))+1,channel,stage:0,createdAt:Date.now(),deadline:Date.now()+20*60000});save()}let autoCourier=false;
 try{autoCourier=localStorage.getItem('gerencia-auto-courier')==='true';}catch{}
@@ -245,7 +271,7 @@ async function validatePosDelivery(){
   if(result.status==='inside'){posFinish();return;}
   alert(deliveryAreaMessage(result));
 }
-function posFinish(){if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}if(!posItems.length)return;if(posChannel==='Mesa'&&!posTable.trim()){alert('Informe a mesa.');return}if(posChannel==='Delivery'&&(!posAddress.trim()||!validCep(posCep))){alert('Informe o endereço e o CEP da entrega.');return}if(posChannel==='Delivery'&&deliveryAreaResult(posAddress,posCep)?.status!=='inside'){return validatePosDelivery();}if(posChannel==='Delivery'&&deliveryFreight(posAddress,posCep)===null){alert('Configure o valor da faixa de entrega na aba Frete.');return;}try{posItems=validateLocalCart(posItems)}catch(error){alert(error.message);return}if(!confirm('Cliente confirmou o pedido completo de '+money(posTotal())+'?'))return;const order={id:Math.max(0,...orders.map(o=>o.id))+1,channel:posChannel,stage:autoAcceptEnabled()?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(posItems),total:posTotal(),freightCents:posChannel==='Delivery'?deliveryFreight(posAddress,posCep):0,table:posChannel==='Mesa'?posTable:'',address:posChannel==='Delivery'?posAddress:'',cep:posChannel==='Delivery'?formatCep(posCep):'',payment:posPayment,paymentFeeCents:paymentFeeCents(posChannel,posPayment)};orders.push(order);if(order.stage===2){recordOrderUpdate(order,'preparing');queuePrint(order);}posItems=[];tab=posReturnTab;save()}function refreshPosTotals(){
+function posFinish(){if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}if(!posItems.length)return;if(posChannel==='Mesa'&&!activeSalonGroups().some(group=>group[0]===posTable)){alert('Selecione uma mesa ativa no salão.');posView();return}if(posChannel==='Delivery'&&(!posAddress.trim()||!validCep(posCep))){alert('Informe o endereço e o CEP da entrega.');return}if(posChannel==='Delivery'&&deliveryAreaResult(posAddress,posCep)?.status!=='inside'){return validatePosDelivery();}if(posChannel==='Delivery'&&deliveryFreight(posAddress,posCep)===null){alert('Configure o valor da faixa de entrega na aba Frete.');return;}try{posItems=validateLocalCart(posItems)}catch(error){alert(error.message);return}if(!confirm('Cliente confirmou o pedido completo de '+money(posTotal())+'?'))return;const order={id:Math.max(0,...orders.map(o=>o.id))+1,channel:posChannel,stage:autoAcceptEnabled()?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(posItems),total:posTotal(),freightCents:posChannel==='Delivery'?deliveryFreight(posAddress,posCep):0,table:posChannel==='Mesa'?posTable:'',address:posChannel==='Delivery'?posAddress:'',cep:posChannel==='Delivery'?formatCep(posCep):'',payment:posPayment,paymentFeeCents:paymentFeeCents(posChannel,posPayment)};orders.push(order);if(order.stage===2){recordOrderUpdate(order,'preparing');queuePrint(order);}posItems=[];tab=posReturnTab;save()}function refreshPosTotals(){
   const total=document.querySelector('#posTotal');
   const fee=document.querySelector('#posFee');
   const freight=document.querySelector('#posFreight');
@@ -264,7 +290,7 @@ function filterPosProducts(){
 }
 function posView(){
   const scroll=document.querySelector('#posResults')?.scrollTop||0;
-  const cats=['Todos',...new Set(menu.filter(product=>product.active).map(product=>product.category))];
+  const cats=['Todos',...posCategories()];
   const units=posItems.reduce((count,item)=>count+item.quantity,0);
   screen.innerHTML=`<div class="pos-head"><h2>Fazer pedido</h2><button onclick="if(!posItems.length||confirm('Descartar pedido?')){tab=posReturnTab;render()}">Voltar</button></div>
   <div class="pos-layout"><section class="pos-catalog" aria-label="Cardápio">
@@ -274,7 +300,7 @@ function posView(){
   <article class="pos-cart"><h2>Seu pedido <small>· ${units} ${units===1?'item':'itens'}</small></h2>
     <div class="pos-order-fields"><label>Canal<select onchange="posChannel=this.value;posView()">${['Mesa','Balcão','Delivery'].map(channel=>`<option ${channel===posChannel?'selected':''}>${channel}</option>`).join('')}</select></label>
     <label>Pagamento<select onchange="posPayment=this.value;refreshPosTotals()">${paymentOptions(posChannel,posPayment)}</select></label>
-    ${posChannel==='Mesa'?`<label>Mesa<input value="${esc(posTable)}" oninput="posTable=this.value"></label>`:posChannel==='Delivery'?`<label>Endereço<input value="${esc(posAddress)}" oninput="posAddress=this.value;refreshPosTotals()"></label><label>CEP<input value="${esc(formatCep(posCep))}" inputmode="numeric" maxlength="9" oninput="setPosCep(this.value);refreshPosTotals()"></label>`:''}</div>
+    ${posChannel==='Mesa'?`<label>Mesa<select onchange="posTable=this.value"><option value="">Selecione a mesa</option>${activeSalonGroups().map(group=>`<option value="${esc(group[0])}" ${group[0]===posTable?'selected':''}>${group.length===1?'Mesa':'Mesas'} ${esc(group.join(' + '))}</option>`).join('')}</select></label>`:posChannel==='Delivery'?`<label>Endereço<input value="${esc(posAddress)}" oninput="posAddress=this.value;refreshPosTotals()"></label><label>CEP<input value="${esc(formatCep(posCep))}" inputmode="numeric" maxlength="9" oninput="setPosCep(this.value);refreshPosTotals()"></label>`:''}</div>
     <div class="pos-cart-items">${posItems.map((item,index)=>`<div class="pos-line"><b>${item.quantity}× ${esc(item.name)}</b><strong>${money(item.cents/100)}</strong>
     <div>${item.adds.map(add=>`<small>+ ${esc(add.name)}</small><br>`).join('')}${item.removes.map(remove=>`<strong class="manual-removal">SEM ${esc(remove)}</strong><br>`).join('')}</div>
     <div class="pos-line-actions"><button onclick="posEdit(${index})">Editar</button><button onclick="posItems.splice(${index},1);posView()">Remover</button></div></div>`).join('')||'<p>Selecione um produto para começar.</p>'}</div>
@@ -381,6 +407,9 @@ function focusBoardOrder(id){
   if(match){match.classList.add('board-focused-order');match.scrollIntoView({block:'nearest',inline:'nearest'});}
 }
 function boardView(){
+  const previousScroll=document.querySelector('.board-lanes-scroll');
+  const scrollTop=previousScroll?.scrollTop||0;
+  const scrollLeft=previousScroll?.scrollLeft||0;
   boardChatDraft=document.querySelector('#chatText')?.value??boardChatDraft;
   const collapsed=[!boardNewOpen(),false,false,false,!boardFinalOpen];
   const columns=['Novos','Em preparo','Pronto para entrega','Em entrega','Finalizados'];
@@ -403,6 +432,8 @@ function boardView(){
     return '<section><h3>'+((index===0||index===4)?'<button class="board-lane-title" aria-expanded="true" onclick="toggleBoardLane('+index+')">'+heading+'</button>':heading)+'</h3>'+control+
       list.map(order=>card(order)).join('')+'</section>';
   }).join('')+'</div></div></div>'+chat+'</div>';
+  const lanes=document.querySelector('.board-lanes-scroll');
+  if(lanes){lanes.scrollTop=scrollTop;lanes.scrollLeft=scrollLeft;}
   filterKanban();
   if(boardChatOpen&&document.querySelector('#boardChat'))chatView(boardChatDraft);
 }
@@ -443,15 +474,26 @@ function openOrderDetail(id){
   dialog.showModal();
 }
 let posSearch='',posReturnTab='Pedidos';
+function posCategories(){
+  const preferred=['Lanches','Bebidas','Sobremesas','Acompanhamentos'];
+  const available=new Set(menu.filter(product=>product.active).map(product=>product.category));
+  return [...preferred.filter(category=>available.delete(category)),...available];
+}
 function posProductRows(){
   const query=manualSearchKey(posSearch);
   const products=menu.filter(product=>product.active&&(posCategory==='Todos'||product.category===posCategory)&&manualSearchKey(product.name+' '+product.category).includes(query));
-  return products.map(product=>{
+  const renderProduct=product=>{
     const photo=product.photo?.replace(/&fit=crop&w=480&h=320(?=&|$)/,'&w=480');
     const image=photo&&(/^(https:\/\/|\/[^/])/.test(photo))?`<img src="${esc(photo)}" alt="" decoding="async" onerror="this.remove()">`:'';
     return `<button class="pos-product" onclick="posChoose(${product.id})"><div class="food-placeholder"><span>Sem foto</span>${image}</div>
     <strong>${esc(product.name)}</strong><small>${esc(product.portion)}</small><b>${money(product.price)}</b></button>`;
-  }).join('')||'<p class="pos-empty">Nenhum produto encontrado.</p>';
+  };
+  if(!products.length)return '<p class="pos-empty">Nenhum produto encontrado.</p>';
+  const categories=posCategory==='Todos'?posCategories():[posCategory];
+  return categories.map(category=>{
+    const cards=products.filter(product=>product.category===category).map(renderProduct).join('');
+    return cards?`<section class="pos-group" aria-label="${esc(category)}"><h3>${esc(category)}</h3><div class="pos-product-grid">${cards}</div></section>`:'';
+  }).join('');
 }
 let orderWindows={Delivery:[40,50],Balcão:[20,30]};
 try{
@@ -502,14 +544,35 @@ function performanceView(){
     '<small>Dados deste navegador. Inclui pedidos concluídos da demonstração.</small></article>';
 }
 let salonTables=[];
+let salonTableCount=6,salonCountConfigured=false;
+try{
+  const saved=JSON.parse(localStorage.getItem('gerencia-salon-count'));
+  if(Number.isInteger(saved)&&saved>=1&&saved<=999){salonTableCount=saved;salonCountConfigured=true;}
+}catch{}
 try{
   const saved=JSON.parse(localStorage.getItem('gerencia-salon-tables'));
   if(Array.isArray(saved))salonTables=saved.filter(group=>Array.isArray(group)&&group.length&&group.every(id=>typeof id==='string'));
 }catch{}
+function activeSalonGroups(){
+  const groups=salonCountConfigured?salonTables.map(group=>group.filter(id=>Number(id)<=salonTableCount)).filter(group=>group.length):salonTables;
+  const configured=new Set(groups.flat());
+  const numbered=Array.from({length:salonTableCount},(_,index)=>String(index+1));
+  return [...groups,...numbered.filter(id=>!configured.has(id)).map(id=>[id])].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR',{numeric:true}));
+}
 function salonGroups(){
-  const configured=new Set(salonTables.flat());
-  const used=[...new Set(orders.filter(order=>order.channel==='Mesa'&&order.table).map(order=>String(order.table)))];
-  return [...salonTables,...used.filter(id=>!configured.has(id)).map(id=>[id])].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR',{numeric:true}));
+  const active=activeSalonGroups();
+  const configured=new Set(active.flat());
+  const used=[...new Set(orders.filter(order=>order.channel==='Mesa'&&order.table&&!order.tableClosedAt).map(order=>String(order.table)))];
+  return [...active,...used.filter(id=>!configured.has(id)).map(id=>[id])].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR',{numeric:true}));
+}
+function setSalonTableCount(form){
+  const count=Number(form.elements.tableCount.value);
+  if(!Number.isInteger(count)||count<1||count>999){alert('Informe uma quantidade de 1 a 999 mesas.');return;}
+  // Keep groups as layout data. The operating count is the source of truth.
+  if(!saveOperationSetting('gerencia-salon-count',count))return;
+  salonTableCount=count;
+  salonCountConfigured=true;
+  salonView();
 }
 function openTableOrders(group){
   return orders.filter(order=>order.channel==='Mesa'&&group.includes(String(order.table))&&!order.tableClosedAt);
@@ -520,11 +583,14 @@ function addSalonTable(form){
   const groups=salonGroups();
   if(!/^\d{1,4}$/.test(id)||Number(id)<1){alert('Informe o número da mesa.');return;}
   if(groups.some(group=>group.includes(id))){alert('Essa mesa já existe.');return;}
-  if(!saveOperationSetting('gerencia-salon-tables',[...groups,[id]]))return;
-  salonTables=[...groups,[id]];salonView();
+  if(salonCountConfigured&&Number(id)>salonTableCount){alert('Aumente a quantidade em Organizar mesas para ativar esse número.');return;}
+  const next=[...salonTables,[id]];
+  if(!saveOperationSetting('gerencia-salon-tables',next))return;
+  salonTables=next;salonView();
 }
 function joinSalonTables(form){
-  const selected=[...form.querySelectorAll('input[name=tableGroup]:checked')].map(input=>input.value);
+  const active=new Set(activeSalonGroups().map(group=>group[0]));
+  const selected=[...form.querySelectorAll('input[name=tableGroup]:checked')].map(input=>input.value).filter(id=>active.has(id));
   if(selected.length<2){alert('Selecione pelo menos duas mesas.');return;}
   const groups=salonGroups();
   const combined=groups.filter(group=>selected.includes(group[0])).flat();
@@ -547,14 +613,15 @@ function salonView(){
   const groups=salonGroups();
   const rows=groups.map(group=>{
     const id=esc(group[0]),open=openTableOrders(group);
+    const active=activeSalonGroups().some(entry=>entry[0]===group[0]);
     const served=open.length&&open.every(order=>order.stage===5);
-    const label=open.length?served?'Pronta para fechar':'Ocupada':'Livre';
-    return '<article class="salon-table"><label><input type="checkbox" name="tableGroup" value="'+id+'"> <b>'+(group.length>1?'Mesas ':'Mesa ')+esc(group.join(' + '))+'</b></label><small class="salon-status '+(open.length?'busy':'free')+'">'+label+'</small>'+
+    const label=active?(open.length?served?'Pronta para fechar':'Ocupada':'Livre'):'Fora da planta · Comanda aberta';
+    return '<article class="salon-table"><label><input type="checkbox" name="tableGroup" value="'+id+'" '+(active?'':'disabled')+'> <b>'+(group.length>1?'Mesas ':'Mesa ')+esc(group.join(' + '))+'</b></label><small class="salon-status '+(open.length?'busy':'free')+'">'+label+'</small>'+
       (open.length?'<details><summary>'+open.length+' '+(open.length===1?'pedido':'pedidos')+' · '+money(open.reduce((sum,order)=>sum+(order.total??0),0))+'</summary>'+open.map(order=>'<button type="button" onclick="openOrderDetail('+order.id+')">Pedido #'+order.id+' · '+stages[order.stage]+'</button>').join('')+'</details>':'')+
-      '<div class="salon-actions"><button type="button" data-table="'+id+'" onclick="posOpen(this.dataset.table)">Novo pedido</button>'+
+      '<div class="salon-actions">'+(active?'<button type="button" data-table="'+id+'" onclick="posOpen(this.dataset.table)">Novo pedido</button>':'')+
       (served?'<button type="button" class="primary" data-table="'+id+'" onclick="closeSalonTable(this.dataset.table)">Fechar comanda</button>':'')+'</div></article>';
   }).join('');
-  screen.innerHTML='<div class="operation-heading"><h2>Salão</h2><form class="table-create" onsubmit="event.preventDefault();addSalonTable(this)"><label>Número da mesa <input name="tableNumber" inputmode="numeric" required></label><button class="primary">Criar mesa</button></form></div>'+
+  screen.innerHTML='<div class="operation-heading"><h2>Salão</h2><div class="salon-controls"><details class="salon-setup"><summary>Organizar mesas · '+salonTableCount+'</summary><form class="table-create" onsubmit="event.preventDefault();setSalonTableCount(this)"><label>Quantidade de mesas <input name="tableCount" type="number" min="1" max="999" value="'+salonTableCount+'" required></label><button class="primary">Salvar</button></form></details><form class="table-create" onsubmit="event.preventDefault();addSalonTable(this)"><label>Número da mesa <input name="tableNumber" inputmode="numeric" required></label><button class="primary">Criar mesa</button></form></div></div>'+
     (rows?'<form onsubmit="event.preventDefault();joinSalonTables(this)"><button type="submit">Juntar mesas selecionadas</button><div class="salon-grid">'+rows+'</div></form>':'<p>Cadastre a primeira mesa do salão.</p>');
 }
 function render(){const title=document.querySelector('#screenTitle');if(title)title.textContent=tab==='Pedidos'?'Pedidos':'Operação em tempo real';const controls=document.querySelector('#storeControls');if(controls)controls.innerHTML=storeSettingsPanel();refreshStoreBadge();nav.innerHTML=(tab==='Pedidos'?'<button class="board-nav-toggle" aria-label="'+(boardNavFolded?'Expandir':'Recolher')+' menu lateral" onclick="toggleBoardNav()">☰</button>':'')+tabs.map(t=>'<button class="'+(tab===t?'primary':'')+'" aria-label="'+t+'" title="'+t+'" onclick="tab=\''+t+'\';render()"><span class="nav-letter" aria-hidden="true">'+({Pedidos:'▤',KDS:'◷',Expedição:'⇢',Cardápio:'≡',Atendimento:'●',Salão:'◫',Frete:'◉',Prazos:'◴',Desempenho:'▥',Impressão:'▣'})[t]+'</span><span class="nav-name">'+t+'</span></button>').join('');if(tab==='Impressão'){printView();return}if(tab==='PDV'){posView();return}if(tab==='Atendimento'){chatView();return}if(tab==='Frete'){freightSettingsView();return}if(tab==='Prazos'){orderWindowsView();return}if(tab==='Salão'){salonView();return}if(tab==='Desempenho'){performanceView();return}if(tab==='Cardápio'){menuView();return}if(tab==='Pedidos'){boardView()}else if(tab==='KDS'){const queue=orders.filter(o=>o.stage===2).sort((a,b)=>priority(a)-priority(b)||(priority(a)===3?String(a.machineRouteId??'').localeCompare(String(b.machineRouteId??'')):0)||a.deadline-b.deadline);screen.innerHTML='<h2>Fila de produção</h2><div class="grid">'+queue.map(o=>card(o,true)).join('')+'</div>'+(queue.length?'':'<p>Nenhum pedido em produção.</p>')}else{screen.innerHTML='<h2>Expedição</h2><div class="grid">'+orders.filter(o=>o.stage===3||o.stage===4).map(o=>card(o)).join('')+'</div>'}}processReturnCoupons();render();setInterval(()=>{refreshStoreBadge();if(tab==='KDS')render();refreshPendingPayments()},15000);setInterval(updateKanbanCountdowns,1000);

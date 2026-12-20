@@ -776,6 +776,7 @@ test('stress: 24 counter, table and delivery orders preserve confirmed items and
 
 test('stress: 120 orders share a queue with unique orders and station tickets',()=>{
   const app=simulatedApp();
+  app.run('salonTableCount=120');
   for(let i=1;i<=120;i++){
     const channel=['Balcão','Mesa','Delivery'][i%3];
     app.run(`posChannel='${channel}';posTable='${i}';posAddress='Rua Teste, ${i}, Centro';setPosCep('13465-000');posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]},{productId:9,quantity:1,adds:[],removes:[]}]);posFinish();advance(${i})`);
@@ -971,7 +972,7 @@ test('Kanban card exposes payment, destination and countdown while the KDS stays
 test('salon joins existing tables and closes only after serving',()=>{
   const app=simulatedApp();
   app.run("tab='Salão';orders=[{id:1,channel:'Mesa',table:'1',stage:3,total:20},{id:2,channel:'Mesa',table:'2',stage:5,total:30}];joinSalonTables({querySelectorAll:()=>[{value:'1'},{value:'2'}]});closeSalonTable('1')");
-  assert.deepEqual(app.get('salonGroups()'),[['1','2']]);
+  assert.deepEqual(app.get('salonGroups()[0]'),['1','2']);
   assert.equal(app.run("openTableOrders(['1','2']).length"),2);
   assert.match(app.alerts.at(-1),/Sirva todos os pedidos/);
   app.run("orders[0].stage=5;orders.forEach(o=>o.completedAt=Date.now());closeSalonTable('1')");
@@ -1025,4 +1026,18 @@ test('POS keeps category filtering, cart controls and uncropped photo URLs',()=>
   app.run("posCategory='Bebidas';posSearch='cola'");
   assert.match(app.run('posProductRows()'),/Refrigerante cola/);
   assert.doesNotMatch(app.run('posProductRows()'),/Classic Burger/);
+});
+
+test('the POS groups products by category and rejects an inactive table after resizing the salon',()=>{
+  const app=simulatedApp();
+  const catalog=app.run('posProductRows()');
+  const headings=[...catalog.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]);
+  assert.deepEqual(headings,['Lanches','Bebidas','Sobremesas','Acompanhamentos']);
+  app.run("tab='Salão';setSalonTableCount({elements:{tableCount:{value:'15'}}});posOpen('15');posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);posFinish()");
+  assert.equal(app.run('orders[0].table'),'15');
+  app.run("setSalonTableCount({elements:{tableCount:{value:'6'}}});posOpen('15');posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);posFinish()");
+  assert.equal(app.run('orders.length'),1);
+  assert.match(app.alerts.at(-1),/mesa ativa/);
+  assert.equal(app.run("salonGroups().some(group=>group.includes('15'))"),true);
+  assert.equal(app.run("activeSalonGroups().some(group=>group.includes('15'))"),false);
 });
