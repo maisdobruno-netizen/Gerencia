@@ -121,7 +121,7 @@ body:has(.order-workspace.nav-folded #kanbanColumns) #nav button{text-align:cent
 .board-divider{flex:0 0 11px;display:grid;place-items:center;cursor:col-resize;touch-action:none;background:#e2eaf5;border-radius:6px;color:#445d7e;user-select:none}
 .order-workspace{gap:7px}
 .board-chat-title{padding:10px 12px;margin:0;border-bottom:1px solid #e2e8f0}
-.board-inbox{display:grid;grid-template-columns:minmax(105px,34%) minmax(0,1fr)}
+.board-inbox{display:grid;grid-template-columns:clamp(105px,32%,218px) minmax(0,1fr)}
 .board-contacts{padding:9px;border-right:1px solid #e2e8f0;min-width:0}
 .board-contacts h3{margin:0 0 8px}.board-contacts input{width:100%;padding:7px;border:1px solid #dce4ee;border-radius:7px}
 .board-contacts [role="group"]{display:flex;gap:4px;flex-wrap:wrap;margin:7px 0}
@@ -162,9 +162,10 @@ body:has(.pos-layout)>header,body:has(.pos-layout)>main{max-width:none}
 @media(max-width:850px){.pos-layout{grid-template-columns:minmax(0,1fr) 245px}.pos-products{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
 
 body:has(.order-workspace){height:100dvh;min-height:0;overflow-y:hidden;display:flex;flex-direction:column}
-body:has(.order-workspace)>header{flex:none}
+body:has(.order-workspace)>header{flex:none;justify-content:space-between}
+body:has(.order-workspace)>header,body:has(.order-workspace)>main{margin-right:0;align-self:stretch;width:auto}
 body:has(.order-workspace)>main{flex:1;min-height:0;display:flex;flex-direction:column;margin-top:0;margin-bottom:0}
-#screen:has(.order-workspace){flex:1;min-height:0;display:flex}
+#screen:has(.order-workspace){flex:1;width:100%;min-height:0;display:flex}
 .order-workspace{flex:1;min-width:0;min-height:0}
 .board-work-area{display:flex;flex-direction:column;min-height:0}
 .board-work-area .kanban-toolbar{flex:none}
