@@ -35,7 +35,7 @@ async function updateOnlinePayment(id,create=false,showError=false) {
     if(order.onlineStatus===status && (order.onlineCheckoutUrl||'')===checkoutUrl)return;
     order.onlineStatus=status;
     order.onlineCheckoutUrl=checkoutUrl;
-    if(status==='paid' && auto){order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);}
+    if(status==='paid' && autoAcceptEnabled()){order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);}
     save();
   }catch(error){if(showError)alert(error.message);}
   finally{pendingPaymentChecks.delete(id);}

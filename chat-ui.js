@@ -7,8 +7,15 @@ function setAutoAccept(enabled){
   catch{alert('Não foi possível salvar a configuração do aceite automático.');render();return;}
   auto=enabled;render();
 }
+function autoAcceptEnabled(){
+  try{
+    const saved=localStorage.getItem('gerencia-auto-accept');
+    if(saved==='true'||saved==='false')return saved==='true';
+  }catch{}
+  return auto;
+}
 function autoAcceptControl(){
-  return '<label class="auto-accept"><input type="checkbox" role="switch" '+(auto?'checked':'')+' onchange="setAutoAccept(this.checked)"> Aceite automático</label>';
+  return '<label class="auto-accept"><input type="checkbox" role="switch" '+(autoAcceptEnabled()?'checked':'')+' onchange="setAutoAccept(this.checked)"> Aceite automático</label>';
 }
 const defaultClosedMessage='Olá! O Prensa está fechado no momento. Assim que reabrirmos, voltaremos a receber pedidos. Obrigado pela compreensão!';
 const storeAddress='Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060';
@@ -280,7 +287,7 @@ function finishChatOrder(){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
-  const order={id,channel,stage:auto&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  const order={id,channel,stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
@@ -293,7 +300,7 @@ function finishChatOrder(){
   }
   confirmedChatOrderId=id;
   queuePrint(order);
-  say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':auto?'Enviado à produção.':'Aguardando aceite da equipe.'));
+  say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?'Enviado à produção.':'Aguardando aceite da equipe.'));
   basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
   refreshChat();
   if(online)return updateOnlinePayment(id,true,true);

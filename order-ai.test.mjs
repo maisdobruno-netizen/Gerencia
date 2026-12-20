@@ -977,3 +977,12 @@ test('salon joins existing tables and closes only after serving',()=>{
   assert.equal(app.run("openTableOrders(['1','2']).length"),0);
   assert.equal(app.run('orderPerformance().total'),5000);
 });
+
+test('confirmed POS orders honor the saved auto-accept switch and print once',()=>{
+  const app=simulatedApp();
+  const draft="posChannel='Balcão';posItems=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);";
+  app.run('setAutoAccept(true);'+draft+'posFinish();posFinish()');
+  assert.deepEqual(app.get("[orders.length,orders[0].stage,orders[0].customerUpdates[0].event,printJobs.filter(j=>j.station==='Chapa').length]"),[1,2,'preparing',1]);
+  app.run('setAutoAccept(false);'+draft+'posFinish()');
+  assert.deepEqual(app.get('orders.map(order=>order.stage)'),[2,1]);
+});
