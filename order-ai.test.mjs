@@ -1014,3 +1014,15 @@ test('compact WhatsApp keeps a separate draft and history per contact',()=>{
   app.run('draftBoardMenu()');
   assert.match(app.run("document.querySelector('#chatText').value"),/Classic Burger/);
 });
+
+test('POS keeps category filtering, cart controls and uncropped photo URLs',()=>{
+  const app=simulatedApp();
+  app.run('posOpen("5")');
+  assert.match(app.run('screen.innerHTML'),/pos-cart-items/);
+  assert.match(app.run('screen.innerHTML'),/value="5"/);
+  assert.match(app.run('posProductRows()'),/Classic Burger/);
+  assert.doesNotMatch(app.run('posProductRows()'),/fit=crop/);
+  app.run("posCategory='Bebidas';posSearch='cola'");
+  assert.match(app.run('posProductRows()'),/Refrigerante cola/);
+  assert.doesNotMatch(app.run('posProductRows()'),/Classic Burger/);
+});
