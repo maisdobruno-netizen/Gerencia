@@ -5,14 +5,54 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*",
+      "/garcom"
+    ]
   },
-  "ai": { "binding": "AI" },
+  "ai": {
+    "binding": "AI"
+  },
   "durable_objects": {
-    "bindings": [{"name":"AI_QUOTA","class_name":"AIQuota"},{"name":"PAGBANK_PAYMENTS","class_name":"PagBankCheckout"}]
+    "bindings": [
+      {
+        "name": "AI_QUOTA",
+        "class_name": "AIQuota"
+      },
+      {
+        "name": "PAGBANK_PAYMENTS",
+        "class_name": "PagBankCheckout"
+      },
+      {
+        "name": "SALON_ROOM",
+        "class_name": "SalonRoom"
+      }
+    ]
   },
-  "migrations": [{"tag":"ai-quota-v1","new_sqlite_classes":["AIQuota"]},{"tag":"pagbank-checkout-v1","new_sqlite_classes":["PagBankCheckout"]}],
-  "triggers": {"crons": ["*/15 * * * *"]},
+  "migrations": [
+    {
+      "tag": "ai-quota-v1",
+      "new_sqlite_classes": [
+        "AIQuota"
+      ]
+    },
+    {
+      "tag": "pagbank-checkout-v1",
+      "new_sqlite_classes": [
+        "PagBankCheckout"
+      ]
+    },
+    {
+      "tag": "salon-room-v1",
+      "new_sqlite_classes": [
+        "SalonRoom"
+      ]
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/15 * * * *"
+    ]
+  },
   "keep_vars": true
 }
-
