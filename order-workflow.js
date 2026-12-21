@@ -199,6 +199,12 @@ function nextPrintJobId() {
   return Math.max(0,...printJobs.map(job=>job.id))+1;
 }
 
+function trackingUrl(value){
+  try{
+    const url=new URL(value);
+    return url.protocol==='https:'&&!url.username&&!url.password?url.href:'';
+  }catch{return '';}
+}
 function recordOrderUpdate(order,event){
   const messages={
     preparing:'Seu pedido está sendo preparado!',
@@ -209,5 +215,7 @@ function recordOrderUpdate(order,event){
   if(!messages[event]||(event!=='preparing'&&order.channel!=='Delivery'))return;
   order.customerUpdates??=[];
   if(order.customerUpdates.some(update=>update.event===event))return;
-  order.customerUpdates.push({event,text:messages[event],at:Date.now()});
+  const update={event,text:messages[event],at:Date.now()};
+  if(event==='out_for_delivery'&&trackingUrl(order.machineTrackingUrl))update.trackingUrl=trackingUrl(order.machineTrackingUrl);
+  order.customerUpdates.push(update);
 }
