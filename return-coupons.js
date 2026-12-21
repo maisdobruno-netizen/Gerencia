@@ -62,12 +62,13 @@ function setCouponComplaint(id,pending){
   processReturnCoupons();refreshChat();
 }
 
-function completeOrder(order,now=Date.now()) {
-  if(Number.isFinite(order.completedAt)) return;
-  order.completedAt=now;
+function completeOrder(order,now=Date.now(),history=orders) {
+  if(!Number.isFinite(order.completedAt)) order.completedAt=now;
+  now=order.completedAt;
   if(order.channel!=='Delivery' || order.stage!==5 || !order.customer || order.returnCoupon) return;
-  if(hasPendingComplaint(order.customer)||!customerFrequency(order.customer,now).slowing) return;
-  const active=orders.some(other=>other.customer===order.customer &&
+  const purchases=history.filter(other=>other.customer===order.customer&&other.stage===5&&Number.isFinite(other.completedAt)&&other.completedAt<=now);
+  if(hasPendingComplaint(order.customer,history)||(purchases.length!==1&&!customerFrequency(order.customer,now,history).slowing)) return;
+  const active=history.some(other=>other.customer===order.customer &&
     orderCoupons(other).some(coupon=>!coupon.redeemedOrderId&&(!coupon.sentAt || coupon.expiresAt>now)));
   if(active) return;
   order.returnCoupon=couponScheduledFor(now+returnOffer.delayMs);
@@ -83,6 +84,17 @@ function persistedOrderList() {
 
 function processReturnCoupons(now=Date.now()) {
   const latest=persistedOrderList();
+  const before=JSON.stringify(latest);
+  // Reconcile recent completed deliveries from versions that omitted first-purchase offers.
+  for(const order of latest){
+    if(order.stage===5&&order.channel==='Delivery'&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&now-order.completedAt<=returnOffer.validityMs){
+      completeOrder(order,order.completedAt,latest);
+      if(order.customer&&now>=order.completedAt+returnOffer.delayMs){
+        order.customerUpdates??=[];
+        if(!order.customerUpdates.some(update=>update.event==='purchase_thanks'))order.customerUpdates.push({event:'purchase_thanks',text:'Obrigado por pedir no Prensa! Esperamos que tenha aproveitado sua refeição. ❤️',at:now});
+      }
+    }
+  }
   const customers=new Set(latest.map(order=>order.customer).filter(Boolean));
   const nextChecks=[];
   for(const customerName of customers){
@@ -99,7 +111,7 @@ function processReturnCoupons(now=Date.now()) {
   for(const coupon of due){
     coupon.sentAt=now;
     coupon.expiresAt=now+returnOffer.validityMs;
-    const greeting=reactivation.has(coupon)?'Que tal pedir no Prensa de novo?':'Obrigado por pedir no Prensa!';
+    const greeting=reactivation.has(coupon)?'Que tal pedir no Prensa de novo?':'Você ganhou um cupom para o próximo pedido!';
     coupon.message=greeting+' Use '+coupon.code+' no próximo delivery. O cupom dá até '+money(coupon.freightCapCents/100)+' de desconto no frete, em pedidos a partir de '+money(coupon.minimumCents/100)+' em produtos. Válido até '+couponDateTime.format(coupon.expiresAt)+'.';
   }
   for(const order of latest){
@@ -110,13 +122,14 @@ function processReturnCoupons(now=Date.now()) {
       }
     }
   }
-  if(due.length){
+  if(JSON.stringify(latest)!==before){
     localStorage.setItem('gerencia-demo-v1',JSON.stringify(latest));
     orders=latest;
     refreshChat();
   }
   clearTimeout(returnCouponTimer);
-  const next=Math.min(...nextChecks,...pending.filter(coupon=>!coupon.sentAt).map(coupon=>coupon.scheduledAt));
+  const thanksChecks=latest.filter(order=>order.channel==='Delivery'&&order.stage===5&&order.customer&&Number.isFinite(order.completedAt)&&!order.customerUpdates?.some(update=>update.event==='purchase_thanks')).map(order=>order.completedAt+returnOffer.delayMs).filter(at=>at>now);
+  const next=Math.min(...thanksChecks,...nextChecks,...pending.filter(coupon=>!coupon.sentAt).map(coupon=>coupon.scheduledAt));
   if(Number.isFinite(next)) returnCouponTimer=setTimeout(processReturnCoupons,Math.min(2147483647,Math.max(0,next-Date.now())));
 }
 
