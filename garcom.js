@@ -1,4 +1,4 @@
-import {SalonClient} from './salon-client.js';
+import {SalonClient} from './salon-client.js?v=2';
 const root=document.querySelector('#app');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=cents=>'R$ '+(cents/100).toFixed(2).replace('.',',');
