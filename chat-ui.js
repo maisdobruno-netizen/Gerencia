@@ -287,12 +287,13 @@ async function openDeliveryMap({title,point,points=[],onSave}){
     status.textContent='Não foi possível carregar o mapa. Tente novamente.';
   }
 }
-function pickStorePoint(){
+function pickStorePoint(onSaved){
   return openDeliveryMap({title:'Marcar ponto da loja',point:storePoint,onSave(point){
     localStorage.setItem('gerencia-store-point',JSON.stringify(point));
     storePoint=point;
     checkedDeliveryArea=null;
     render();
+    if(onSaved)onSaved();
   }});
 }
 function showDeliveryMap(id){
