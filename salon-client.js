@@ -12,7 +12,7 @@ export class SalonClient{
   }
   async read(){
     if(this.loading||!this.token)return;this.loading=true;
-    try{const data=await this.fetch('state'+(this.state?'?version='+this.state.version:''));this.apply(data.state);this.online=true;this.onchange();return this.state;}
+    try{const version=this.state?.version,wasOnline=this.online;const data=await this.fetch('state'+(this.state?'?version='+this.state.version:''));this.apply(data.state);this.online=true;if(this.state?.version!==version||!wasOnline)this.onchange();return this.state;}
     catch(error){this.online=false;this.onchange();throw error;}finally{this.loading=false;}
   }
   async command(payload,retry=false){
