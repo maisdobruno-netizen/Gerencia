@@ -1192,3 +1192,21 @@ test('reopening repairs a recent first delivery that had no scheduled coupon',()
   assert.equal(app.run('orders[0].customerUpdates.length'),2);
   assert.equal(app.run('orders[0].returnCoupon.expiresAt'),app.run('Date.now()+7*dayMs'));
 });
+
+
+test('Kanban examples add 15 local test orders across all lanes without changing existing orders or printing',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:70,customer:'Existente',channel:'Balcão',stage:2}];loadDemoOrders()");
+  const first=app.get('orders');
+  assert.equal(first.length,16);
+  assert.deepEqual(first[0],{id:70,customer:'Existente',channel:'Balcão',stage:2});
+  const demos=first.filter(order=>order.demoBatch);
+  for(const stage of [1,2,3,4,5])assert.equal(demos.filter(order=>order.stage===stage).length,3);
+  assert.deepEqual([...new Set(demos.map(order=>order.channel))].sort(),['Balcão','Delivery','Mesa']);
+  assert.ok(demos.every(order=>order.customer.startsWith('TESTE · ')&&order.items.length&&Number.isFinite(order.total)));
+  assert.ok(demos.filter(order=>order.stage===4).every(order=>order.channel==='Delivery'));
+  app.run('loadDemoOrders()');
+  assert.deepEqual(app.get('orders'),first);
+  assert.equal(app.run('printJobs.length'),0);
+  assert.equal(app.run('boardFinalOpen&&boardNewOpen()'),true);
+});
