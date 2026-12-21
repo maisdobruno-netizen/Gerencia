@@ -8,3 +8,5 @@
   Cache-Control: no-cache
 /garcom.css
   Cache-Control: no-cache
+/app-theme.css
+  Cache-Control: no-cache
