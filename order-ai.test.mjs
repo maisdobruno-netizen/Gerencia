@@ -1079,7 +1079,7 @@ test('a complaint holds a scheduled return coupon until explicit resolution, the
   assert.equal(app.run('orders[0].returnCoupon.expiresAt'),now+7*86400000);
   assert.equal(app.run('orders[0].customerUpdates.length'),1);
   assert.equal(app.run('simulatedCustomerUpdates(customer)[0].event'),'return_coupon');
-  assert.match(app.run('orders[0].customerUpdates[0].text'),/Obrigado.*R\$ 8,00.*R\$ 60,00/);
+  assert.match(app.run('orders[0].customerUpdates[0].text'),/cupom.*R\$ 8,00.*R\$ 60,00/);
 });
 test('spoken confirmation keeps the summary pending until explicit customer confirmation',async()=>{
   const app=simulatedApp();
@@ -1166,4 +1166,29 @@ test('canceling POS delivery leaves no address or order and removes the dialog',
   assert.equal(app.run('testDialog.connected'),false);
   assert.equal(app.run('posAddress'),'');
   assert.equal(app.run('orders.length'),0);
+});
+
+
+test('first purchase gets a seven-day coupon and every delivery gets thanks without duplicates',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,customer:'Primeira',channel:'Delivery',stage:5}];completeOrder(orders[0]);localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
+  const due=app.run('orders[0].completedAt+3600000');
+  app.clock(due-1);app.run('processReturnCoupons()');
+  assert.equal(app.run('orders[0].customerUpdates?.length||0'),0);
+  app.clock(due);app.run('processReturnCoupons();processReturnCoupons()');
+  assert.equal(app.run("orders[0].customerUpdates.filter(u=>u.event==='purchase_thanks').length"),1);
+  assert.equal(app.run("orders[0].customerUpdates.filter(u=>u.event==='return_coupon').length"),1);
+  assert.equal(app.run('orders[0].returnCoupon.expiresAt'),due+7*86400000);
+  app.run("orders.push({id:2,customer:'Primeira',channel:'Delivery',stage:5});completeOrder(orders[1]);localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
+  app.clock(due+3600000);app.run('processReturnCoupons();processReturnCoupons()');
+  assert.equal(app.run('Boolean(orders[1].returnCoupon)'),false);
+  assert.equal(app.run("orders[1].customerUpdates.filter(u=>u.event==='purchase_thanks').length"),1);
+});
+
+
+test('reopening repairs a recent first delivery that had no scheduled coupon',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,customer:'Primeira',channel:'Delivery',stage:5,completedAt:Date.now()-7200000}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));processReturnCoupons();processReturnCoupons()");
+  assert.equal(app.run('orders[0].customerUpdates.length'),2);
+  assert.equal(app.run('orders[0].returnCoupon.expiresAt'),app.run('Date.now()+7*dayMs'));
 });
