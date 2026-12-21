@@ -447,7 +447,7 @@ function kanbanMatches(order){
   const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const query=normalize(kanbanQuery).trim().replace(/^#/,'');
   return (!kanbanChannel||order.channel===kanbanChannel)&&
-    (!query||(/^\d+$/.test(query)?String(order.id)===query:normalize(order.customer).includes(query)));
+    (!query||normalize(order.salonNumber)===query||(/^\d+$/.test(query)?String(order.id)===query:normalize(order.customer).includes(query)));
 }
 function kanbanToolbar(){
   const channels=[['','Todas'],['Delivery','Entrega'],['Balcão','Retirada'],['Mesa','Mesa']];
@@ -741,5 +741,5 @@ function salonView(){
     (rows?'<form onsubmit="event.preventDefault();joinSalonTables(this)"><button type="submit">Juntar mesas selecionadas</button><div class="salon-grid">'+rows+'</div></form>':'<p>Cadastre a primeira mesa do salão.</p>');
 }
 function render(){const title=document.querySelector('#screenTitle');if(title)title.textContent=tab==='Pedidos'?'Pedidos':'Operação em tempo real';const controls=document.querySelector('#storeControls');if(controls)controls.innerHTML=storeSettingsPanel();refreshStoreBadge();nav.innerHTML=(tab==='Pedidos'?'<button class="board-nav-toggle" aria-label="'+(boardNavFolded?'Expandir':'Recolher')+' menu lateral" onclick="toggleBoardNav()">☰</button>':'')+tabs.map(t=>'<button class="'+(tab===t?'primary':'')+'" aria-label="'+t+'" title="'+t+'" onclick="tab=\''+t+'\';render()"><span class="nav-letter" aria-hidden="true">'+({Pedidos:'▤',KDS:'◷',Expedição:'⇢',Cardápio:'≡',Atendimento:'●',Salão:'◫',Frete:'◉',Prazos:'◴',Desempenho:'▥',Impressão:'▣'})[t]+'</span><span class="nav-name">'+t+'</span></button>').join('');if(tab==='Impressão'){printView();return}if(tab==='PDV'){posView();return}if(tab==='Atendimento'){chatView();return}if(tab==='Frete'){freightSettingsView();return}if(tab==='Prazos'){orderWindowsView();return}if(tab==='Salão'){salonView();return}if(tab==='Desempenho'){performanceView();return}if(tab==='Cardápio'){menuView();return}if(tab==='Pedidos'){boardView()}else if(tab==='KDS'){const queue=orders.filter(o=>o.stage===2).sort((a,b)=>priority(a)-priority(b)||(priority(a)===3?String(a.machineRouteId??'').localeCompare(String(b.machineRouteId??'')):0)||a.deadline-b.deadline);screen.innerHTML='<h2>Fila de produção</h2><div class="grid">'+queue.map(o=>card(o,true)).join('')+'</div>'+(queue.length?'':'<p>Nenhum pedido em produção.</p>')}else{screen.innerHTML='<h2>Expedição</h2><div class="grid">'+orders.filter(o=>o.stage===3||o.stage===4).map(o=>card(o)).join('')+'</div>'}}processReturnCoupons();render();setInterval(()=>{refreshStoreBadge();if(tab==='KDS')render();refreshPendingPayments()},15000);setInterval(updateKanbanCountdowns,1000);
-</script><script type="module" src="/salon-bridge.js?v=1"></script></html>
+</script><script type="module" src="/salon-bridge.js?v=2"></script></html>
 
