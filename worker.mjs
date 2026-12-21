@@ -1,3 +1,4 @@
+import {AUDIO_MODEL,transcribeAudio,audioQuotaFetch} from './audio.mjs';
 import { checkDeliveryArea } from './delivery-area.mjs';
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
 import { pagBankStatus, paymentIdPattern, verifiedPagBankNotification } from './pagbank.mjs';
@@ -27,6 +28,7 @@ export class AIQuota {
   constructor(ctx,env) {this.ctx=ctx;this.env=env;}
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if(path==='/audio-reserve'||path==='/usage')return audioQuotaFetch(this,request);
     const comparison = path==='/compare';
     if(path!=='/probe' && !comparison)return new Response(null,{status:404});
     const probeKey = comparison ? COMPARISON_KEY : path+':'+REVISION;
@@ -242,14 +244,25 @@ async function deliveryArea(request,env,url){
   catch{return json({error:'maps_unavailable'},502);}
 }
 export default {
+  async scheduled(event,env,ctx){ctx.waitUntil(getQuota(env).fetch('https://quota.internal/usage'));},
   async fetch(request, env) {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if(['/api/ai/audio','/api/ai/usage'].includes(url.pathname)){
+      if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
+      if(!configured(env))return json({error:'not_configured'},503);
+      if(!await authorized(request,env))return json({error:'unauthorized'},401);
+      if(url.pathname==='/api/ai/audio'&&request.method==='POST')return transcribeAudio(request,env,getQuota(env));
+      if(url.pathname==='/api/ai/usage'&&request.method==='GET'){
+        try{return await getQuota(env).fetch('https://quota.internal/usage');}catch{return json({error:'quota_unavailable'},503);}
+      }
+      return json({error:'not_found'},404);
+    }
     if(url.pathname==='/api/delivery/area')return deliveryArea(request,env,url);
     if(url.pathname.startsWith('/api/pagbank/'))return payments(request,env,url);
     if(url.pathname==='/api/ai/status' && request.method==='GET') {
       const available=configured(env);
-      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:null,version:'workers-ai-v1',revision:REVISION,deliveryMap:{configured:Boolean(env.GOOGLE_MAPS_SERVER_KEY),limitKm:8},pagBank:pagBankStatus(env)};
+      const status={available,binding:!!env.AI,authenticated:await authorized(request,env),protected:typeof env.GERENCIA_AI_TOKEN==='string' && env.GERENCIA_AI_TOKEN.length>=20,model:MODEL,limit:null,version:'workers-ai-v1',revision:REVISION,deliveryMap:{configured:Boolean(env.GOOGLE_MAPS_SERVER_KEY),limitKm:8},pagBank:pagBankStatus(env),audio:{available,model:AUDIO_MODEL,maxSeconds:120,maxBytes:8388608,accountMonitoring:Boolean(env.CF_ACCOUNT_ID&&env.CF_ANALYTICS_TOKEN)}};
       const check=url.searchParams.get('check');
       if(check==='cart') status.cartCheck=checkCartFlow();
       if(check==='delivery') status.deliveryCheck=checkCartFlow(true);
@@ -288,3 +301,4 @@ export default {
     }
   }
 };
+
