@@ -303,7 +303,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
     document:{querySelector:id=>id==='#chatText'?element:null},
     menu:seed,tab:'Pedidos',orders:[],queuePrint:order=>printed.push(order),
     localStorage:{setItem:(key,value)=>stored.set(key,value)},
-    fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
+    fetch:(path,opts)=>String(path).startsWith('https://')&&externalFetch?externalFetch(path,opts):worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
     crypto:webcrypto,AbortController,setTimeout,clearTimeout,FormData:class {constructor(fields){return new Map(Object.entries(fields));}},alert:msg=>{throw Error(msg);}
   });
   runInContext(html.match(/function esc\(v\)\{.*?\}(?=function menuSave)/s)[0],sandbox);
@@ -354,7 +354,33 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   assert.equal(order.cep,'13465-000');assert.equal(order.total,61.7);assert.equal(order.items.length,3);assert.equal(printed.length,1);
 });
 
-function simulatedApp(paymentEnv={},fixtureDelivery=true) {
+// Minimal dialog DOM: keep the real delivery form and its event handlers under test.
+function deliveryTestDocument(elements) {
+  const document={activeElement:null,querySelector:id=>{
+    if(!elements.has(id))elements.set(id,{innerHTML:'',value:''});
+    return elements.get(id);
+  },querySelectorAll:()=>[],body:{append:node=>{node.connected=true;}}};
+  function node(initial={}){
+    const listeners=new Map();
+    return {value:'',...initial,addEventListener(type,handler){listeners.set(type,handler);},
+      async dispatch(type){return listeners.get(type)?.({preventDefault(){}});},
+      focus(){document.activeElement=this;}};
+  }
+  document.createElement=tag=>{
+    if(tag!=='dialog')throw Error('Unexpected element '+tag);
+    const fields=Object.fromEntries(['postalCode','street','number','extra','district','city','state'].map(name=>[name,node()]));
+    const children={'fieldset':node({hidden:true,disabled:true}),'[role=status]':node(),
+      'button[type=submit]':node({disabled:true}),'button[type=button]':node()};
+    const form=node({elements:fields,querySelector:selector=>children[selector]});
+    const dialog=node({open:false,setAttribute(){},querySelector:selector=>selector==='form'?form:null,
+      showModal(){this.open=true;fields.postalCode.focus();},
+      close(){this.open=false;this.dispatch('close');},remove(){this.connected=false;}});
+    return dialog;
+  };
+  return document;
+}
+
+function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
   const stored=new Map();
   const elements=new Map();
   const alerts=[];
@@ -366,13 +392,10 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true) {
   }
   const clientEnv={...env,AI:{run:async()=>{throw Error('Unexpected model call in operational stress test');}},...paymentEnv};
   const box=createContext({
-    document:{querySelector:id=>{
-      if(!elements.has(id))elements.set(id,{innerHTML:'',value:''});
-      return elements.get(id);
-    },querySelectorAll:()=>[]},
+    document:deliveryTestDocument(elements),
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
     crypto:webcrypto,AbortController,AbortSignal,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
-    fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
+    fetch:(path,opts)=>String(path).startsWith('https://')&&externalFetch?externalFetch(path,opts):worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
     alert:message=>alerts.push(message),confirm:()=>acceptDialog
   });
   const run=code=>runInContext(code,box);
@@ -917,13 +940,14 @@ test('Google Maps radius includes 8 km and rejects greater distances and ambiguo
 
 test('an out-of-area delivery cannot produce a customer confirmation in chat or POS',async()=>{
   const app=simulatedApp({},false);
-  app.run("deliveryAreaResult=()=>({status:'outside',distanceKm:8.1});channel='Delivery';address='Rua Teste, 42';cep='13465000';payment='Pix';basket=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);");
+  app.run("deliveryAreaResult=()=>({status:'outside',distanceKm:8.1});fetchDeliveryArea=async()=>({status:'outside',distanceKm:8.1});channel='Delivery';address='Rua Teste, 42';cep='13465000';payment='Pix';basket=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);");
   await app.run('chatReview()');
   assert.equal(app.run('pending'),false);
-  assert.match(app.run('chat.at(-1).t'),/fora da nossa área/);
+  assert.match(app.run('chat.at(-1).t'),/fora do raio de entrega de 8 km/);
   await app.run("tab='PDV';posChannel='Delivery';posAddress=address;posCep=cep;posItems=basket;posFinish()");
   assert.equal(app.run('orders.length'),0);
-  assert.match(app.alerts.at(-1),/fora da nossa área/);
+  assert.match(app.run("document.querySelector('#posFreight').textContent"),/fora do raio de entrega de 8 km/);
+  assert.equal(app.run('pending'),false);
 });
 
 test('freight prices follow the exact distance band and persist after saving',()=>{
@@ -1106,4 +1130,40 @@ test('importing local open tables attaches shared IDs without duplicating confir
   loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
   assert.equal(app.run('orders.length'),1);assert.equal(app.run('orders[0].id'),41);assert.ok(app.run('orders[0].salonOrderId'));
   assert.equal(app.run('printJobs.length'),0);assert.equal(app.run('orders[0].total'),26.9);
+});
+
+
+test('POS delivery dialog looks up CEP, requires address details and calculates before ordering',async()=>{
+  const requests=[];
+  const app=simulatedApp({},true,async url=>{
+    requests.push(url);
+    return Response.json({logradouro:'Rua Teste',bairro:'Centro',localidade:'Americana',uf:'SP'});
+  });
+  app.run("tab='PDV';posOpen();selectPosChannel('Delivery');testForm=posDeliveryDialog.querySelector('form')");
+  assert.equal(app.run('posDeliveryDialog.open'),true);
+  await app.run("testForm.elements.postalCode.value='134';testForm.elements.postalCode.dispatch('input')");
+  assert.equal(requests.length,0);
+  assert.equal(app.run("testForm.querySelector('button[type=submit]').disabled"),true);
+  await app.run("testForm.elements.postalCode.value='13465000';testForm.elements.postalCode.dispatch('input')");
+  assert.deepEqual(requests,['https://viacep.com.br/ws/13465000/json/']);
+  assert.equal(app.run('testForm.elements.street.value'),'Rua Teste');
+  assert.equal(app.run('testForm.elements.district.value'),'Centro');
+  await app.run("testForm.dispatch('submit')");
+  assert.equal(app.run('posDeliveryDialog.open'),true);
+  assert.equal(app.run('posAddress'),'');
+  app.run("fetchDeliveryArea=async()=>({status:'inside',distanceKm:4});testForm.elements.number.value='42'");
+  await app.run("testForm.dispatch('submit')");
+  assert.equal(app.run('posDeliveryDialog'),null);
+  assert.equal(app.run('posCep'),'13465000');
+  assert.equal(app.run('posAddress'),'Rua Teste 42, Centro, Americana - SP');
+  assert.equal(app.run('orders.length'),0);
+});
+
+test('canceling POS delivery leaves no address or order and removes the dialog',()=>{
+  const app=simulatedApp();
+  app.run("posOpen();selectPosChannel('Delivery');testDialog=posDeliveryDialog;testDialog.querySelector('form').querySelector('button[type=button]').onclick()");
+  assert.equal(app.run('posDeliveryDialog'),null);
+  assert.equal(app.run('testDialog.connected'),false);
+  assert.equal(app.run('posAddress'),'');
+  assert.equal(app.run('orders.length'),0);
 });
