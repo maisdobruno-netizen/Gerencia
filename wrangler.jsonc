@@ -12,5 +12,7 @@
     "bindings": [{"name":"AI_QUOTA","class_name":"AIQuota"},{"name":"PAGBANK_PAYMENTS","class_name":"PagBankCheckout"}]
   },
   "migrations": [{"tag":"ai-quota-v1","new_sqlite_classes":["AIQuota"]},{"tag":"pagbank-checkout-v1","new_sqlite_classes":["PagBankCheckout"]}],
+  "triggers": {"crons": ["*/15 * * * *"]},
   "keep_vars": true
 }
+
