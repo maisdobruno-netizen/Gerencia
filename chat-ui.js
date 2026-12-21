@@ -87,7 +87,13 @@ try{
 function deliveryFreight(address,cep){
   const result=deliveryAreaResult(address,cep);
   if(result?.status!=='inside'||!Number.isFinite(result.distanceKm)||result.distanceKm<0||result.distanceKm>8)return null;
-  return freightRates[Math.max(1,Math.ceil(result.distanceKm))-1];
+  const lastBand=Math.max(1,Math.ceil(result.distanceKm));
+  const rate=freightRates[lastBand-1];
+  if(result.estimated){
+    const firstBand=Math.max(1,Math.ceil(result.minDistanceKm));
+    if(freightRates.slice(firstBand-1,lastBand).some(value=>value!==rate))return null;
+  }
+  return rate;
 }
 function freightSettingsView(){
   screen.innerHTML=`<article class="freight-settings"><h2>Frete por distância</h2>
@@ -117,7 +123,9 @@ function saveFreightRates(form){
 }
 function freightLabel(address,cep){
   const rate=deliveryFreight(address,cep);
-  return rate===null?'Aguardando validação do endereço e da faixa.':money(rate/100);
+  if(rate!==null)return money(rate/100)+(deliveryAreaResult(address,cep)?.estimated?' · por trecho da rua':'');
+  const result=deliveryAreaResult(address,cep);
+  return result?.status&&result.status!=='inside'?deliveryAreaMessage(result):'Aguardando validação do endereço e da faixa.';
 }
 let attachedReturnCoupon='';
 let manualCategory='',manualSearch='',manualSelection=null;
@@ -169,11 +177,11 @@ function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)
   return JSON.stringify([items,channel,address,cep,payment,attachedReturnCoupon,quote]);
 }
 let checkedDeliveryArea=null;
-let storePoint=null;
+let storePoint={lat:-22.753889,lng:-47.339191};
 let leafletPromise;
 let activeDeliveryMap;
 try{
-  const saved=JSON.parse(localStorage.getItem('gerencia-store-point'));
+  const saved=JSON.parse(localStorage.getItem('gerencia-freight-origin-v1'));
   if(validDeliveryPoint(saved))storePoint=saved;
 }catch{}
 
@@ -187,15 +195,82 @@ function deliveryKey(address,cep){
 function deliveryAreaResult(address,cep){
   return checkedDeliveryArea?.key===deliveryKey(address,cep)?checkedDeliveryArea.result:null;
 }
-function fetchDeliveryArea(){
-  return {status:storePoint?'pin_required':'store_pin_required'};
+let deliveryLookup=null;
+const deliveryText=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+async function fetchDeliveryArea(orderAddress,orderCep){
+  if(!storePoint)return {status:'store_pin_required'};
+  const origin=storePoint;
+  const key=deliveryKey(orderAddress,orderCep);
+  if(deliveryLookup?.key===key&&deliveryLookup.origin===origin)return deliveryLookup.promise;
+  const promise=(async()=>{
+    try{
+      const cep=orderCep.replace(/\D/g,'');
+      if(!validCep(cep))return {status:'address_not_found'};
+      const postalResponse=await fetch('https://viacep.com.br/ws/'+cep+'/json/',{signal:AbortSignal.timeout(7000)});
+      if(!postalResponse.ok)throw Error('CEP');
+      const postal=await postalResponse.json();
+      const street=deliveryText(postal.logradouro);
+      const entered=deliveryText(orderAddress);
+      const number=entered.startsWith(street+' ')?entered.slice(street.length).trim().match(/^\d+[a-z]?\b/)?.[0]:null;
+      if(!street||!number||!postal.localidade)return {status:'address_not_found'};
+      const params=new URLSearchParams({q:[postal.logradouro+' '+number,postal.localidade,postal.uf,'Brasil'].join(', '),limit:'15',lat:String(origin.lat),lon:String(origin.lng)});
+      const response=await fetch('https://photon.komoot.io/api/?'+params,{signal:AbortSignal.timeout(8500)});
+      if(!response.ok)throw Error('Geocoder');
+      const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await import('./delivery-area.mjs');
+      const data=await response.json();
+      const matches=(data.features??[]).filter(({properties:p})=>p?.countrycode?.toUpperCase()==='BR'&&
+        deliveryText(p.city)===deliveryText(postal.localidade)&&deliveryText(p.street??p.name)===street);
+      const exact=matches.filter(({properties:p})=>p.type==='house'&&deliveryText(p.housenumber)===number&&
+        (!p.postcode||p.postcode.replace(/\D/g,'')===cep));
+      let result={status:'address_not_found'};
+      if(exact.length===1){
+        const [lng,lat]=exact[0].geometry.coordinates;
+        const point={lat,lng};
+        if(validDeliveryPoint(point)){
+          const distanceKm=deliveryDistanceKm(origin,point);
+          result={status:distanceKm<=DELIVERY_LIMIT_KM?'inside':'outside',distanceKm,point};
+        }
+      }else if(exact.length===0){
+        const segments=matches.filter(({properties:p})=>p.type==='street');
+        const sameCep=segments.filter(({properties:p})=>p.postcode?.replace(/\D/g,'')===cep);
+        const district=deliveryText(postal.bairro);
+        const candidates=sameCep.length?sameCep:segments.filter(({properties:p})=>district&&[p.district,p.locality].some(value=>deliveryText(value)===district));
+        const ranges=candidates.map(({properties:p})=>{
+          if(!Array.isArray(p.extent)||p.extent.length!==4)return null;
+          const [west,south,east,north]=p.extent;
+          const center={lat:(south+north)/2,lng:(west+east)/2};
+          const corner={lat:north,lng:east};
+          if(!validDeliveryPoint(center)||!validDeliveryPoint(corner))return null;
+          const distance=deliveryDistanceKm(origin,center);
+          const uncertainty=deliveryDistanceKm(center,corner);
+          return [Math.max(0,distance-uncertainty),distance+uncertainty];
+        });
+        if(ranges.length&&ranges.every(Boolean)){
+          const min=Math.min(...ranges.map(range=>range[0]));
+          const max=Math.max(...ranges.map(range=>range[1]));
+          const band=km=>Math.max(1,Math.ceil(km));
+          const price=freightRates[band(max)-1];
+          const samePrice=freightRates.slice(band(min)-1,band(max)).every(rate=>rate===price);
+          if(min>DELIVERY_LIMIT_KM)result={status:'outside'};
+          else if(max<=DELIVERY_LIMIT_KM&&samePrice)result={status:'inside',distanceKm:max,minDistanceKm:min,estimated:true};
+          else result={status:'ambiguous_freight'};
+        }
+      }
+      if(storePoint===origin)checkedDeliveryArea={key,result};
+      return storePoint===origin?result:{status:'maps_unavailable'};
+    }catch{return {status:'maps_unavailable'};}
+  })();
+  deliveryLookup={key,origin,promise};
+  try{return await promise;}
+  finally{if(deliveryLookup?.promise===promise)deliveryLookup=null;}
 }
 function deliveryAreaMessage(result){
   return ({
     outside:'Esse endereço fica fora do raio de entrega de 8 km. O cliente pode retirar no balcão.',
-    pin_required:'Marque o ponto da entrega no mapa para calcular o frete.',
-    store_pin_required:'Marque primeiro o ponto da loja na aba Frete.'
-  })[result?.status]||'Não foi possível verificar a área de entrega agora.';
+    address_not_found:'Não localizamos esse endereço com precisão. Confira CEP, rua e número.',
+    ambiguous_freight:'O endereço pode cair em faixas diferentes. Confira CEP, rua e número.',
+    store_pin_required:'Configure o ponto da loja na aba Frete para calcular o frete.'
+  })[result?.status]||'A consulta de localização está indisponível. Tente novamente.';
 }
 function loadDeliveryMap(){
   if(window.L)return Promise.resolve(window.L);
@@ -287,31 +362,17 @@ async function openDeliveryMap({title,point,points=[],onSave}){
     status.textContent='Não foi possível carregar o mapa. Tente novamente.';
   }
 }
-function pickStorePoint(onSaved){
+function pickStorePoint(){
   return openDeliveryMap({title:'Marcar ponto da loja',point:storePoint,onSave(point){
-    localStorage.setItem('gerencia-store-point',JSON.stringify(point));
+    localStorage.setItem('gerencia-freight-origin-v1',JSON.stringify(point));
     storePoint=point;
     checkedDeliveryArea=null;
     render();
-    if(onSaved)onSaved();
   }});
 }
 function showDeliveryMap(id){
   const located=orders.filter(order=>order.channel==='Delivery'&&validDeliveryPoint(order.deliveryPoint)&&(id===undefined?order.stage<5:order.id===id));
   return openDeliveryMap({title:id===undefined?'Mapa de entregas':'Entrega #'+id,point:id===undefined?null:located[0]?.deliveryPoint,points:located});
-}
-function pickDeliveryPoint(orderAddress,orderCep,isCurrent,onSaved){
-  if(!storePoint){alert(deliveryAreaMessage({status:'store_pin_required'}));return;}
-  const key=deliveryKey(orderAddress,orderCep);
-  return openDeliveryMap({title:'Marcar ponto da entrega',point:deliveryAreaResult(orderAddress,orderCep)?.point,onSave:async point=>{
-    const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await import('./delivery-area.mjs');
-    if(!isCurrent())return;
-    const distanceKm=deliveryDistanceKm(storePoint,point);
-    const status=distanceKm<=DELIVERY_LIMIT_KM?'inside':'outside';
-    checkedDeliveryArea={key,result:{status,distanceKm,point}};
-    onSaved();
-    if(status==='outside')alert(deliveryAreaMessage({status}));
-  }});
 }
 async function validateChatDelivery(){
   const key=deliveryKey(address,cep);
@@ -319,9 +380,6 @@ async function validateChatDelivery(){
   const result=deliveryAreaResult(address,cep)??await fetchDeliveryArea(address,cep);
   if(epoch!==aiEpoch||channel!=='Delivery'||deliveryKey(address,cep)!==key||confirmedChatOrderId!==null||pending)return;
   if(result.status==='inside'){chatReview();return;}
-  if(result.status==='pin_required'){
-    return pickDeliveryPoint(address,cep,()=>epoch===aiEpoch&&channel==='Delivery'&&deliveryKey(address,cep)===key&&confirmedChatOrderId===null&&!pending,refreshChat);
-  }
   const message=deliveryAreaMessage(result);
   if(chat.at(-1)?.t!==message)say('Sistema',message);
   refreshChat();
