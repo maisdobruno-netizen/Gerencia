@@ -20,9 +20,8 @@ function autoAcceptControl(){
 const defaultClosedMessage='Olá! O Prensa está fechado no momento. Assim que reabrirmos, voltaremos a receber pedidos. Obrigado pela compreensão!';
 const storeAddress='Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060';
 function deliveryMapLink(order){
-  if(order.channel!=='Delivery'||!order.address||!order.cep)return '';
-  const params=new URLSearchParams({api:'1',origin:storeAddress,destination:order.address+', CEP '+order.cep+', Brasil',travelmode:'driving'});
-  return '<a class="store-map" href="https://www.google.com/maps/dir/?'+esc(params.toString())+'" target="_blank" rel="noopener">Ver entrega no Google Maps</a>';
+  if(order.channel!=='Delivery'||!validDeliveryPoint(order.deliveryPoint))return '';
+  return '<button type="button" class="store-map" onclick="showDeliveryMap('+order.id+')">Ver ponto da entrega</button>';
 }
 const storeDays=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 const storeClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -65,7 +64,6 @@ function refreshStoreBadge(){
   badge.className=open?'store-open':'store-closed';
 }
 function storeSettingsPanel(){
-  const map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(storeAddress);
   return `<details class="store-settings"><summary id="storeStatus"></summary>
     <form onsubmit="event.preventDefault();saveStoreSettings(storeSettings.open,this)">
       <label>Mensagem quando a loja estiver fechada<textarea name="closedMessage" maxlength="1000" required>${esc(storeSettings.message)}</textarea></label>
@@ -75,8 +73,7 @@ function storeSettingsPanel(){
       </fieldset>
       <fieldset><legend>Área de entrega</legend>
         <p>Raio máximo de entrega de 8 km</p><button type="button" onclick="tab='Frete';render()">Configurar valores do frete</button>
-        <small>${aiStatus?.deliveryMap?.configured?'Validação automática pelo Google Maps':'Google Maps aguarda a chave de acesso'}</small>
-        <a class="store-map" href="${esc(map)}" target="_blank" rel="noopener">Ver ponto de partida no Google Maps</a>
+        <small>Distância em linha reta a partir do ponto da loja.</small>
       </fieldset>
       <button type="submit">Salvar configurações</button>
       <button type="button" class="primary" onclick="if(this.form.reportValidity())saveStoreSettings(!storeSettings.open,this.form)">${storeSettings.open?'Fechar manualmente':'Reativar loja'}</button>
@@ -94,7 +91,7 @@ function deliveryFreight(address,cep){
 }
 function freightSettingsView(){
   screen.innerHTML=`<article class="freight-settings"><h2>Frete por distância</h2>
-    <div class="freight-coverage"><div><b>Cobertura de até 8 km</b><p>${esc(storeAddress)}</p><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${esc(encodeURIComponent(storeAddress))}">Ver ponto de partida no Google Maps</a></div><figure class="coverage-diagram"><div class="coverage-rings" aria-hidden="true"></div><figcaption>Esquema dos raios de 1 a 8 km</figcaption></figure></div>
+    <div class="freight-coverage"><div><b>Cobertura de até 8 km</b><p>${esc(storeAddress)}</p><button type="button" onclick="pickStorePoint()">${storePoint?'Alterar ponto da loja':'Marcar ponto da loja'}</button> <button type="button" onclick="showDeliveryMap()">Ver mapa de entregas</button></div></div>
     <form onsubmit="event.preventDefault();saveFreightRates(this)">
       <table><thead><tr><th scope="col">Faixa</th><th scope="col">Distância</th><th scope="col">Frete (R$)</th></tr></thead>
         <tbody>${freightRates.map((cents,i)=>`<tr><th scope="row">${String(i+1).padStart(2,'0')}</th>
@@ -172,37 +169,148 @@ function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)
   return JSON.stringify([items,channel,address,cep,payment,attachedReturnCoupon,quote]);
 }
 let checkedDeliveryArea=null;
-let deliveryAreaInFlight=null;
+let storePoint=null;
+let leafletPromise;
+let activeDeliveryMap;
+try{
+  const saved=JSON.parse(localStorage.getItem('gerencia-store-point'));
+  if(validDeliveryPoint(saved))storePoint=saved;
+}catch{}
+
+function validDeliveryPoint(point){
+  return Number.isFinite(point?.lat)&&Math.abs(point.lat)<=90&&
+    Number.isFinite(point?.lng)&&Math.abs(point.lng)<=180;
+}
 function deliveryKey(address,cep){
-  return JSON.stringify([address.trim().toLocaleLowerCase('pt-BR'),cep]);
+  return JSON.stringify([address.trim().toLocaleLowerCase('pt-BR'),formatCep(cep)]);
 }
 function deliveryAreaResult(address,cep){
   return checkedDeliveryArea?.key===deliveryKey(address,cep)?checkedDeliveryArea.result:null;
 }
-async function fetchDeliveryArea(address,cep){
-  if(!aiToken)return {status:'unauthorized'};
-  const key=deliveryKey(address,cep);
-  if(deliveryAreaInFlight?.key===key)return deliveryAreaInFlight.promise;
-  const promise=(async()=>{
-    try{
-      const response=await fetch('/api/delivery/area',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify({address,cep}),signal:AbortSignal.timeout(12000)});
-      const result=await response.json();
-      if(!response.ok)return {status:result.error};
-      if(['inside','outside','address_not_found'].includes(result.status))checkedDeliveryArea={key,result};
-      return result;
-    }catch{return {status:'maps_unavailable'};}
-  })();
-  deliveryAreaInFlight={key,promise};
-  try{return await promise;}
-  finally{if(deliveryAreaInFlight?.promise===promise)deliveryAreaInFlight=null;}
+function fetchDeliveryArea(){
+  return {status:storePoint?'pin_required':'store_pin_required'};
 }
 function deliveryAreaMessage(result){
   return ({
-    outside:'Esse endereço fica fora da nossa área de entrega de até 8 km. Você pode retirar no balcão.',
-    address_not_found:'O mapa não localizou esse endereço com segurança. Confira o endereço, o número e o CEP.',
-    unauthorized:'Conecte a chave do Gerência na aba Atendimento para validar a área de entrega.',
-    maps_not_configured:'O Google Maps ainda não está configurado. A entrega aguarda validação.'
-  })[result?.status]||'Não foi possível verificar a área de entrega agora. Tente novamente.';
+    outside:'Esse endereço fica fora do raio de entrega de 8 km. O cliente pode retirar no balcão.',
+    pin_required:'Marque o ponto da entrega no mapa para calcular o frete.',
+    store_pin_required:'Marque primeiro o ponto da loja na aba Frete.'
+  })[result?.status]||'Não foi possível verificar a área de entrega agora.';
+}
+function loadDeliveryMap(){
+  if(window.L)return Promise.resolve(window.L);
+  if(!leafletPromise){
+    const base='https://unpkg.com/leaflet@1.9.4/dist/';
+    const css=document.createElement('link');
+    css.rel='stylesheet';
+    css.href=base+'leaflet.css';
+    const script=document.createElement('script');
+    script.src=base+'leaflet.js';
+    script.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
+    css.integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
+    css.crossOrigin=script.crossOrigin='anonymous';
+    const loaded=element=>new Promise((resolve,reject)=>{
+      element.onload=resolve;
+      element.onerror=reject;
+      document.head.append(element);
+    });
+    leafletPromise=Promise.all([loaded(css),loaded(script)]).then(()=>window.L).catch(error=>{
+      leafletPromise=null;
+      css.remove();
+      script.remove();
+      throw error;
+    });
+  }
+  return leafletPromise;
+}
+async function openDeliveryMap({title,point,points=[],onSave}){
+  activeDeliveryMap?.close();
+  const dialog=document.createElement('dialog');
+  activeDeliveryMap=dialog;
+  dialog.style.width='min(760px, 94vw)';
+  dialog.innerHTML='<h2>'+esc(title)+'</h2><p role="status">Carregando mapa…</p><div style="height:min(55vh, 450px)"></div><button type="button">Fechar</button>';
+  const status=dialog.querySelector('p');
+  dialog.querySelector('button').onclick=()=>dialog.close();
+  let map;
+  dialog.addEventListener('close',()=>{
+    map?.remove();
+    dialog.remove();
+    if(activeDeliveryMap===dialog)activeDeliveryMap=null;
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  try{
+    const L=await loadDeliveryMap();
+    if(!dialog.open)return;
+    const center=point??storePoint??{lat:-22.74,lng:-47.33};
+    map=L.map(dialog.querySelector('div')).setView(center,point?16:storePoint?12:13);
+    const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+      maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(map);
+    tiles.on('tileerror',()=>{status.textContent='Parte do mapa está indisponível. Aguarde os detalhes antes de marcar.';});
+    if(storePoint){
+      L.circle(storePoint,{radius:8000,weight:2,fillOpacity:0.06}).addTo(map);
+      L.circleMarker(storePoint,{radius:7}).addTo(map).bindTooltip('Prensa Americana');
+    }
+    for(const order of points){
+      L.circleMarker(order.deliveryPoint,{radius:7,color:'#b45309'}).addTo(map).bindTooltip('Pedido #'+Number(order.id));
+    }
+    status.textContent=onSave?'Amplie o mapa e toque no local exato.':'Os marcadores mostram os pontos registrados nos pedidos.';
+    if(!onSave)return;
+    let selection=point;
+    let marker=selection?L.circleMarker(selection,{color:'#b45309'}).addTo(map):null;
+    const savePoint=document.createElement('button');
+    savePoint.type='button';
+    savePoint.className='primary';
+    savePoint.textContent='Salvar ponto';
+    savePoint.disabled=!selection;
+    dialog.append(savePoint);
+    map.on('click',event=>{
+      const wrapped=map.wrapLatLng(event.latlng);
+      selection={lat:wrapped.lat,lng:wrapped.lng};
+      if(marker)marker.setLatLng(selection);
+      else marker=L.circleMarker(selection,{color:'#b45309'}).addTo(map);
+      savePoint.disabled=false;
+    });
+    savePoint.onclick=async()=>{
+      savePoint.disabled=true;
+      try{
+        await onSave(selection);
+        dialog.close();
+      }catch{
+        status.textContent='Não foi possível salvar o ponto. Tente novamente.';
+        savePoint.disabled=false;
+      }
+    };
+  }catch{
+    status.textContent='Não foi possível carregar o mapa. Tente novamente.';
+  }
+}
+function pickStorePoint(){
+  return openDeliveryMap({title:'Marcar ponto da loja',point:storePoint,onSave(point){
+    localStorage.setItem('gerencia-store-point',JSON.stringify(point));
+    storePoint=point;
+    checkedDeliveryArea=null;
+    render();
+  }});
+}
+function showDeliveryMap(id){
+  const located=orders.filter(order=>order.channel==='Delivery'&&validDeliveryPoint(order.deliveryPoint)&&(id===undefined?order.stage<5:order.id===id));
+  return openDeliveryMap({title:id===undefined?'Mapa de entregas':'Entrega #'+id,point:id===undefined?null:located[0]?.deliveryPoint,points:located});
+}
+function pickDeliveryPoint(orderAddress,orderCep,isCurrent,onSaved){
+  if(!storePoint){alert(deliveryAreaMessage({status:'store_pin_required'}));return;}
+  const key=deliveryKey(orderAddress,orderCep);
+  return openDeliveryMap({title:'Marcar ponto da entrega',point:deliveryAreaResult(orderAddress,orderCep)?.point,onSave:async point=>{
+    const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await import('./delivery-area.mjs');
+    if(!isCurrent())return;
+    const distanceKm=deliveryDistanceKm(storePoint,point);
+    const status=distanceKm<=DELIVERY_LIMIT_KM?'inside':'outside';
+    checkedDeliveryArea={key,result:{status,distanceKm,point}};
+    onSaved();
+    if(status==='outside')alert(deliveryAreaMessage({status}));
+  }});
 }
 async function validateChatDelivery(){
   const key=deliveryKey(address,cep);
@@ -210,6 +318,9 @@ async function validateChatDelivery(){
   const result=deliveryAreaResult(address,cep)??await fetchDeliveryArea(address,cep);
   if(epoch!==aiEpoch||channel!=='Delivery'||deliveryKey(address,cep)!==key||confirmedChatOrderId!==null||pending)return;
   if(result.status==='inside'){chatReview();return;}
+  if(result.status==='pin_required'){
+    return pickDeliveryPoint(address,cep,()=>epoch===aiEpoch&&channel==='Delivery'&&deliveryKey(address,cep)===key&&confirmedChatOrderId===null&&!pending,refreshChat);
+  }
   const message=deliveryAreaMessage(result);
   if(chat.at(-1)?.t!==message)say('Sistema',message);
   refreshChat();
@@ -287,7 +398,7 @@ function finishChatOrder(){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
-  const order={id,channel,stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  const order={id,channel,stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?deliveryAreaResult(address,cep)?.point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
