@@ -120,7 +120,7 @@ test('unchanged polling returns only the revision instead of retransmitting the 
 });
 
 test('the waiter route preserves the extensionless asset URL and cannot redirect back to itself',async()=>{
-  const env={ASSETS:{fetch:async request=>{assert.equal(new URL(request.url).pathname,'/garcom');return new Response('<title>Garçom</title>',{headers:{'content-type':'text/html'}});}};
+  const env={ASSETS:{fetch:async request=>{assert.equal(new URL(request.url).pathname,'/garcom');return new Response('<title>Garçom</title>',{headers:{'content-type':'text/html'}});}}};
   const response=await worker.fetch(new Request('https://gerencia.test/garcom'),env);
   assert.equal(response.status,200);assert.equal(response.headers.get('location'),null);
 });
