@@ -1,3 +1,4 @@
+export {SalonRoom} from './salon.mjs';
 import {AUDIO_MODEL,transcribeAudio,audioQuotaFetch} from './audio.mjs';
 import { checkDeliveryArea } from './delivery-area.mjs';
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
@@ -187,13 +188,13 @@ async function compareModelFlow(env) {
   return {status:'completed',total:cases.length,results};
 }
 
-async function boundedText(request) {
+async function boundedText(request,maxBytes=22000) {
   if (!request.body) throw Error('invalid_body');
   const reader = request.body.getReader(); let bytes=0; const parts=[];
   try {
     while (true) {
       const {value,done}=await reader.read(); if(done) break;
-      bytes+=value.byteLength; if(bytes>22000) throw Error('body_too_large');
+      bytes+=value.byteLength; if(bytes>maxBytes) throw Error('body_too_large');
       parts.push(value);
     }
   } finally { await reader.cancel().catch(()=>{}); }
@@ -247,7 +248,22 @@ export default {
   async scheduled(event,env,ctx){ctx.waitUntil(getQuota(env).fetch('https://quota.internal/usage'));},
   async fetch(request, env) {
     const url=new URL(request.url);
+    if(url.pathname==='/garcom'){
+      const asset=new URL(request.url);asset.pathname='/garcom.html';return env.ASSETS.fetch(new Request(asset,request));
+    }
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if(url.pathname.startsWith('/api/salon/')){
+      if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origem não autorizada.'},403);
+      if(!await authorized(request,env))return json({error:'Conecte a chave de acesso do Gerência.'},401);
+      if(!env.SALON_ROOM)return json({error:'O salão compartilhado ainda não foi publicado.'},503);
+      const room=env.SALON_ROOM.get(env.SALON_ROOM.idFromName('prensa-salon-v1'));
+      if(url.pathname==='/api/salon/state'&&request.method==='GET')return room.fetch('https://salon.internal/state'+url.search);
+      if(url.pathname==='/api/salon/command'&&request.method==='POST'){
+        let body;try{body=await boundedText(request,600000);}catch{return json({error:'Pedido muito grande ou inválido.'},400);}
+        return room.fetch('https://salon.internal/command',{method:'POST',body});
+      }
+      return json({error:'not_found'},404);
+    }
     if(['/api/ai/audio','/api/ai/usage'].includes(url.pathname)){
       if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
       if(!configured(env))return json({error:'not_configured'},503);
