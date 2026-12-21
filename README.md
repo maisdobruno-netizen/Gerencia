@@ -3,7 +3,7 @@
 Protótipo operacional. Cardápio, pedidos e cupons permanecem locais no navegador; WhatsApp, Machine e impressoras de rede ainda não estão integrados.
 
 ## Workers AI (teste)
-Implantação do Cloudflare Worker **gerencia** com `npx wrangler deploy` na raiz do repositório. A configuração liga Workers AI, o contador diário e a integração de teste com o PagBank. Os assets públicos são `index.html`, `icon.svg`, `chat-ui.js`, `order-workflow.js`, `return-coupons.js` e `online-payments.js`.
+Implantação do Cloudflare Worker **gerencia** com `npx wrangler deploy` na raiz do repositório. A configuração liga Workers AI, o contador diário e a integração de teste com o PagBank. Os assets públicos são `index.html`, `icon.svg`, `chat-ui.js`, `order-workflow.js`, `return-coupons.js` , `audio-ui.js` e `online-payments.js`.
 
 1. No Cloudflare, verifique se o projeto está no plano Free (não habilite plano pago).
 2. Em Workers & Pages → gerencia → Settings → Variables and Secrets, crie um **Secret** chamado `GERENCIA_AI_TOKEN`, com uma chave aleatória e forte de pelo menos 20 caracteres. Não use a senha da conta, não publique a chave no GitHub e não a compartilhe em chat. Ex.: gere na sua máquina com `openssl rand -hex 32`. A chave não é uma API key Cloudflare.
@@ -33,3 +33,20 @@ Para recuperar clientes que eram frequentes, o simulador considera o maior prazo
 3. Reconecte a chave do Gerência em **Atendimento**, selecione **Online via PagBank**, confira o resumo e confirme. O link abre o checkout hospedado pelo PagBank com Pix e crédito à vista. Habilite a variável `PAGBANK_DEBIT_ENABLED=true` quando o PagBank liberar débito no checkout.
 
 O Worker cria o checkout apenas no sandbox e usa a referência do resumo para impedir duplicatas. A rota `/api/pagbank/webhook` recebe notificações assinadas. A aprovação exige a referência certa e o valor integral capturado em reais. O simulador mantém o pedido aguardando e consulta a aprovação para liberar o aceite ou a cozinha, de acordo com o aceite automático escolhido. Trocas de bebida com o mesmo valor seguem disponíveis, e alterações de valor requerem ajuste da cobrança. Passos de homologação e produção ficam separados deste piloto.
+
+
+## Áudio do cliente
+
+O simulador oferece **Gravar áudio**, **Parar e enviar áudio**, **Enviar áudio** e cancelamento. A rota autenticada `POST /api/ai/audio` usa `@cf/openai/whisper-large-v3-turbo`, com português (`pt`), transcrição e filtro de voz. Aceita OGG, WebM, MP4/M4A, MP3, AAC e WAV até 8 MB. A gravação para em dois minutos; a duração devolvida pelo modelo também é conferida no servidor. Transcrições vazias, de baixa confiança ou acima dos 800 caracteres aceitos pelo atendimento passam para a equipe. O áudio não é salvo. A transcrição segue as validações do cardápio; uma confirmação falada não confirma sozinha o pedido: o cliente precisa conferir e confirmar o resumo. Cancelamento e troca de conversa descartam respostas antigas.
+
+Há um limite adicional de 100 tentativas de áudio por dia UTC no Durable Object. Esse contador **não mede a franquia compartilhada de neurônios** e o limite de tamanho não garante duração para arquivos compactados. Mantenha o plano Free; nenhuma alteração de plano ou contratação é feita pelo código.
+
+Para monitorar a conta inteira, configure `CF_ACCOUNT_ID` e o Secret `CF_ANALYTICS_TOKEN`, com permissão de leitura de Account Analytics. A rota autenticada `GET /api/ai/usage` consulta a soma de neurônios da conta, incluindo os outros Workers/modelos. O agendamento de 15 minutos atualiza a leitura; o painel também a consulta durante o uso. A partir de 80% aparece um aviso no painel. Sem essas credenciais ou se a consulta falhar, o consumo fica **desconhecido**, nunca zero. Com monitoramento configurado, uma falha da consulta suspende novas transcrições; uma leitura a partir de 98% também as suspende. A API de analytics pode apresentar atraso; isto não é garantia de teto de cobrança em plano pago. Não há envio de alertas externos.
+
+Referências: [modelo e parâmetros](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/), [franquia compartilhada e reset UTC](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+
+## Cupons e reclamações
+
+Mantida a oferta de até R$ 8 no frete, com mínimo de R$ 60 em produtos, individual e de uso único, válida por sete dias após disponibilização. O agradecimento e o código aparecem na conversa **simulada** uma hora após a entrega elegível, uma única vez. O painel Cupom de retorno permite sinalizar e resolver reclamação por pedido; enquanto houver reclamação pendente para aquele cliente, ofertas agendadas e recuperação ficam suspensas. Mensagens explícitas de reclamação sobre o pedido confirmado também sinalizam o atendimento e pausam a IA. A resolução exige ação da equipe. Cupom Express agora pertence ao contato selecionado e sua listagem/cancelamento respeitam esse contato; o resgate de crédito Express continua fora do fluxo de frete.
+
+Testes: `node --test audio.test.mjs order-ai.test.mjs`. Antes desta alteração a suíte de pedidos tinha duas falhas: o mock de DOM não implementa `createElement` para o modal de entrega do PDV; uma asserção de área de entrega procura uma mensagem antiga. Essas falhas não foram alteradas. As chamadas de IA nos testes são simuladas; áudio real requer publicação do Worker e chave de acesso, e WhatsApp real ainda requer sua própria integração.
