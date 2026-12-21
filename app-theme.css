@@ -1,0 +1,161 @@
+/* Shared visual foundation for the operations panel and the waiter app. */
+:root{
+  --blue:#2458e8;--ink:#172744;--muted:#63748b;
+  --surface:#fff;--canvas:#f3f5f8;--line:#dce3ee;
+  --nav-bg:#172744;--nav-active:#304970;
+  --radius:12px;--shadow:0 2px 8px #17274408;
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+body{background:var(--canvas);color:var(--ink);font-family:inherit}
+button,input,select,textarea{font-family:inherit;font-size:14px;line-height:1.4}
+button,a.button{min-height:40px;border:1px solid var(--line);border-radius:9px;padding:9px 13px;background:var(--surface);color:var(--ink);font-weight:600;transition:background .15s,border-color .15s}
+button:hover,a.button:hover{border-color:#afbed5;box-shadow:none}
+button.primary,a.button.primary{background:var(--blue);border-color:var(--blue);color:white}
+button.primary:hover{background:#1d49c8}
+button:disabled{opacity:.5;cursor:not-allowed}
+:is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid #88adff;outline-offset:2px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:white;color:var(--ink);max-width:100%;min-width:0}
+input[type=checkbox],input[type=radio]{accent-color:var(--blue)}
+textarea{resize:vertical}
+h1,h2,h3{color:var(--ink);line-height:1.25;letter-spacing:-.3px}
+h2{font-size:21px}h3{font-size:16px}small,.muted{color:var(--muted)}
+article,.card,.panel,.metric{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+article{padding:18px}article button{width:auto;margin:8px 6px 0 0}
+.notice{border:1px solid var(--line);border-radius:10px;background:#edf3ff;color:#405776;font-size:13px;line-height:1.5;padding:12px 14px}
+dialog{border:1px solid var(--line);border-radius:16px;color:var(--ink);box-shadow:0 24px 80px #17274435;max-width:calc(100vw - 24px)}
+dialog::backdrop{background:#17274473}dialog input,dialog select{max-width:100%}
+/* One shell in every module, including the same persistent menu preference. */
+body:has(#nav){min-width:0!important;--sidebar:206px}
+body:has(#nav.nav-folded){--sidebar:64px}
+body:has(#nav)>header,body:has(#nav)>main{margin-left:var(--sidebar)!important;margin-right:0;max-width:none;width:auto}
+body:has(#nav)>header{height:72px;padding:16px 24px;background:white;border-bottom:1px solid var(--line);gap:14px}
+body:has(#nav)>header h1{font-size:22px;min-width:0}
+body:has(#nav)>main{padding:20px 24px 28px!important;min-width:0}
+body:has(#nav) #screen{min-width:0}
+body:has(#nav)>main>.notice{display:none}
+body:has(#nav) #nav{position:fixed;inset:0 auto 0 0;width:var(--sidebar)!important;max-width:none;padding:14px 10px!important;gap:5px!important;margin:0;background:var(--nav-bg)!important;display:flex;flex-direction:column;flex-wrap:nowrap;border:0;border-radius:0;overflow-y:auto;z-index:10;color:white}
+body:has(#nav) #nav::before{content:'Gerência';display:block;color:white;font-size:23px;margin:12px 10px 20px}
+body:has(#nav) #nav::after{color:#b9c9e1;border-top-color:#3b4d6b;font-size:11px}
+body:has(#nav) #nav button{display:flex;align-items:center;gap:12px;min-height:42px;padding:10px 12px!important;text-align:left;color:#d3def0!important;background:transparent;border:0;border-radius:9px;font-size:14px;white-space:nowrap;flex:none}
+body:has(#nav) #nav button:hover,body:has(#nav) #nav button.primary{background:var(--nav-active)!important;color:white!important}
+body:has(#nav) #nav .nav-letter{display:inline-grid;place-items:center;flex:0 0 20px;font-size:18px}
+body:has(#nav) #nav .board-nav-toggle{justify-content:center;border:1px solid #ffffff20;margin-bottom:8px}
+body:has(#nav.nav-folded) #nav::before,body:has(#nav.nav-folded) #nav::after,body:has(#nav.nav-folded) #nav .nav-name{display:none}
+body:has(#nav.nav-folded) #nav button{justify-content:center;padding:10px 0!important}
+#storeControls{flex-shrink:0}#storeControls summary{font-size:13px}
+#storeControls form{width:min(360px,calc(100vw - 24px))}
+/* Common module grids and forms. Keep saturated colors for production states. */
+.operation-heading,.pos-head,.chat-title{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 18px;flex-wrap:wrap}
+.operation-heading h2,.pos-head h2,.chat-title h2{margin:0}
+.operation-panel,.freight-settings{max-width:100%;width:min(100%,960px)}
+.panel{padding:16px;gap:12px;margin-bottom:18px}
+.panel h2{font-size:18px}.panel select{min-width:0}
+.metrics{grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px}
+.metric{padding:18px}.metric b{font-size:27px;margin-top:8px}
+.menu-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.food-placeholder{background:#edf2fa;border-radius:9px;overflow:hidden}
+.food-placeholder img{object-fit:contain}
+#screen>.grid:not(#kanbanColumns){grid-template-columns:repeat(auto-fill,minmax(240px,1fr));align-items:start;gap:16px}
+.freight-settings table{font-size:14px}.freight-settings th{background:#f5f7fb;color:var(--muted);font-size:12px}
+.freight-settings td,.freight-settings th{padding:12px}.freight-settings input{width:112px}
+.freight-coverage{padding:16px;border:1px solid #dae5f4;background:#edf3ff;border-radius:10px}
+.freight-coverage button{width:auto}
+.window-fields,.table-create,.salon-actions{flex-wrap:wrap}
+.salon-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.shared-salon-connect{border-radius:var(--radius);padding:18px}
+.shared-salon-connect form{flex-wrap:wrap}.shared-salon-connect input{width:100%}
+#sharedSalonFrame{width:100%;border:1px solid var(--line);border-radius:var(--radius);background:white}
+.chat-grid{display:grid;grid-template-columns:minmax(210px,.75fr) minmax(320px,1.6fr) minmax(230px,1fr);gap:16px}
+.chat-grid>article{min-width:0;margin:0}.chat-grid input:not([type=checkbox]),.chat-grid select,.chat-grid textarea{max-width:100%}
+.chat-log{background:#edf1f5;border:0;border-radius:10px}.bubble{border-radius:12px;box-shadow:var(--shadow)}
+.pos-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,340px);gap:18px}
+.pos-cart{margin:0;border-radius:var(--radius)}.pos-toolbar{border-radius:var(--radius)}
+.pos-order-fields label{display:grid;gap:5px;margin:6px 0;font-size:13px}
+.pos-cats{display:flex;gap:6px;flex-wrap:wrap}.pos-cats button{min-height:38px}
+.pos-product{border-radius:var(--radius);min-width:0}.pos-product button{width:100%}
+.pos-cart button.primary{width:100%;margin:0}.pos-head button{margin:0}
+.pos-overlay>article{max-height:85dvh;overflow:auto;border-radius:16px}
+/* Home retains independently scrolling lanes and conversation. */
+body:has(.order-workspace)>main{padding-bottom:20px!important}
+.kanban-toolbar{border-radius:var(--radius);padding:12px;gap:10px}
+.kanban-toolbar input{min-width:0!important;width:min(245px,100%)}
+.kanban-filters{flex-wrap:wrap}.kanban-filters button{min-height:36px}
+#kanbanColumns .kanban-order{border:1px solid #ffffffa8;border-radius:10px}
+#kanbanColumns .kanban-order-actions button{margin:0;min-height:36px}
+#kanbanColumns .kanban-order-actions .primary{background:var(--blue)}
+#boardChat{border-radius:var(--radius);min-width:340px;min-height:0}
+#boardChat .board-chat-title h2{font-size:20px}
+#boardChat button{min-height:34px}#boardChat .board-chat-title button{margin:0}
+.voice-controls input{width:100%;min-width:0}.voice-controls label{max-width:100%}
+/* Waiter uses the same typography, surfaces and actions with touch-sized controls. */
+.waiter-app{background:var(--canvas)}
+.waiter-app header{background:white;color:var(--ink);border-bottom:1px solid var(--line);padding:16px;box-shadow:none}
+.waiter-app header h1{font-size:20px}.waiter-app header small{color:var(--muted)}
+.waiter-app header button{background:#f1f5fc;color:var(--ink);border-color:var(--line)}
+.waiter-app :is(button,a.button){min-height:46px}
+.waiter-app .wrap{padding-top:20px}.waiter-app .card{border-radius:var(--radius)}
+.waiter-app .tabs button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:white}
+.waiter-app .table{border-radius:var(--radius);box-shadow:var(--shadow)}
+.waiter-app .table.occupied{background:#fff5ed}.waiter-app .table.paying{background:#fff9e9}
+.waiter-app .category{border-radius:var(--radius)}.waiter-app .category span{background:#edf3ff}
+.waiter-app .footer{border-color:var(--line);box-shadow:0 -2px 12px #17274408}
+@media(max-width:1150px){
+  .chat-grid{grid-template-columns:minmax(200px,.8fr) minmax(0,1.5fr)}
+  .chat-grid>article:last-child{grid-column:1/-1}
+  #boardChat{min-width:310px}.board-inbox{grid-template-columns:110px minmax(0,1fr)}
+}
+@media(max-width:900px){
+  .pos-layout{grid-template-columns:minmax(0,1fr) 280px}
+  .pos-products{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  .freight-coverage{align-items:flex-start;flex-wrap:wrap}
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body:has(.order-workspace){height:auto;min-height:100dvh;overflow-y:auto;display:block}
+  body:has(.order-workspace)>main,#screen:has(.order-workspace){display:block}
+  .order-workspace{display:flex;flex-direction:column;gap:16px}
+  .board-work-area{height:68dvh;min-height:450px;flex:none}
+  #kanbanColumns{height:100%;min-height:100%}
+  #kanbanColumns>section{min-height:0}
+  .board-divider{display:none}
+  #boardChat{width:100%;max-width:none;min-width:0;flex:auto;max-height:none;overflow:visible}
+  #boardChat .chat-log{height:380px}
+  .board-inbox{grid-template-columns:minmax(120px,28%) minmax(0,1fr)}
+}
+@media(max-width:600px){
+  body:has(#nav){--sidebar:0px}
+  body:has(#nav.nav-folded){--sidebar:0px}
+  body:has(#nav)>header{height:64px;padding:12px 14px;position:sticky;top:0;z-index:12}
+  body:has(#nav)>header h1{font-size:19px}
+  body:has(#nav)>main{padding:14px!important;padding-top:72px!important}
+  body:has(#nav) #nav{inset:64px 0 auto 0;width:100%!important;height:54px;padding:6px!important;gap:4px!important;flex-direction:row;overflow-x:auto;overflow-y:hidden}
+  body:has(#nav) #nav::before,body:has(#nav) #nav::after,body:has(#nav) #nav .board-nav-toggle{display:none}
+  body:has(#nav) #nav button{min-height:40px;padding:8px 10px!important;font-size:12px;gap:6px;justify-content:center}
+  body:has(#nav) #nav .nav-name{display:inline}
+  body:has(#nav) #nav .nav-letter{font-size:15px;flex-basis:auto}
+  #storeControls summary{font-size:12px;padding:4px}
+  .menu-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .menu-grid article{padding:12px;overflow-wrap:anywhere}.food-placeholder{height:110px}
+  .chat-grid,.pos-layout{grid-template-columns:1fr}
+  .chat-grid>article:last-child{grid-column:auto}
+  .pos-catalog,.pos-cart{height:auto;min-height:0}
+  .pos-products{max-height:58dvh;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pos-cart-items{max-height:45dvh;min-height:60px}
+  .panel>button{width:auto}.panel label{flex:1;min-width:100px}
+  .panel select{width:100%}.operation-heading{align-items:flex-start}
+  .freight-settings{padding:12px}.freight-settings td,.freight-settings th{padding:10px 6px}
+  .freight-settings input{width:88px}.freight-settings table{font-size:12px}
+  .window-fields{display:grid;grid-template-columns:1fr 1fr}
+  .kanban-toolbar{gap:8px}.kanban-toolbar input{width:100%}
+  .kanban-new{margin-left:0}.kanban-filters{gap:4px}.kanban-filters button{font-size:12px;padding:8px}
+  .board-inbox{grid-template-columns:1fr}
+  .board-contacts{border-right:0;border-bottom:1px solid var(--line)}
+  #boardContactRows{display:flex;gap:6px;overflow-x:auto}
+  .board-contacts .board-person{flex:0 0 150px;border:1px solid var(--line)}
+  .board-work-area{min-height:430px}
+  #boardChat .chat-log{height:340px}
+  .shared-salon-connect form{display:grid;width:100%}
+  .metrics{gap:10px}.metric{padding:14px}.metric b{font-size:23px}
+  .waiter-app .wrap{padding:16px 12px 150px}
+  .waiter-app header{padding:12px}.waiter-app header h1{font-size:18px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
