@@ -72,3 +72,11 @@ test('polling an unchanged shared state never rebuilds a form or resets the sele
   assert.equal(app.run('rendered'),0);
   app.run('client.online=false');await app.run('client.read();');assert.equal(app.run('rendered'),1);
 });
+
+test('the card button uses the currently selected method and select-all keeps its checked indication',async()=>{
+  const app=await fixture();app.run('w.openTable(1);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');await app.run('w.checkout()');
+  app.run("w.go('items');w.selectAll(true)");
+  assert.match(app.root.innerHTML,/<input type="checkbox" checked onchange="w.selectAll/);
+  app.run("w.set('method','Débito')");await app.run('w.payCard()');
+  assert.equal(app.run('currentBill().payments[0].method'),'Débito');assert.equal(app.run('currentBill().balance'),0);
+});
