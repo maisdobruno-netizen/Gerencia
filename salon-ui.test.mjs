@@ -65,3 +65,10 @@ test('an uncertain network response keeps the operation ID for safe retry and do
   app.run('fetch=originalFetch');await app.run('w.retry()');
   assert.equal(app.run('state().orders.length'),1);assert.equal(app.run('ui.cart.length'),0);assert.equal(app.run('client.pending'),null);
 });
+
+test('polling an unchanged shared state never rebuilds a form or resets the selected table',async()=>{
+  const app=await fixture();app.run("rendered=0;client.onchange=()=>rendered++");
+  await app.run('client.read();');await app.run('client.read();');
+  assert.equal(app.run('rendered'),0);
+  app.run('client.online=false');await app.run('client.read();');assert.equal(app.run('rendered'),1);
+});
