@@ -449,11 +449,39 @@ function kanbanMatches(order){
   return (!kanbanChannel||order.channel===kanbanChannel)&&
     (!query||normalize(order.salonNumber)===query||(/^\d+$/.test(query)?String(order.id)===query:normalize(order.customer).includes(query)));
 }
+function loadDemoOrders(){
+  const batch='kanban-examples-v1';
+  if(!orders.some(order=>order.demoBatch===batch)){
+    const products=menu.filter(product=>product.active&&Number.isFinite(product.price)&&product.price>=0);
+    if(!products.length){alert('Cadastre um produto ativo antes de carregar os exemplos.');return;}
+    const now=Date.now();let nextId=Math.max(0,...orders.map(order=>Number(order.id)||0))+1;
+    const names=['Ana','Bruno','Carla','Diego','Elisa','Felipe','Gabriela','Henrique','Isabela','João','Larissa','Marcos','Nina','Otávio','Paula'];
+    const scenarios=[1,2,3,4,5].flatMap(stage=>stage===4?['Delivery','Delivery','Delivery'].map(channel=>({stage,channel})):['Delivery','Balcão','Mesa'].map(channel=>({stage,channel})));
+    const additions=scenarios.map(({stage,channel},index)=>{
+      const product=products[index%products.length];
+      const items=confirmedItems(validateLocalCart([{productId:product.id,quantity:index%3+1,adds:[],removes:[]}]));
+      const payment=['Pix','Crédito','Dinheiro','Débito'][index%4];
+      const freightCents=channel==='Delivery'?600+index%4*100:0;
+      const createdAt=now-(index+2)*60000;
+      return {id:nextId++,demoBatch:batch,customer:'TESTE · '+names[index],channel,stage,createdAt,
+        deadline:now+(index%3===0?-4:12+index)*60000,items,payment,paymentFeeCents:paymentFeeCents(channel,payment),
+        total:orderTotal(items,channel,payment)+freightCents/100,freightCents,
+        table:channel==='Mesa'?String(1+Math.floor(index/3)):'',
+        address:channel==='Delivery'?'Endereço fictício de teste · Americana':'',cep:channel==='Delivery'?'13468060':'',
+        ...(stage>=4&&channel==='Delivery'?{requested:true,eta:10+index}:{}),
+        ...(stage===5?{completedAt:now-10*60000}:{}),customerUpdates:[]};
+    });
+    orders.push(...additions);
+  }
+  boardNewOverride=true;boardFinalOpen=true;kanbanQuery='';kanbanChannel='';
+  saveBoardPreference('gerencia-board-final',true);save();
+}
+
 function kanbanToolbar(){
   const channels=[['','Todas'],['Delivery','Entrega'],['Balcão','Retirada'],['Mesa','Mesa']];
   return '<div class="kanban-toolbar"><input type="search" aria-label="Buscar cliente ou número do pedido" placeholder="Buscar cliente ou nº do pedido" value="'+esc(kanbanQuery)+'" oninput="kanbanQuery=this.value;filterKanban()">'+
     '<div class="kanban-filters" role="group" aria-label="Modalidade">'+channels.map(([value,label])=>'<button type="button" data-channel="'+value+'" aria-pressed="'+(kanbanChannel===value)+'" onclick="kanbanChannel=this.dataset.channel;filterKanban()">'+label+'</button>').join('')+
-    '</div><small id="kanbanResults" role="status"></small><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
+    '</div><small id="kanbanResults" role="status"></small><button type="button" onclick="loadDemoOrders()">Pedidos de teste</button><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
 }
 let boardChatOpen=true,boardFinalOpen=false,boardCartOpen=false,boardNewOverride=null,boardChatPercent=46,boardChatDraft='',boardNavFolded=true;
 try{
