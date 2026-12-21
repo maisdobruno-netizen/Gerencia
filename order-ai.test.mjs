@@ -1,3 +1,4 @@
+import {SalonRoom} from './salon.mjs';
 import { checkDeliveryArea, deliveryDistanceKm } from './delivery-area.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -370,7 +371,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true) {
       return elements.get(id);
     },querySelectorAll:()=>[]},
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
-    crypto:webcrypto,AbortController,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
+    crypto:webcrypto,AbortController,AbortSignal,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
     fetch:(path,opts)=>worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
     alert:message=>alerts.push(message),confirm:()=>acceptDialog
   });
@@ -1071,4 +1072,38 @@ test('express coupons belong to the selected customer and remain hidden from oth
   assert.equal(app.run('coupons[0].customer'),'Mariana Lopes');
   app.run("customer='Rafael Dias'");assert.doesNotMatch(app.run('couponPanel()'),/R\$ 10,00/);
   app.run('couponCancel(coupons[0].id)');assert.equal(app.run('coupons[0].status'),'Disponível');
+});
+
+function salonActorForBridge(){
+  let values=new Map();
+  const storage={get:async key=>structuredClone(values.get(key)),transaction:async fn=>{const next=new Map(structuredClone([...values]));const result=await fn({get:async key=>structuredClone(next.get(key)),put:async(key,value)=>next.set(key,structuredClone(value))});values=next;return result;}};
+  const room=new SalonRoom({storage},{});
+  return {idFromName:id=>id,get:()=>({fetch:(url,options)=>room.fetch(new Request(url,options))})};
+}
+function loadSalonBridge(app){
+  app.run('window=globalThis;window.addEventListener=()=>{};location={origin:"https://gerencia.example"}');
+  app.run(readFileSync(new URL('./salon-client.js',import.meta.url),'utf8').replace('export class SalonClient','class SalonClient'));
+  app.run(readFileSync(new URL('./salon-bridge.js',import.meta.url),'utf8').replace(/^import .*;\n/,''));
+}
+test('shared waiter orders reach the existing Kanban, KDS and print queue once and accept server-side stage changes',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  app.run('orders=[];printJobs=[];setAutoAccept(true)');loadSalonBridge(app);
+  await app.run('connectSharedSalon(aiToken)');
+  assert.equal(app.run('shared.state.initialized'),true);
+  await app.run("shared.command({type:'createOrder',table:1,items:[{productId:1,quantity:1,adds:[],removes:[],notes:'Cortar ao meio'}],quotedCents:2690})");
+  assert.equal(app.run('orders.length'),1);assert.equal(app.run('orders[0].salonNumber'),'M1');assert.equal(app.run('orders[0].stage'),2);
+  assert.match(app.run('kanbanOrderInfo(orders[0])'),/Pedido #M1/);
+  const printed=app.run('printJobs.length');assert.ok(printed>0);
+  await app.run('shared.read()');assert.equal(app.run('printJobs.length'),printed);
+  await app.run('advance(orders[0].id)');assert.equal(app.run('orders[0].stage'),3);
+  await app.run('advance(orders[0].id)');assert.equal(app.run('orders[0].stage'),5);
+  assert.equal(app.run('Boolean(orders[0].tableClosedAt)'),false);
+  app.run("tab='Salão';salonView()");assert.match(app.run('screen.innerHTML'),/sharedSalonFrame/);
+});
+test('importing local open tables attaches shared IDs without duplicating confirmed orders or printing again',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  app.run("orders=[{id:41,channel:'Mesa',table:'1',stage:2,items:confirmedItems(validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}])) ,total:26.9}];printJobs=[]");
+  loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
+  assert.equal(app.run('orders.length'),1);assert.equal(app.run('orders[0].id'),41);assert.ok(app.run('orders[0].salonOrderId'));
+  assert.equal(app.run('printJobs.length'),0);assert.equal(app.run('orders[0].total'),26.9);
 });
