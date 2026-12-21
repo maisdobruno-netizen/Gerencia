@@ -49,13 +49,26 @@ function couponScheduledFor(at) {
     freightCapCents:returnOffer.freightCapCents,minimumCents:returnOffer.minimumCents};
 }
 
+function hasPendingComplaint(customerName,history=orders){
+  return history.some(order=>order.customer===customerName&&order.complaintPending===true);
+}
+function setCouponComplaint(id,pending){
+  const latest=persistedOrderList();
+  const order=latest.find(entry=>entry.id===id);
+  if(!order)return;
+  order.complaintPending=Boolean(pending);
+  // Resolving the hold is an explicit operator action.
+  localStorage.setItem('gerencia-demo-v1',JSON.stringify(latest));orders=latest;
+  processReturnCoupons();refreshChat();
+}
+
 function completeOrder(order,now=Date.now()) {
   if(Number.isFinite(order.completedAt)) return;
   order.completedAt=now;
   if(order.channel!=='Delivery' || order.stage!==5 || !order.customer || order.returnCoupon) return;
-  if(!customerFrequency(order.customer,now).slowing) return;
+  if(hasPendingComplaint(order.customer)||!customerFrequency(order.customer,now).slowing) return;
   const active=orders.some(other=>other.customer===order.customer &&
-    orderCoupons(other).some(coupon=>!coupon.sentAt || coupon.expiresAt>now));
+    orderCoupons(other).some(coupon=>!coupon.redeemedOrderId&&(!coupon.sentAt || coupon.expiresAt>now)));
   if(active) return;
   order.returnCoupon=couponScheduledFor(now+returnOffer.delayMs);
 }
@@ -74,20 +87,28 @@ function processReturnCoupons(now=Date.now()) {
   const nextChecks=[];
   for(const customerName of customers){
     const profile=inactivityProfile(customerName,now,latest);
-    if(!profile || profile.last.reactivationCoupon || latest.some(order=>order.customer===customerName && order.stage<5))continue;
+    if(hasPendingComplaint(customerName,latest)||!profile || profile.last.reactivationCoupon || latest.some(order=>order.customer===customerName && order.stage<5))continue;
     const coupons=latest.filter(order=>order.customer===customerName).flatMap(orderCoupons);
     const nextEligible=Math.max(profile.dueAt,...coupons.map(coupon=>coupon.expiresAt??coupon.scheduledAt+returnOffer.validityMs));
     if(now>=nextEligible)profile.last.reactivationCoupon=couponScheduledFor(nextEligible);
     else nextChecks.push(nextEligible);
   }
   const reactivation=new Set(latest.map(order=>order.reactivationCoupon).filter(Boolean));
-  const pending=latest.flatMap(orderCoupons).filter(coupon=>!coupon.sentAt);
+  const pending=latest.filter(order=>!hasPendingComplaint(order.customer,latest)).flatMap(orderCoupons).filter(coupon=>!coupon.sentAt);
   const due=pending.filter(coupon=>coupon.scheduledAt<=now);
   for(const coupon of due){
     coupon.sentAt=now;
     coupon.expiresAt=now+returnOffer.validityMs;
     const greeting=reactivation.has(coupon)?'Que tal pedir no Prensa de novo?':'Obrigado por pedir no Prensa!';
     coupon.message=greeting+' Use '+coupon.code+' no próximo delivery. O cupom dá até '+money(coupon.freightCapCents/100)+' de desconto no frete, em pedidos a partir de '+money(coupon.minimumCents/100)+' em produtos. Válido até '+couponDateTime.format(coupon.expiresAt)+'.';
+  }
+  for(const order of latest){
+    for(const coupon of orderCoupons(order).filter(offer=>due.includes(offer))){
+      order.customerUpdates??=[];
+      if(!order.customerUpdates.some(update=>update.event==='return_coupon'&&update.couponCode===coupon.code)){
+        order.customerUpdates.push({event:'return_coupon',couponCode:coupon.code,text:coupon.message,at:now});
+      }
+    }
   }
   if(due.length){
     localStorage.setItem('gerencia-demo-v1',JSON.stringify(latest));
@@ -122,12 +143,16 @@ function returnCouponPanel(customerName,now=Date.now()) {
   const inactive=inactivityProfile(customerName,now);
   const cards=sources.flatMap(order=>orderCoupons(order).map(coupon=>{
     const id=order.id;
-    if(!coupon.sentAt) return '<p>Pedido #'+id+' · Envio simulado agendado para '+esc(couponDateTime.format(coupon.scheduledAt))+'</p>';
+    if(!coupon.sentAt) return '<p>'+(hasPendingComplaint(customerName)?'Suspenso por reclamação · ':'')+'Pedido #'+id+' · Envio simulado agendado para '+esc(couponDateTime.format(coupon.scheduledAt))+'</p>';
     const status=coupon.redeemedOrderId?'Usado':coupon.expiresAt<=now?'Expirado':'Disponível';
     const label=coupon===order.reactivationCoupon?'Recuperação de cliente inativo':'Pedido #'+id;
     return '<p><b>'+label+' · '+status+'</b><br>'+esc(coupon.message)+'</p>';
   }));
   const comparison=frequency.previous+' pedidos nos 28 dias anteriores e '+frequency.recent+' nos últimos 28 dias.';
+  const hold=hasPendingComplaint(customerName);
+  const controls=sources.filter(order=>Number.isSafeInteger(order.id)).map(order=>'<label><input type="checkbox" '+(order.complaintPending?'checked':'')+' onchange="setCouponComplaint('+order.id+',this.checked)"> Reclamação pendente · Pedido #'+order.id+'</label>').join('');
+  const holdNote=hold?'<p role="status">Envio de cupons suspenso: reclamação pendente. Resolva o atendimento antes de liberar a oferta.</p>':'';
   const inactiveNote=inactive?.dueAt<=now?'<p>Cliente frequente inativo há '+Math.floor((now-inactive.last.completedAt)/dayMs)+' dias.</p>':'';
-  return '<details><summary>Cupom de retorno</summary><p>'+comparison+'</p>'+inactiveNote+(frequency.slowing?'<p>Queda de frequência detectada.</p>':'')+(cards.join('')||'<p>Nenhum cupom agendado.</p>')+'</details>';
+  return '<details><summary>Cupom de retorno</summary>'+holdNote+controls+'<p>'+comparison+'</p>'+inactiveNote+(frequency.slowing?'<p>Queda de frequência detectada.</p>':'')+(cards.join('')||'<p>Nenhum cupom agendado.</p>')+'</details>';
 }
+
