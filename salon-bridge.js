@@ -19,7 +19,7 @@ window.connectSharedSalon=async function(token){
   try{
     await shared.connect(token);
     if(!shared.state.initialized){
-      const existing=orders.filter(o=>o.channel==='Mesa'&&!o.tableClosedAt);
+      const existing=orders.filter(o=>o.channel==='Mesa'&&!o.tableClosedAt&&!o.demoBatch);
       const maxTable=Math.max(salonTableCount,...existing.map(o=>Number(o.table)||0));
       await shared.command({type:'bootstrap',menu:activeCatalog(),tableCount:maxTable,groups:activeSalonGroups(),orders:existing,autoAccept:autoAcceptEnabled()});
     }
