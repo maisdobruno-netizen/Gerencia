@@ -248,9 +248,6 @@ export default {
   async scheduled(event,env,ctx){ctx.waitUntil(getQuota(env).fetch('https://quota.internal/usage'));},
   async fetch(request, env) {
     const url=new URL(request.url);
-    if(url.pathname==='/garcom'){
-      const asset=new URL(request.url);asset.pathname='/garcom.html';return env.ASSETS.fetch(new Request(asset,request));
-    }
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if(url.pathname.startsWith('/api/salon/')){
       if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origem não autorizada.'},403);
