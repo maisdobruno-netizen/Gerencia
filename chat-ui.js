@@ -933,7 +933,7 @@ function chatView(savedDraft){
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
-  }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({preparing:'Em preparo',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div>${esc(update.text)}</div><time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
+  }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({preparing:'Em preparo',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div>${esc(update.text)}</div>${update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
