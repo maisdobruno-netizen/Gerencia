@@ -110,14 +110,12 @@ body:has(.order-workspace)>main{padding-bottom:20px!important}
   .pos-products{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
   .freight-coverage{align-items:flex-start;flex-wrap:wrap}
   .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-  body:has(.order-workspace){height:auto;min-height:100dvh;overflow-y:auto;display:block}
-  body:has(.order-workspace)>main,#screen:has(.order-workspace){display:block}
-  .order-workspace{display:flex;flex-direction:column;gap:16px}
-  .board-work-area{height:68dvh;min-height:450px;flex:none}
+  .order-workspace{display:flex;flex-direction:row;gap:7px}
+  .board-work-area{min-width:0;min-height:0;flex:1}
   #kanbanColumns{height:100%;min-height:100%}
   #kanbanColumns>section{min-height:0}
-  .board-divider{display:none}
-  #boardChat{width:100%;max-width:none;min-width:0;flex:auto;max-height:none;overflow:visible}
+  .board-divider{display:grid}
+  #boardChat{width:auto;max-width:60%;min-width:0;flex:0 0 var(--chat-share,46%);max-height:100%;overflow:auto}
   #boardChat .chat-log{height:380px}
   .board-inbox{grid-template-columns:minmax(120px,28%) minmax(0,1fr)}
 }
@@ -151,7 +149,7 @@ body:has(.order-workspace)>main{padding-bottom:20px!important}
   .board-contacts{border-right:0;border-bottom:1px solid var(--line)}
   #boardContactRows{display:flex;gap:6px;overflow-x:auto}
   .board-contacts .board-person{flex:0 0 150px;border:1px solid var(--line)}
-  .board-work-area{min-height:430px}
+  .board-work-area{min-height:0}
   #boardChat .chat-log{height:340px}
   .shared-salon-connect form{display:grid;width:100%}
   .metrics{gap:10px}.metric{padding:14px}.metric b{font-size:23px}
