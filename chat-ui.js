@@ -476,11 +476,12 @@ function finishChatOrder(){
   if(online)return updateOnlinePayment(id,true,true);
 }
 function resetChat(){
-  if(aiBusy||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
+  if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
   manualCategory='';manualSearch='';
   chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
+  if(typeof cancelVoice==='function'&&voiceBusy())cancelVoice();
   aiEpoch++;aiBusy=false;human=!human;clearReview();
   say('Sistema',human?'Atendimento humano assumido. A IA foi pausada.':'Atendimento devolvido à IA.');
   refreshChat();
@@ -499,7 +500,7 @@ async function checkAi(token=aiToken){
     const s=await r.json();
     if(s.version!=='workers-ai-v1')throw Error('status');
     aiStatus=s;
-    if(token&&s.authenticated){aiToken=token;aiError='';}
+    if(token&&s.authenticated){aiToken=token;aiError='';if(typeof refreshVoiceUsage==='function')refreshVoiceUsage();}
     else if(token){aiToken='';aiError=s.available?'Chave de acesso incorreta.':'IA ainda não configurada na Cloudflare.';}
   }catch{aiStatus={available:false};aiError='O serviço de IA ainda não está publicado ou está indisponível.';}
   finally{aiStatusBusy=false;refreshChat();}
@@ -507,18 +508,28 @@ async function checkAi(token=aiToken){
 function connectAi(){const e=document.querySelector('#aiAccessToken');const token=e?.value.trim();if(!token||token.length<20){alert('Informe a chave de acesso configurada na Cloudflare.');return;}e.value='';checkAi(token);}
 function aiPanel(){
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
-  if(active)return '<div class="ai-state ai-online"><b>● Workers AI conectada</b><small>'+esc(aiStatus.model)+' · cota do plano Cloudflare</small></div>';
+  if(active)return '<div class="ai-state ai-online"><b>● Workers AI conectada</b><small>'+esc(aiStatus.model)+' · cota do plano Cloudflare</small>'+(typeof voiceUsageLabel==='function'?voiceUsageLabel():'')+'</div>';
   const waiting=aiStatus===null||aiStatusBusy;
   return '<div class="ai-state"><b>'+(waiting?'Verificando conexão…':aiStatus?.available?'IA disponível · acesso protegido':'IA ainda não ativada')+'</b><small>'+(aiStatus?.available?'Insira a chave de acesso do Gerência.':'O Worker precisa estar publicado com a ligação AI e a chave secreta.')+'</small>'+(aiError?'<small style="color:#b91c1c">'+esc(aiError)+'</small>':'')+(aiStatus?.available?'<input type="password" id="aiAccessToken" placeholder="Chave de acesso" autocomplete="off"><button onclick="connectAi()" '+(waiting?'disabled':'')+'>Conectar IA</button>':'')+'<button onclick="checkAi()" '+(waiting?'disabled':'')+'>Verificar conexão</button></div>';
 }
-async function chatSend(message){
-  if(aiBusy)return;
+async function chatSend(message,source='text'){
+  if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))return;
   const e=document.querySelector('#chatText');
   const t=(typeof message==='string' ? message : e?.value)?.trim();
   if(!t)return;
+  if(source==='audio'&&pending){
+    say('Cliente',t);say('Sistema','Áudio transcrito. Confira o resumo e use o botão Confirmar pedido ou Corrigir pedido.');refreshChat();return;
+  }
   if(confirmedChatOrderId!==null){
     if(e)e.value='';
     say('Cliente',t);
+    if(/(?:reclama|pedido errado|veio errado|faltou|faltando|não chegou|nao chegou|não recebi|nao recebi|quero reclamar)/i.test(t)){
+      setCouponComplaint(confirmedChatOrderId,true);
+      if(!human)toggleHuman();
+      say('Sistema','Reclamação sinalizada para a equipe. Ofertas automáticas suspensas até a resolução.');
+      refreshChat();return;
+    }
+
     const order=orders.find(entry=>entry.id===confirmedChatOrderId);
     say('Sistema',canEditDrinks(order)
       ? 'O pedido #'+confirmedChatOrderId+' já foi confirmado. A equipe pode ajustar as bebidas antes da saída.'
@@ -872,7 +883,7 @@ function filterBoardContacts(search){
   if(list)list.innerHTML=contactRows();
 }
 function selectBoardContact(index){
-  if(aiBusy||!demoContacts[index]||index===contactIndex)return;
+  if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
   contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
   const contact=demoContacts[index],saved=contactSessions.get(index);
@@ -927,13 +938,13 @@ function chatView(savedDraft){
   const draft=savedDraft??document.querySelector('#chatText')?.value??'';
   const toolsOpen=compact&&Boolean(document.querySelector('.board-chat-tools details')?.open);
   const productScroll=document.querySelector('#manualCatalogRows')?.scrollTop||0;
-  const locked=aiBusy?' disabled':'';
+  const locked=(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))?' disabled':'';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
   const updates=simulatedCustomerUpdates(customer);
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
-  }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({preparing:'Em preparo',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div>${esc(update.text)}</div>${update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
+  }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({preparing:'Em preparo',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div>${esc(update.text)}</div>${update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
@@ -953,6 +964,7 @@ function chatView(savedDraft){
     </div>
     <div class="chat-log" aria-label="Mensagens da conversa">${messages}${aiBusy?'<div class="bubble">Digitando…</div>':''}</div>
     ${quickReplyPanel()}
+    ${typeof audioCompose==='function'?audioCompose():''}
     <div class="board-chat-compose">
       <textarea id="chatText" aria-label="Mensagem de teste" placeholder="Escreva uma mensagem"${locked}>${esc(draft)}</textarea>
       ${human?'<button class="primary" onclick="humanReply()">Enviar como atendente</button>':''}
@@ -976,6 +988,7 @@ function chatView(savedDraft){
     <article>
       <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(customer)}<small>${human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
       <div class="chat-log">${messages}${aiBusy?'<div class="bubble"><small>IA Prensa</small><div>Digitando…</div></div>':''}</div>
+      ${typeof audioCompose==='function'?audioCompose():''}
       <input id="chatText" placeholder="Digite uma mensagem de teste…" value="${esc(draft)}"${locked} onkeydown="if(event.key==='Enter')chatSend()">
       <button class="primary" onclick="chatSend()"${locked}>${aiBusy?'Aguarde…':'Enviar como cliente'}</button>
       ${human?'<button onclick="humanReply()">Responder como atendente</button>':''}
@@ -988,3 +1001,4 @@ function chatView(savedDraft){
   if(log)log.scrollTop=log.scrollHeight;
   if(aiStatus===null&&!aiStatusBusy)checkAi();
 }
+
