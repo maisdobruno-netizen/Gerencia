@@ -1041,3 +1041,34 @@ test('the POS groups products by category and rejects an inactive table after re
   assert.equal(app.run("salonGroups().some(group=>group.includes('15'))"),true);
   assert.equal(app.run("activeSalonGroups().some(group=>group.includes('15'))"),false);
 });
+
+
+test('a complaint holds a scheduled return coupon until explicit resolution, then displays it once',()=>{
+  const app=simulatedApp();
+  const now=app.run('Date.now()');
+  app.run("orders=[{id:1,customer,stage:5,completedAt:Date.now()-3600000,complaintPending:true,returnCoupon:couponScheduledFor(Date.now())}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
+  app.run('processReturnCoupons()');
+  assert.equal(app.run('Boolean(orders[0].returnCoupon.sentAt)'),false);
+  assert.match(app.run('returnCouponPanel(customer)'),/suspenso|suspensas|suspenso|suspenso/i);
+  app.run('setCouponComplaint(1,false);processReturnCoupons()');
+  assert.equal(app.run('orders[0].returnCoupon.expiresAt'),now+7*86400000);
+  assert.equal(app.run('orders[0].customerUpdates.length'),1);
+  assert.equal(app.run('simulatedCustomerUpdates(customer)[0].event'),'return_coupon');
+  assert.match(app.run('orders[0].customerUpdates[0].text'),/Obrigado.*R\$ 8,00.*R\$ 60,00/);
+});
+test('spoken confirmation keeps the summary pending until explicit customer confirmation',async()=>{
+  const app=simulatedApp();
+  for(const message of ['2 bacon','Retirada','Pix'])await app.say(message);
+  assert.equal(app.run('pending'),true);
+  await app.run("chatSend('Confirmo','audio')");
+  assert.equal(app.run('orders.length'),0);assert.equal(app.run('pending'),true);
+  assert.match(app.run('chat.at(-1).t'),/botão Confirmar pedido/);
+  await app.say('Confirmo');assert.equal(app.run('orders.length'),1);
+});
+test('express coupons belong to the selected customer and remain hidden from other contacts',()=>{
+  const app=simulatedApp();
+  app.run("customer='Mariana Lopes';document.querySelector('#couponValue').value='10';document.querySelector('#couponDate').value='';document.querySelector('#couponReason').value='Atendimento';couponCreate()");
+  assert.equal(app.run('coupons[0].customer'),'Mariana Lopes');
+  app.run("customer='Rafael Dias'");assert.doesNotMatch(app.run('couponPanel()'),/R\$ 10,00/);
+  app.run('couponCancel(coupons[0].id)');assert.equal(app.run('coupons[0].status'),'Disponível');
+});
