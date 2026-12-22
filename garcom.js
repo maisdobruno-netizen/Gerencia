@@ -37,24 +37,55 @@ function render(){
   }
   const pending=client.pending&&!client.busy?'<div class="notice error">Uma operação ficou sem confirmação. Verifique o resultado antes de continuar. '+button('Verificar operação anterior',action('retry'))+'</div>':'';
   const message=(ui.error?'<div class="notice error" role="alert">'+esc(ui.error)+'</div>':'')+(ui.notice?'<div class="notice success toast" role="status">'+esc(ui.notice)+'</div>':'');
-  root.innerHTML='<header><div class="row"><img class="waiter-brand-icon" src="/robozeenho-icon.png?v=1" alt="Robozeenho">'+(connected&&ui.view!=='map'?button('‹',action('back')):'')+'<div><h1>'+esc(connected?title():'Atendimento de mesas')+'</h1><small>Robozeenho · Prensa Americana</small></div></div><div class="row">'+(connected?'<span class="status '+(client.online?'':'off')+'">'+(client.online?'Sincronizado':'Sem conexão')+'</span>'+button('Mesas',action('map')):'')+'</div></header><main class="wrap">'+message+pending+content+'</main>';
+  const home=connected&&ui.view==='map';
+  const front=home||!connected;
+  const heading=front?'Robozeenho':title();
+  const brand=front?'<img class="waiter-brand-icon" src="/garcom-icon-48.png?v=2" alt="">':'<button type="button" class="header-back" aria-label="Voltar" onclick="w.back()">‹</button>';
+  const headingMarkup=front?'Roboz<span>ee</span>nho':esc(heading);
+  root.innerHTML='<header class="waiter-header"><div class="header-inner"><div class="header-identity">'+brand+'<div class="header-copy"><h1 class="'+(front?'wordmark':'')+'">'+headingMarkup+'</h1><small>Prensa Americana</small></div></div><div class="header-tools">'+(connected?'<span class="status '+(client.online?'':'off')+'" role="status" title="'+(client.online?'Sincronizado':'Sem conexão')+'"><i aria-hidden="true"></i>'+ (client.online?'Online':'Offline')+'</span>'+(!home?'<button type="button" class="header-map" onclick="w.map()">Mesas</button>':''):'')+'</div></div></header><main class="wrap '+(home?'map-wrap':'')+'">'+message+pending+content+'</main>';
+}
+function tableInfo(account){
+  if(!hasConsumption(account))return {status:'free',label:'Livre',balance:0};
+  const balance=currentBill(account).balance;
+  return {status:balance===0?'settled':account.paying?'paying':'occupied',label:balance===0?'Quitada':account.paying?'Em pagamento':'Ocupada',balance};
+}
+function mapTabButton(label,value){
+  return '<button type="button" aria-pressed="'+(ui.mapTab===value)+'" onclick="'+esc(action('mapTab',value))+'">'+label+'</button>';
 }
 function mapView(){
   const query=ui.search.toLocaleLowerCase('pt-BR');
-  let rows='';
+  const accounts=state().accounts.filter(a=>!a.closedAt);
+  const infoByAccount=new Map(accounts.map(a=>[a.id,tableInfo(a)]));
+  const freeInfo={status:'free',label:'Livre',balance:0};
+  const counts={free:state().tableCount,occupied:0,paying:0,settled:0};
+  for(const a of accounts){
+    const status=infoByAccount.get(a.id).status;
+    if(status!=='free'){counts.free-=a.tables.length;counts[status]+=a.tables.length;}
+  }
+  const summary='<div class="map-summary" aria-label="Situação das mesas">'+[['free','Livres'],['occupied','Ocupadas'],['paying','Em pagamento'],['settled','Quitadas']].map(([status,label])=>'<div class="map-stat '+status+'"><div><i aria-hidden="true"></i><b>'+counts[status]+'</b></div><small>'+label+'</small></div>').join('')+'</div>';
+  let rows='',visible=0;
   if(ui.mapTab==='accounts'){
-    const accounts=state().accounts.filter(a=>!a.closedAt&&[a.customer,a.comanda,...a.tables.map(t=>'mesa '+t)].join(' ').toLocaleLowerCase('pt-BR').includes(query));
-    rows='<div class="stack">'+accounts.map(a=>'<button class="product" onclick="'+esc(action('openAccount',a.id))+'"><span><b>'+esc(a.comanda?'Comanda '+a.comanda:accountTitle(a))+'</b><small style="display:block">'+esc(accountTitle(a)+(a.customer?' · '+a.customer:''))+'</small></span><strong>'+(hasConsumption(a)&&currentBill(a).balance===0?'Quitada · liberar':money(currentBill(a).balance))+'</strong></button>').join('')+'</div>';
+    const matches=accounts.filter(a=>[a.customer,a.comanda,...a.tables.map(t=>'mesa '+t)].join(' ').toLocaleLowerCase('pt-BR').includes(query));
+    visible=matches.length;
+    rows='<div class="stack map-accounts">'+matches.map(a=>{
+      const info=infoByAccount.get(a.id),name=a.comanda?'Comanda '+a.comanda:accountTitle(a);
+      return '<button type="button" class="product account-tile '+info.status+'" onclick="'+esc(action('openAccount',a.id))+'"><span><b>'+esc(name)+'</b><small>'+esc(accountTitle(a)+(a.customer?' · '+a.customer:''))+'</small></span><span class="account-tile-balance"><small class="table-status">'+info.label+'</small>'+(info.status==='settled'?'<strong>Liberar ›</strong>':info.status!=='free'?'<strong>'+money(info.balance)+'</strong>':'')+'</span></button>';
+    }).join('')+'</div>';
   }else{
-    const hidden=new Set(state().accounts.filter(a=>!a.closedAt).flatMap(a=>a.tables.slice(1)));
-    rows='<div class="tables">'+Array.from({length:state().tableCount},(_,i)=>i+1).filter(table=>!hidden.has(table)).map(table=>{
+    const hidden=new Set(accounts.flatMap(a=>a.tables.slice(1)));
+    rows='<div class="tables map-tables">'+Array.from({length:state().tableCount},(_,i)=>i+1).filter(table=>!hidden.has(table)).map(table=>{
       const account=atTable(table),label=accountTitle(account||{tables:[table]});
-      if(![label,account?.customer,account?.comanda].join(' ').toLocaleLowerCase('pt-BR').includes(query))return '';
-      const occupied=hasConsumption(account),balance=occupied?currentBill(account).balance:0;
-      return '<button class="table '+(occupied?account.paying?'paying':'occupied':'')+'" onclick="'+esc(action('openTable',table))+'"><b>'+esc(label)+'</b><small>'+(!occupied?'Livre':balance===0?'Quitada · liberar':account.paying?'Em pagamento':'Ocupada')+'</small>'+(occupied&&balance!==0?'<strong>'+money(balance)+'</strong>':'')+'</button>';
+      if(![label,...(account?.tables||[table]).map(t=>'Mesa '+t),account?.customer,account?.comanda].join(' ').toLocaleLowerCase('pt-BR').includes(query))return '';
+      visible++;
+      const info=account?infoByAccount.get(account.id):freeInfo;
+      const numbers=(account?.tables||[table]).join(' + ');
+      const accessible=label+' — '+(info.status==='settled'?'Quitada · liberar':info.label)+(info.balance>0?' — '+money(info.balance):'');
+      return '<button type="button" class="table table-tile '+info.status+'" aria-label="'+esc(accessible)+'" onclick="'+esc(action('openTable',table))+'"><span class="table-top"><span class="table-caption">'+((account?.tables.length||1)>1?'Mesas':'Mesa')+'</span><i aria-hidden="true"></i></span><b class="table-number '+(numbers.length>3?'grouped':'')+'">'+esc(numbers)+'</b><span class="table-bottom"><small class="table-status">'+info.label+'</small>'+(info.status==='settled'?'<strong class="table-release">Liberar ›</strong>':info.status!=='free'?'<strong class="table-amount">'+money(info.balance)+'</strong>':'')+'</span></button>';
     }).join('')+'</div>';
   }
-  return '<div class="toolbar"><h2>Atendimento do salão</h2>'+button('Organizar',action('go','settings'))+'</div><div class="tabs">'+button('Mesas',action('mapTab','tables'),ui.mapTab==='tables'?'primary':'')+button('Comandas',action('mapTab','accounts'),ui.mapTab==='accounts'?'primary':'')+'</div><label class="search">Buscar mesa, comanda ou cliente<input type="search" value="'+esc(ui.search)+'" oninput="w.search(this.value)"></label><div class="legend"><span style="--state:#58a581">Livres</span><span style="--state:#f17c47">Ocupadas</span><span style="--state:#e9ae2f">Em pagamento</span></div>'+rows+(!rows?'<p class="empty">Nenhuma mesa encontrada.</p>':'')+'<p class="instructions">Novos pedidos entram no Kanban e na fila de impressão conforme o aceite configurado. Pagamentos são registros de recebimento presencial.</p>';
+  const heading=ui.mapTab==='accounts'?'Comandas abertas':'Mesas e comandas';
+  const caption=ui.mapTab==='accounts'?accounts.length+' comanda(s) aberta(s)':state().tableCount+' mesa'+(state().tableCount===1?'':'s')+' no salão';
+  return '<section class="map-heading"><div><h2>'+heading+'</h2><p>'+caption+'</p></div><button type="button" class="map-settings" onclick="w.go(\'settings\')"><span aria-hidden="true">⚙︎</span> Organizar</button></section><div class="map-tabs" role="group" aria-label="Mesas ou comandas">'+mapTabButton('Mesas','tables')+mapTabButton('Comandas','accounts')+'</div><label class="map-search"><span class="search-symbol" aria-hidden="true"></span><input type="search" aria-label="Buscar mesa, comanda ou cliente" placeholder="Buscar mesa, comanda ou cliente" value="'+esc(ui.search)+'" oninput="w.search(this.value)"></label>'+(ui.mapTab==='tables'?summary:'')+rows+(!visible?'<div class="map-empty"><strong>'+(ui.mapTab==='accounts'?'Nenhuma comanda encontrada':'Nenhuma mesa encontrada')+'</strong><p>'+(query?'Tente outro termo.':'Os pedidos em aberto aparecem aqui.')+'</p></div>':'');
 }
 function categoryList(){return [...new Set(state().menu.map(p=>p.category))];}
 function categoriesView(){

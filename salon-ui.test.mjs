@@ -84,14 +84,14 @@ test('the card button uses the currently selected method and select-all keeps it
 
 test('waiter settings can reduce empty grouped tables and show the exact new layout',async()=>{
   const app=await fixture([[2,4],[5,6]]);
-  assert.match(app.root.innerHTML,/Mesa 2 \+ 4<\/b><small>Livre/);
+  assert.match(app.root.innerHTML,/aria-label="Mesa 2 \+ 4 — Livre"/);
   app.run("w.go('settings')");
   assert.match(app.root.innerHTML,/Mesas livres são ajustadas automaticamente/);
   await app.run("w.configure({elements:{count:{value:'3'},minutes:{value:'20'},auto:{checked:true},open:{checked:true}}})");
   assert.match(app.root.innerHTML,/Organização do salão salva/);
   assert.equal(app.run('state().tableCount'),3);
-  assert.match(app.root.innerHTML,/Mesa 2<\/b><small>Livre/);
-  assert.doesNotMatch(app.root.innerHTML,/Mesa [456]<\/b>/);
+  assert.match(app.root.innerHTML,/aria-label="Mesa 2 — Livre"/);
+  assert.doesNotMatch(app.root.innerHTML,/aria-label="Mesa [456] —/);
 });
 
 test('settled table shows release action without zero-value charges; declining service confirmation keeps order active',async()=>{
@@ -107,7 +107,7 @@ test('settled table shows release action without zero-value charges; declining s
   assert.equal(app.run('currentBill().balance'),0);assert.equal(app.run('state().orders[0].stage'),2);
   app.run('confirm=()=>true');await app.run('w.closeAccount()');
   assert.match(app.root.innerHTML,/Mesa liberada/);
-  assert.match(app.root.innerHTML,/Mesa 1<\/b><small>Livre/);
+  assert.match(app.root.innerHTML,/aria-label="Mesa 1 — Livre"/);
 });
 test('waiter can reduce the layout with a paid legacy table after explicit service confirmation',async()=>{
   const app=await fixture();
@@ -117,7 +117,7 @@ test('waiter can reduce the layout with a paid legacy table after explicit servi
   await app.run(form);assert.equal(app.run('state().tableCount'),6);
   app.run('confirm=()=>true');await app.run(form);
   assert.equal(app.run('state().tableCount'),3);assert.match(app.root.innerHTML,/Organização do salão salva/);
-  assert.doesNotMatch(app.root.innerHTML,/Mesa 6<\/b>/);
+  assert.doesNotMatch(app.root.innerHTML,/aria-label="Mesa 6 —/);
 });
 test('waiter final payment of served orders immediately returns to a free table',async()=>{
   const app=await fixture();app.run('w.openTable(1);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');
@@ -125,5 +125,33 @@ test('waiter final payment of served orders immediately returns to a free table'
   await app.send({type:'stage',orderId:id,stage:3});await app.run('client.read()');await app.run('w.serve('+JSON.stringify(id)+')');
   await app.run('w.checkout()');await app.run("w.pay('Pix')");
   assert.match(app.root.innerHTML,/Mesa liberada/);
-  assert.match(app.root.innerHTML,/Mesa 1<\/b><small>Livre/);
+  assert.match(app.root.innerHTML,/aria-label="Mesa 1 — Livre"/);
+});
+
+test('map visual distinguishes the four real statuses, counts grouped physical tables and filters by table',async()=>{
+  const app=await fixture([[2,4]]);
+  app.run('w.openTable(1);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');await app.run('w.checkout()');await app.run("w.pay('Pix')");
+  app.run('w.map();w.openTable(2);w.newOrder();w.choose(1);w.saveItem()');await app.run('w.sendOrder()');
+  app.run('w.map();w.openTable(3);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');await app.run('w.checkout()');app.run("w.set('amount','10,00')");await app.run("w.pay('Pix')");
+  app.run('w.map()');
+  const map=app.root.innerHTML;
+  assert.match(map,/aria-label="Mesa 1 — Quitada · liberar"/);
+  assert.match(map,/aria-label="Mesa 2 \+ 4 — Ocupada — R\$ 32,90"/);
+  assert.match(map,/aria-label="Mesa 3 — Em pagamento — R\$ 22,90"/);
+  assert.match(map,/aria-label="Mesa 5 — Livre"/);
+  for(const [status,count] of [['free',2],['occupied',2],['paying',1],['settled',1]])assert.match(map,new RegExp('map-stat '+status+'[^>]*><div><i aria-hidden="true"></i><b>'+count+'</b>'));
+  assert.doesNotMatch(map,/Novos pedidos entram no Kanban/);
+  assert.match(map,/aria-pressed="true" onclick="w.mapTab\(&quot;tables&quot;\)"/);
+  app.run("w.search('mesa 5')");
+  assert.match(app.root.innerHTML,/aria-label="Mesa 5 — Livre"/);
+  assert.doesNotMatch(app.root.innerHTML,/aria-label="Mesa 1 —/);
+  app.run("w.search('mesa 4')");
+  assert.match(app.root.innerHTML,/aria-label="Mesa 2 \+ 4 — Ocupada/);
+  app.run("w.search('inexistente')");
+  assert.match(app.root.innerHTML,/Nenhuma mesa encontrada/);
+  app.run("w.mapTab('accounts')");
+  assert.match(app.root.innerHTML,/Comandas abertas/);
+  assert.match(app.root.innerHTML,/Quitada/);
+  assert.match(app.root.innerHTML,/Liberar/);
+  assert.match(app.root.innerHTML,/R\$ 22,90/);
 });
