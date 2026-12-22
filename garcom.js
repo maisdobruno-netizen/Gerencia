@@ -1,9 +1,9 @@
-import {SalonClient} from './salon-client.js?v=2';
+import {SalonClient} from './salon-client.js?v=salao-sync-1';
 const root=document.querySelector('#app');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=cents=>'R$ '+(cents/100).toFixed(2).replace('.',',');
 const ui={view:'map',mapTab:'tables',search:'',table:1,accountId:'',category:'',cart:[],cartTable:null,edit:null,editIndex:-1,notice:'',error:'',selection:{},split:1,amount:'',tendered:'',customer:'',customerPhone:'',comanda:'',people:1,method:'Crédito'};
-const client=new SalonClient(()=>{if(!document.activeElement?.matches('input,textarea,select')||client.busy||!client.token)render();});
+const client=new SalonClient(()=>{if(!document.activeElement?.matches('input,textarea,select')||client.busy||!client.connected)render();});
 const state=()=>client.state;
 const currentAccount=()=>state()?.accounts.find(a=>a.id===ui.accountId&&!a.closedAt);
 const ordersFor=account=>state().orders.filter(o=>o.accountId===account.id);
@@ -27,7 +27,7 @@ const modifiers=item=>'<ul>'+item.adds.map(a=>'<li>+ '+esc(a.name)+(a.quantity>1
 function footer(content){return '<footer class="footer"><div>'+content+'</div></footer>';}
 function title(){return {map:'Mesas e comandas',categories:accountTitle(currentAccount()),products:ui.category,edit:ui.edit?.name||'Personalizar',cart:accountTitle(currentAccount()),account:accountTitle(currentAccount()),orders:'Pedidos da mesa',checkout:'Fechar conta',items:'Pagamento por itens',labels:'Pessoas e identificação',transfer:'Transferir entre mesas',join:'Juntar mesas',settings:'Organizar salão'}[ui.view]||'Robozeenho · Garçom';}
 function render(){
-  const connected=client.token&&client.state;
+  const connected=client.connected&&client.state;
   let content='';
   if(!connected){
     content='<section class="card stack login"><h2>Robozeenho · Garçom</h2><p>Pedidos na mesa, consumo e recebimentos compartilhados com a cozinha e o caixa.</p><form class="stack" onsubmit="event.preventDefault();w.login(this)"><label>Chave de acesso<input name="token" type="password" required autocomplete="off" placeholder="Chave do Gerência"></label><button class="primary">Conectar salão</button></form><small>A chave fica apenas nesta página. Use uma conexão protegida.</small></section>';
@@ -212,8 +212,12 @@ window.w={
 async function performRetry(type){ui.error='';try{const result=await client.command({},true);if(type==='createOrder'){ui.cart=[];openAccount(result.accountId);ui.notice='Pedido #M'+result.number+' confirmado.';}else if(type==='close'){ui.view='map';ui.notice='Conta encerrada.';}else if(type==='pay'){resetCheckout();ui.view=result.closed?'map':'checkout';ui.notice='Recebimento confirmado.'+(result.closed?' Mesa liberada.':'');}else if(type==='configure'){ui.view='map';ui.notice='Organização do salão salva.';}render();}catch(error){ui.error=error.message;render();}}
 window.addEventListener('message',async event=>{
   if(window.parent===window||event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='salon-connect')return;
-  if(typeof event.data.token!=='string')return;
-  try{await client.connect(event.data.token);client.start();render();}catch(error){ui.error=error.message;render();}
+  if(event.data.session!==true&&typeof event.data.token!=='string')return;
+  try{
+    if(event.data.session===true)await client.resumeSession();
+    else await client.connect(event.data.token);
+    client.start();render();
+  }catch(error){ui.error=error.message;render();}
 });
 if(window.parent!==window)window.parent.postMessage({type:'salon-ready'},location.origin);
 render();

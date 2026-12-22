@@ -411,8 +411,9 @@ function deliveryTestDocument(elements) {
   return document;
 }
 
-function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
-  const stored=new Map();
+function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch,browser={stored:new Map(),cookie:''}) {
+  const {stored}=browser;
+  const intervals=new Map();
   const elements=new Map();
   const alerts=[];
   let acceptDialog=true;
@@ -425,8 +426,20 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
   const box=createContext({
     document:deliveryTestDocument(elements),
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
-    crypto:webcrypto,AbortController,AbortSignal,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
-    fetch:(path,opts)=>String(path).startsWith('https://')&&externalFetch?externalFetch(path,opts):worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
+    crypto:webcrypto,AbortController,AbortSignal,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,
+    setInterval:(fn,delay)=>{const id=Symbol();intervals.set(id,{fn,delay});return id;},clearInterval:id=>intervals.delete(id),
+    fetch:async(path,opts)=>{
+      if(String(path).startsWith('https://')&&externalFetch)return externalFetch(path,opts);
+      const origin='https://gerencia.example',headers=new Headers(opts?.headers);
+      if(String(path).startsWith('/api/salon/')){
+        if(opts?.method&&opts.method!=='GET')headers.set('origin',origin);
+        if(browser.cookie)headers.set('cookie',browser.cookie);
+      }
+      const response=await worker.fetch(new Request(origin+path,{...opts,headers}),clientEnv);
+      const cookie=response.headers.get('set-cookie');
+      if(cookie)browser.cookie=cookie.split(';')[0];
+      return response;
+    },
     alert:message=>alerts.push(message),confirm:()=>acceptDialog
   });
   const run=code=>runInContext(code,box);
@@ -442,7 +455,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
   run(pos);
   if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)");
 
-  return {run,alerts,stored,clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
+  return {run,alerts,stored,poll:delay=>Promise.all([...intervals.values()].filter(timer=>timer.delay===delay).map(timer=>timer.fn())),clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
 }
 
 test('manual takeover keeps the existing cart and supports quick adds, single-unit edits and customer approval',async()=>{
@@ -1156,6 +1169,38 @@ test('shared waiter orders reach the existing Kanban, KDS and print queue once a
   await app.run('advance(orders[0].id)');assert.equal(app.run('orders[0].stage'),5);
   assert.equal(app.run('Boolean(orders[0].tableClosedAt)'),false);
   app.run("tab='Salão';salonView()");assert.match(app.run('screen.innerHTML'),/sharedSalonFrame/);
+});
+test('a reopened desktop receives an order placed from a separate waiter client on its scheduled poll',async()=>{
+  const services={SALON_ROOM:salonActorForBridge()};
+  const browser={stored:new Map(),cookie:''};
+  const registered=simulatedApp(services,true,undefined,browser);
+  registered.run('setAutoAccept(true)');
+  loadSalonBridge(registered);
+  await registered.run('connectSharedSalon(aiToken)');
+  assert.match(browser.cookie,/^__Secure-robozeenho-salon=/);
+  assert.equal(registered.run('shared.token'),'');
+
+  const desktop=simulatedApp(services,true,undefined,browser);
+  const waiter=simulatedApp(services);
+  loadSalonBridge(desktop);loadSalonBridge(waiter);
+  await desktop.poll(2000);
+  assert.equal(desktop.run('shared.online'),true);
+  assert.equal(desktop.run('orders.length'),0);
+  desktop.run("document.querySelector('#chatText').value='Mensagem em digitação';");
+  const boardBefore=desktop.run('screen.innerHTML');
+  await waiter.run("shared.connect(aiToken)");
+  await waiter.run("shared.command({type:'createOrder',table:1,items:[{productId:1,quantity:1,adds:[],removes:[]}],quotedCents:2690})");
+  assert.equal(desktop.run('orders.length'),0);
+  await desktop.poll(2000);
+  assert.equal(desktop.run('orders.length'),1);
+  assert.match(desktop.run("document.querySelector('#kanbanColumns').innerHTML"),/Pedido #M1/);
+  assert.equal(desktop.run('screen.innerHTML'),boardBefore);
+  assert.equal(desktop.run("document.querySelector('#chatText').value"),'Mensagem em digitação');
+  const printCount=desktop.run('printJobs.length');
+  assert.ok(printCount>0);
+  await desktop.poll(2000);
+  assert.equal(desktop.run('orders.length'),1);
+  assert.equal(desktop.run('printJobs.length'),printCount);
 });
 test('importing local open tables attaches shared IDs without duplicating confirmed orders or printing again',async()=>{
   const app=simulatedApp({SALON_ROOM:salonActorForBridge()});

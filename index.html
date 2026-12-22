@@ -614,11 +614,12 @@ function loadDemoOrders(){
   saveBoardPreference('gerencia-board-final',true);save();
 }
 
+function salonSyncLabel(){return 'Conectar garçom';}
 function kanbanToolbar(){
   const channels=[['','Todas'],['Delivery','Entrega'],['Balcão','Retirada'],['Mesa','Mesa']];
   return '<div class="kanban-toolbar"><input type="search" aria-label="Buscar cliente ou número do pedido" placeholder="Buscar cliente ou nº do pedido" value="'+esc(kanbanQuery)+'" oninput="kanbanQuery=this.value;filterKanban()">'+
     '<div class="kanban-filters" role="group" aria-label="Modalidade">'+channels.map(([value,label])=>'<button type="button" data-channel="'+value+'" aria-pressed="'+(kanbanChannel===value)+'" onclick="kanbanChannel=this.dataset.channel;filterKanban()">'+label+'</button>').join('')+
-    '</div><small id="kanbanResults" role="status"></small><button type="button" onclick="loadDemoOrders()">Pedidos de teste</button><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
+    '</div><small id="kanbanResults" role="status"></small><button id="kanbanSalonStatus" type="button" onclick="tab=\'Salão\';render()">'+salonSyncLabel()+'</button><button type="button" onclick="loadDemoOrders()">Pedidos de teste</button><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
 }
 let boardChatOpen=true,boardFinalOpen=false,boardCartOpen=false,boardNewOverride=null,boardChatPercent=46,boardChatDraft='',boardNavFolded=true;
 try{
@@ -692,13 +693,29 @@ function boardView(){
   const scrollTop=previousScroll?.scrollTop||0;
   const scrollLeft=previousScroll?.scrollLeft||0;
   boardChatDraft=document.querySelector('#chatText')?.value??boardChatDraft;
-  const collapsed=[!boardNewOpen(),false,false,false,!boardFinalOpen];
-  const columns=['Novos','Em preparo','Pronto para entrega','Em entrega','Finalizados'];
-  const widths=collapsed.map(folded=>folded?'56px':'minmax(172px,1fr)').join(' ');
   const chat=boardChatOpen?'<div class="board-divider" role="separator" aria-label="Largura do WhatsApp" aria-orientation="vertical" aria-valuemin="32" aria-valuemax="60" aria-valuenow="'+boardChatPercent+'" tabindex="0" onpointerdown="dragBoardDivider(event)" onkeydown="moveBoardDivider(event)">↔</div><aside id="boardChat" aria-label="Atendimento WhatsApp"></aside>':
     '<button class="board-chat-reopen" onclick="toggleBoardChat()">‹ WhatsApp</button>';
   screen.innerHTML='<div class="order-workspace '+(boardNavFolded?'nav-folded':'')+'" style="--chat-share:'+boardChatPercent+'%"><div class="board-work-area">'+kanbanToolbar()+
-    '<div class="board-lanes-scroll"><div class="grid" id="kanbanColumns" style="grid-template-columns:'+widths+'">'+columns.map((title,index)=>{
+    '<div class="board-lanes-scroll"><div class="grid" id="kanbanColumns" style="grid-template-columns:'+kanbanWidths()+'">'+kanbanLaneMarkup()+'</div></div></div>'+chat+'</div>';
+  const lanes=document.querySelector('.board-lanes-scroll');
+  if(lanes){lanes.scrollTop=scrollTop;lanes.scrollLeft=scrollLeft;}
+  filterKanban();
+  if(boardChatOpen&&document.querySelector('#boardChat'))chatView(boardChatDraft);
+}
+function kanbanWidths(){
+  return [!boardNewOpen(),false,false,false,!boardFinalOpen].map(folded=>folded?'56px':'minmax(172px,1fr)').join(' ');
+}
+function refreshKanbanOrders(){
+  const grid=document.querySelector('#kanbanColumns');
+  if(!grid)return;
+  grid.innerHTML=kanbanLaneMarkup();
+  if(grid.style)grid.style.gridTemplateColumns=kanbanWidths();
+  filterKanban();
+}
+function kanbanLaneMarkup(){
+  const collapsed=[!boardNewOpen(),false,false,false,!boardFinalOpen];
+  const columns=['Novos','Em preparo','Pronto para entrega','Em entrega','Finalizados'];
+  return columns.map((title,index)=>{
     const list=orders.filter(order=>index===0?order.stage<=1:order.stage===index+1);
     const control=index===0?autoAcceptControl():index===2?
       '<label class="auto-accept"><input type="checkbox" role="switch" '+(autoCourier?'checked':'')+' onchange="setAutoCourier(this.checked)"> Solicitar moto automaticamente</label>':'';
@@ -712,11 +729,7 @@ function boardView(){
     const heading=title+'<span data-column-count>'+list.length+'</span>';
     return '<section><h3>'+((index===0||index===4)?'<button class="board-lane-title" aria-expanded="true" onclick="toggleBoardLane('+index+')">'+heading+'</button>':heading)+'</h3>'+control+
       list.map(order=>card(order)).join('')+'</section>';
-  }).join('')+'</div></div></div>'+chat+'</div>';
-  const lanes=document.querySelector('.board-lanes-scroll');
-  if(lanes){lanes.scrollTop=scrollTop;lanes.scrollLeft=scrollLeft;}
-  filterKanban();
-  if(boardChatOpen&&document.querySelector('#boardChat'))chatView(boardChatDraft);
+  }).join('');
 }
 function filterKanban(){
   const visible=new Set(orders.filter(kanbanMatches).map(order=>order.id));
@@ -906,5 +919,5 @@ function salonView(){
     (rows?'<form onsubmit="event.preventDefault();joinSalonTables(this)"><button type="submit">Juntar mesas selecionadas</button><div class="salon-grid">'+rows+'</div></form>':'<p>Cadastre a primeira mesa do salão.</p>');
 }
 function render(){const title=document.querySelector('#screenTitle');if(title)title.textContent=({Pedidos:'Pedidos',PDV:'Novo pedido',KDS:'Cozinha · KDS',Expedição:'Expedição',Cardápio:'Cardápio',Atendimento:'Atendimento',Salão:'Salão e mesas',Frete:'Frete e cobertura',Prazos:'Prazos de atendimento',Desempenho:'Desempenho',Impressão:'Impressão'})[tab]||tab;const controls=document.querySelector('#storeControls');if(controls)controls.innerHTML=storeSettingsPanel();refreshStoreBadge();nav.className=boardNavFolded?'nav-folded':'';nav.innerHTML='<div class="nav-brand"><img class="brand-full" src="/robozeenho-logo.png?v=1" alt="Robozeenho"><img class="brand-icon" src="/robozeenho-icon.png?v=1" alt="Robozeenho"></div>'+('<button class="board-nav-toggle" aria-label="'+(boardNavFolded?'Expandir':'Recolher')+' menu lateral" onclick="toggleBoardNav()">☰</button>')+tabs.map(t=>'<button class="'+(tab===t?'primary':'')+'" aria-label="'+t+'" title="'+t+'" onclick="tab=\''+t+'\';render()"><span class="nav-letter" aria-hidden="true">'+({Pedidos:'▤',KDS:'◷',Expedição:'⇢',Cardápio:'≡',Atendimento:'●',Clientes:'♙',Salão:'◫',Frete:'◉',Prazos:'◴',Desempenho:'▥',Impressão:'▣'})[t]+'</span><span class="nav-name">'+t+'</span></button>').join('');if(tab==='Clientes'){crmView();return}if(tab==='Impressão'){printView();return}if(tab==='PDV'){posView();return}if(tab==='Atendimento'){chatView();return}if(tab==='Frete'){freightSettingsView();return}if(tab==='Prazos'){orderWindowsView();return}if(tab==='Salão'){salonView();return}if(tab==='Desempenho'){performanceView();return}if(tab==='Cardápio'){menuView();return}if(tab==='Pedidos'){boardView()}else if(tab==='KDS'){const queue=orders.filter(o=>o.stage===2).sort((a,b)=>priority(a)-priority(b)||(priority(a)===3?String(a.machineRouteId??'').localeCompare(String(b.machineRouteId??'')):0)||a.deadline-b.deadline);screen.innerHTML='<h2>Fila de produção</h2><div class="grid">'+queue.map(o=>card(o,true)).join('')+'</div>'+(queue.length?'':'<p>Nenhum pedido em produção.</p>')}else{screen.innerHTML='<h2>Expedição</h2><div class="grid">'+orders.filter(o=>o.stage===3||o.stage===4).map(o=>card(o)).join('')+'</div>'}}processReturnCoupons();render();setInterval(()=>{refreshStoreBadge();if(tab==='KDS')render();refreshPendingPayments()},15000);setInterval(updateKanbanCountdowns,1000);
-</script><script type="module" src="/salon-bridge.js?v=robozeenho-1"></script></body></html>
+</script><script type="module" src="/salon-bridge.js?v=salao-sync-1"></script></body></html>
 

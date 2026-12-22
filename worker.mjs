@@ -24,6 +24,32 @@ async function authorized(request, env) {
   return diff === 0;
 }
 const getQuota = env => env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-global'));
+const salonSessionName='__Secure-robozeenho-salon';
+const salonSessionAge=7*24*60*60;
+const salonSessionCookie=(value,age)=>salonSessionName+'='+value+'; Path=/api/salon; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
+const sessionEncoder=new TextEncoder();
+async function salonSessionKey(env){
+  return crypto.subtle.importKey('raw',sessionEncoder.encode(env.GERENCIA_AI_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+const salonSessionMessage=value=>sessionEncoder.encode('robozeenho-salon-session-v1:'+value);
+async function createSalonSession(env){
+  const value=Math.floor(Date.now()/1000+salonSessionAge)+'.'+crypto.randomUUID();
+  const signature=new Uint8Array(await crypto.subtle.sign('HMAC',await salonSessionKey(env),salonSessionMessage(value)));
+  return value+'.'+Array.from(signature,byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+async function hasSalonSession(request,env){
+  if(!configured(env))return false;
+  const entry=(request.headers.get('cookie')||'').split(';').map(part=>part.trim()).find(part=>part.startsWith(salonSessionName+'='));
+  const match=entry?.slice(salonSessionName.length+1).match(/^(\d{10}\.[a-f0-9-]{36})\.([a-f0-9]{64})$/);
+  if(!match||Number(match[1].split('.')[0])<=Date.now()/1000)return false;
+  const signature=Uint8Array.from(match[2].match(/../g),byte=>parseInt(byte,16));
+  return crypto.subtle.verify('HMAC',await salonSessionKey(env),signature,salonSessionMessage(match[1]));
+}
+function salonSessionResponse(value,age){
+  const response=json({ok:true});
+  response.headers.set('Set-Cookie',salonSessionCookie(value,age));
+  return response;
+}
 
 export class AIQuota {
   constructor(ctx,env) {this.ctx=ctx;this.env=env;}
@@ -250,8 +276,16 @@ export default {
     const url=new URL(request.url);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if(url.pathname.startsWith('/api/salon/')){
-      if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origem não autorizada.'},403);
-      if(!await authorized(request,env))return json({error:'Conecte a chave de acesso do robozeenho.'},401);
+      const origin=request.headers.get('origin');
+      const bearer=request.headers.has('authorization');
+      if(origin&&origin!==url.origin)return json({error:'Origem não autorizada.'},403);
+      if(!bearer&&request.method!=='GET'&&origin!==url.origin)return json({error:'Origem não autorizada.'},403);
+      if(url.pathname==='/api/salon/session'&&request.method==='DELETE')return salonSessionResponse('',0);
+      if(url.pathname==='/api/salon/session'&&request.method==='POST'){
+        if(!await authorized(request,env))return json({error:'Conecte a chave de acesso do robozeenho.'},401);
+        return salonSessionResponse(await createSalonSession(env),salonSessionAge);
+      }
+      if(!(bearer?await authorized(request,env):await hasSalonSession(request,env)))return json({error:'Conecte a chave de acesso do robozeenho.'},401);
       if(!env.SALON_ROOM)return json({error:'O salão compartilhado ainda não foi publicado.'},503);
       const room=env.SALON_ROOM.get(env.SALON_ROOM.idFromName('prensa-salon-v1'));
       if(url.pathname==='/api/salon/state'&&request.method==='GET')return room.fetch('https://salon.internal/state'+url.search);

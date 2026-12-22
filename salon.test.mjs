@@ -119,6 +119,25 @@ test('unchanged polling returns only the revision instead of retransmitting the 
   assert.deepEqual(await response.json(),{unchanged:true,version:1});
 });
 
+test('desktop salon sessions are scoped cookies and require the valid key to start',async()=>{
+  const r=room(),token='salon-test-access-0000000000000',origin='https://gerencia.test';
+  const env={GERENCIA_AI_TOKEN:token,AI:{},AI_QUOTA:{},SALON_ROOM:{idFromName:id=>id,get:()=>({fetch:(url,options)=>r.actor.fetch(new Request(url,options))})}};
+  const req=(path,method,headers)=>worker.fetch(new Request(origin+'/api/salon/'+path,{method,headers}),env);
+  assert.equal((await req('session','POST',{origin})).status,401);
+  const login=await req('session','POST',{origin,authorization:'Bearer '+token});
+  assert.equal(login.status,200);
+  const header=login.headers.get('set-cookie');
+  assert.match(header,/Path=\/api\/salon; Secure; HttpOnly; SameSite=Strict; Max-Age=604800/);
+  assert.ok(!header.includes(token));
+  const cookie=header.split(';')[0];
+  const tampered=cookie.slice(0,-1)+(cookie.endsWith('a')?'b':'a');
+  assert.equal((await req('state','GET',{cookie:tampered})).status,401);
+  assert.equal((await req('state','GET',{cookie})).status,200);
+  assert.equal((await req('command','POST',{cookie,origin:'https://bad.example'})).status,403);
+  assert.equal((await req('command','POST',{cookie})).status,403);
+  assert.match((await req('session','DELETE',{cookie,origin})).headers.get('set-cookie'),/Max-Age=0$/);
+});
+
 test('the waiter route preserves the extensionless asset URL and cannot redirect back to itself',async()=>{
   const env={ASSETS:{fetch:async request=>{assert.equal(new URL(request.url).pathname,'/garcom');return new Response('<title>Garçom</title>',{headers:{'content-type':'text/html'}});}}};
   const response=await worker.fetch(new Request('https://gerencia.test/garcom'),env);
