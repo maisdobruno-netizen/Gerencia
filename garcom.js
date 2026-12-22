@@ -57,12 +57,6 @@ function mapView(){
   const accounts=state().accounts.filter(a=>!a.closedAt);
   const infoByAccount=new Map(accounts.map(a=>[a.id,tableInfo(a)]));
   const freeInfo={status:'free',label:'Livre',balance:0};
-  const counts={free:state().tableCount,occupied:0,paying:0,settled:0};
-  for(const a of accounts){
-    const status=infoByAccount.get(a.id).status;
-    if(status!=='free'){counts.free-=a.tables.length;counts[status]+=a.tables.length;}
-  }
-  const summary='<div class="map-summary" aria-label="Situação das mesas">'+[['free','Livres'],['occupied','Ocupadas'],['paying','Em pagamento'],['settled','Quitadas']].map(([status,label])=>'<div class="map-stat '+status+'"><div><i aria-hidden="true"></i><b>'+counts[status]+'</b></div><small>'+label+'</small></div>').join('')+'</div>';
   let rows='',visible=0;
   if(ui.mapTab==='accounts'){
     const matches=accounts.filter(a=>[a.customer,a.comanda,...a.tables.map(t=>'mesa '+t)].join(' ').toLocaleLowerCase('pt-BR').includes(query));
@@ -85,7 +79,7 @@ function mapView(){
   }
   const heading=ui.mapTab==='accounts'?'Comandas abertas':'Mesas e comandas';
   const caption=ui.mapTab==='accounts'?accounts.length+' comanda(s) aberta(s)':state().tableCount+' mesa'+(state().tableCount===1?'':'s')+' no salão';
-  return '<section class="map-heading"><div><h2>'+heading+'</h2><p>'+caption+'</p></div><button type="button" class="map-settings" onclick="w.go(\'settings\')"><span aria-hidden="true">⚙︎</span> Organizar</button></section><div class="map-tabs" role="group" aria-label="Mesas ou comandas">'+mapTabButton('Mesas','tables')+mapTabButton('Comandas','accounts')+'</div><label class="map-search"><span class="search-symbol" aria-hidden="true"></span><input type="search" aria-label="Buscar mesa, comanda ou cliente" placeholder="Buscar mesa, comanda ou cliente" value="'+esc(ui.search)+'" oninput="w.search(this.value)"></label>'+(ui.mapTab==='tables'?summary:'')+rows+(!visible?'<div class="map-empty"><strong>'+(ui.mapTab==='accounts'?'Nenhuma comanda encontrada':'Nenhuma mesa encontrada')+'</strong><p>'+(query?'Tente outro termo.':'Os pedidos em aberto aparecem aqui.')+'</p></div>':'');
+  return '<section class="map-heading"><div><h2>'+heading+'</h2><p>'+caption+'</p></div><button type="button" class="map-settings" onclick="w.go(\'settings\')"><span aria-hidden="true">⚙︎</span> Organizar</button></section><div class="map-tabs" role="group" aria-label="Mesas ou comandas">'+mapTabButton('Mesas','tables')+mapTabButton('Comandas','accounts')+'</div><label class="map-search"><span class="search-symbol" aria-hidden="true"></span><input type="search" aria-label="Buscar mesa, comanda ou cliente" placeholder="Buscar mesa, comanda ou cliente" value="'+esc(ui.search)+'" oninput="w.search(this.value)"></label>'+rows+(!visible?'<div class="map-empty"><strong>'+(ui.mapTab==='accounts'?'Nenhuma comanda encontrada':'Nenhuma mesa encontrada')+'</strong><p>'+(query?'Tente outro termo.':'Os pedidos em aberto aparecem aqui.')+'</p></div>':'');
 }
 function categoryList(){return [...new Set(state().menu.map(p=>p.category))];}
 function categoriesView(){

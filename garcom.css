@@ -88,17 +88,7 @@ body.waiter-app .map-search input[type=search] {
 .map-search input::placeholder {color:#727b84;font-size:13px;opacity:1;}
 .search-symbol {width:14px;height:14px;border:2px solid #89919a;border-radius:50%;position:absolute;left:15px;top:15px;pointer-events:none;}
 .search-symbol::after {content:"";position:absolute;width:6px;height:2px;background:#89919a;border-radius:2px;transform:rotate(45deg);transform-origin:left center;left:9px;top:10px;}
-.map-summary {
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;
-  padding:10px 0;background:white;border:1px solid #e7e1d8;border-radius:14px;
-  margin:0 0 19px;
-}
-.map-stat {min-width:0;padding:1px 8px 2px;border-right:1px solid #ebe6de;}
-.map-stat:last-child {border-right:0;}
-.map-stat>div {display:flex;align-items:center;gap:5px;}
-.map-stat b {font-size:20px;color:var(--waiter-ink);font-variant-numeric:tabular-nums;font-weight:760;}
-.map-stat small {display:block;font-size:11px;color:#59636d;font-weight:550;line-height:1.25;margin-top:2px;overflow-wrap:normal;}
-.map-stat i,.table-top i {width:8px;height:8px;flex:none;border-radius:50%;background:var(--state-color);}
+.table-top i {width:8px;height:8px;flex:none;border-radius:50%;background:var(--state-color);}
 .free {--state-color:#27845c;--state-ink:#236741;--tile-surface:#fff;--tile-line:#e5e0d8;--state-bg:#eaf5ee;}
 .occupied {--state-color:#d95516;--state-ink:#a33f10;--tile-surface:#fff2e8;--tile-line:#efcdb8;--state-bg:#ffe6d4;}
 .paying {--state-color:#ce9220;--state-ink:#7a530d;--tile-surface:#fff8e7;--tile-line:#efdab1;--state-bg:#fbeac2;}
@@ -141,8 +131,6 @@ body.waiter-app .map-accounts .account-tile {border:1px solid var(--tile-line);b
   body.waiter-app .map-wrap{padding:24px 24px max(32px,env(safe-area-inset-bottom));}
   body.waiter-app .map-tables{grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;}
   body.waiter-app .map-tables .table-tile{min-height:132px;padding:13px;}
-  .map-stat {padding:3px 15px;}
-  .map-stat small{font-size:12px;}
   .map-heading p {font-size:13px;}
 }
 @media(min-width:780px) {
@@ -152,8 +140,6 @@ body.waiter-app .map-accounts .account-tile {border:1px solid var(--tile-line);b
   body.waiter-app .map-wrap{padding-left:11px;padding-right:11px;}
   body.waiter-app .map-tables {grid-template-columns:repeat(2,minmax(0,1fr));}
   .map-heading h2{font-size:18px;}
-  .map-stat{padding-left:6px;padding-right:5px;}
-  .map-stat small{font-size:10px;}
   body.waiter-app .waiter-header .status {padding:5px;font-size:10px;}
   .waiter-header .header-identity{gap:6px;}
 }

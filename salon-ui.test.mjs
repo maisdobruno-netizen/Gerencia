@@ -139,7 +139,7 @@ test('map visual distinguishes the four real statuses, counts grouped physical t
   assert.match(map,/aria-label="Mesa 2 \+ 4 — Ocupada — R\$ 32,90"/);
   assert.match(map,/aria-label="Mesa 3 — Em pagamento — R\$ 22,90"/);
   assert.match(map,/aria-label="Mesa 5 — Livre"/);
-  for(const [status,count] of [['free',2],['occupied',2],['paying',1],['settled',1]])assert.match(map,new RegExp('map-stat '+status+'[^>]*><div><i aria-hidden="true"></i><b>'+count+'</b>'));
+  assert.doesNotMatch(map,/map-summary|map-stat|Situação das mesas/);
   assert.doesNotMatch(map,/Novos pedidos entram no Kanban/);
   assert.match(map,/aria-pressed="true" onclick="w.mapTab\(&quot;tables&quot;\)"/);
   app.run("w.search('mesa 5')");
