@@ -251,7 +251,7 @@ export default {
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if(url.pathname.startsWith('/api/salon/')){
       if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origem não autorizada.'},403);
-      if(!await authorized(request,env))return json({error:'Conecte a chave de acesso do Gerência.'},401);
+      if(!await authorized(request,env))return json({error:'Conecte a chave de acesso do robozeenho.'},401);
       if(!env.SALON_ROOM)return json({error:'O salão compartilhado ainda não foi publicado.'},503);
       const room=env.SALON_ROOM.get(env.SALON_ROOM.idFromName('prensa-salon-v1'));
       if(url.pathname==='/api/salon/state'&&request.method==='GET')return room.fetch('https://salon.internal/state'+url.search);
