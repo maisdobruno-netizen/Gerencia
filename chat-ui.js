@@ -161,7 +161,7 @@ function activeCatalog(){
     id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,
     additions:(p.additions||'').split(';').map(s=>s.split('|')).filter(a=>a.length===2&&a[0].trim()&&a[1].trim()&&Number.isFinite(Number(a[1]))&&Number(a[1])>=0).map(([name,price])=>({name:name.trim(),cents:Math.round(Number(price)*100)})),
     removals:(p.removals||'').split(';').map(s=>s.trim()).filter(Boolean),
-    aliases:knownAliases[p.id]?.[0]===p.name?knownAliases[p.id].slice(1):[]
+    aliases:p.aliases??(knownAliases[p.id]?.[0]===p.name?knownAliases[p.id].slice(1):[])
   }));
 }
 function validateLocalCart(items){

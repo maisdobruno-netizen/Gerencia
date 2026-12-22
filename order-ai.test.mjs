@@ -10,27 +10,57 @@ import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTu
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const workflow=readFileSync(new URL('./order-workflow.js',import.meta.url),'utf8');
 const returnCoupons=readFileSync(new URL('./return-coupons.js',import.meta.url),'utf8');
-const seed=JSON.parse(html.match(/const menuSeed=(\[.*?\]);let menu=/s)[1]);
+const seed=[
+  {"id":1,"name":"Classic Burger","category":"Lanches","price":26.9,"ingredients":"Pão brioche, carne bovina, queijo, molho","portion":"320 g","minutes":12,"allergens":"Trigo, leite, ovos","additions":"Queijo|4;Bacon|6","removals":"Queijo;Molho","description":"Classic Burger preparado com pão brioche, carne bovina, queijo, molho.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":2,"name":"Bacon Burger","category":"Lanches","price":34.9,"ingredients":"Pão brioche, carne bovina, bacon, cheddar, molho","portion":"380 g","minutes":15,"allergens":"Trigo, leite, ovos","additions":"Bacon|6;Carne|12","removals":"Bacon;Cheddar;Molho","description":"Bacon Burger preparado com pão brioche, carne bovina, bacon, cheddar, molho.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1553979459-d2229ba7433a?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":3,"name":"Salada Burger","category":"Lanches","price":29.9,"ingredients":"Pão, carne bovina, alface, tomate, queijo, maionese","portion":"350 g","minutes":12,"allergens":"Trigo, leite, ovos","additions":"Queijo|4;Carne|12","removals":"Alface;Tomate;Queijo;Maionese","description":"Salada Burger preparado com pão, carne bovina, alface, tomate, queijo, maionese.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1561758033-d89a9ad46330?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":4,"name":"Double Burger","category":"Lanches","price":42.9,"ingredients":"Pão, duas carnes bovinas, cheddar, cebola","portion":"480 g","minutes":18,"allergens":"Trigo, leite","additions":"Carne|12;Cheddar|5","removals":"Cebola;Cheddar","description":"Double Burger preparado com pão, duas carnes bovinas, cheddar, cebola.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":5,"name":"Chicken Crispy","category":"Lanches","price":32.9,"ingredients":"Pão, frango empanado, alface, maionese","portion":"350 g","minutes":15,"allergens":"Trigo, ovos, leite","additions":"Queijo|4;Bacon|6","removals":"Alface;Maionese","description":"Chicken Crispy preparado com pão, frango empanado, alface, maionese.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1606755962773-d324e0a13086?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":6,"name":"Veggie Burger","category":"Lanches","price":31.9,"ingredients":"Pão, hambúrguer de grão-de-bico, tomate, alface, molho","portion":"330 g","minutes":15,"allergens":"Trigo, ovos","additions":"Queijo|4","removals":"Tomate;Alface;Molho","description":"Veggie Burger preparado com pão, hambúrguer de grão-de-bico, tomate, alface, molho.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1520072959219-c595dc870360?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":7,"name":"Batata frita","category":"Acompanhamentos","price":19.9,"ingredients":"Batata, óleo vegetal, sal","portion":"250 g","minutes":8,"allergens":"Possível contato cruzado com trigo","additions":"Cheddar|5;Bacon|6","removals":"Sal","description":"Batata frita preparado com batata, óleo vegetal, sal.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":8,"name":"Anéis de cebola","category":"Acompanhamentos","price":22.9,"ingredients":"Cebola, farinha de trigo, óleo vegetal","portion":"200 g","minutes":8,"allergens":"Trigo","additions":"Molho|3","removals":"Sal","description":"Anéis de cebola preparado com cebola, farinha de trigo, óleo vegetal.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1639024471283-03518883512d?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":9,"name":"Refrigerante cola","category":"Bebidas","price":7.9,"ingredients":"Água gaseificada, açúcar, extrato de cola","portion":"350 ml","minutes":1,"allergens":"Nenhum declarado na ficha fictícia","additions":"","removals":"","description":"Refrigerante cola preparado com água gaseificada, açúcar, extrato de cola.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1554866585-cd94860890b7?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":10,"name":"Brownie","category":"Sobremesas","price":15.9,"ingredients":"Chocolate, farinha, manteiga, ovos, açúcar","portion":"120 g","minutes":3,"allergens":"Trigo, leite, ovos","additions":"Calda|3","removals":"","description":"Brownie preparado com chocolate, farinha, manteiga, ovos, açúcar.","active":true,"ai":"Informar somente ingredientes e opções cadastradas. Confirmar alergias com a equipe. Não garantir ausência de contato cruzado.","photo":"https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=480&h=320&q=80"},
+  {"id":11,"name":"Fanta Uva","category":"Bebidas","price":7.9,"ingredients":"Consulte a composição no rótulo da embalagem.","portion":"350 ml","minutes":1,"allergens":"Consulte o rótulo e confirme com a equipe.","additions":"","removals":"","description":"Refrigerante sabor uva, servido gelado.","active":true,"ai":"Confirme o sabor quando houver mais de uma opção. Consulte a equipe sobre alergênicos.","photo":""},
+  {"id":12,"name":"Fanta Laranja","category":"Bebidas","price":7.9,"ingredients":"Consulte a composição no rótulo da embalagem.","portion":"350 ml","minutes":1,"allergens":"Consulte o rótulo e confirme com a equipe.","additions":"","removals":"","description":"Refrigerante sabor laranja, servido gelado.","active":true,"ai":"Confirme o sabor quando houver mais de uma opção. Consulte a equipe sobre alergênicos.","photo":""},
+  {"id":13,"name":"Sprite","category":"Bebidas","price":7.9,"ingredients":"Consulte a composição no rótulo da embalagem.","portion":"350 ml","minutes":1,"allergens":"Consulte o rótulo e confirme com a equipe.","additions":"","removals":"","description":"Refrigerante sabor limão, servido gelado.","active":true,"ai":"Confirme o sabor quando houver mais de uma opção. Consulte a equipe sobre alergênicos.","photo":""},
+  {"id":14,"name":"Guaraná","category":"Bebidas","price":7.9,"ingredients":"Consulte a composição no rótulo da embalagem.","portion":"350 ml","minutes":1,"allergens":"Consulte o rótulo e confirme com a equipe.","additions":"","removals":"","description":"Refrigerante sabor guaraná, servido gelado.","active":true,"ai":"Confirme o sabor quando houver mais de uma opção. Consulte a equipe sobre alergênicos.","photo":""}
+];
 const menu=validateCatalog(seed.map(p=>({id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,additions:p.additions.split(';').filter(Boolean).map(s=>{const [name,v]=s.split('|');return {name,cents:Math.round(Number(v)*100)}}),removals:p.removals.split(';').filter(Boolean),aliases:({1:['classic'],2:['bacon'],7:['batata'],9:['coca','coca-cola']})[p.id] || []})));
 const message='Dois Bacon Burger, um sem cheddar, uma batata e uma coca';
 const context=(data={})=>interpret({message,cart:[],...data},menu,validateCart(data.cart||[],menu));
 const dec=(options={})=>({intent:'change',ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false,...options});
 const add=(id,quantity=1,adds=[],removes=[])=>({type:'add',productId:id,quantity,adds,removes});
 
-test('existing menus receive the new sodas without losing saved edits or availability',()=>{
-  const saved=seed.filter(p=>p.id<=11).map(p=>({...p}));
-  saved.find(p=>p.id===9).price=8.5;
-  saved.find(p=>p.id===11).active=false;
-  const storage={getItem:key=>key==='gerencia-menu-v1'?JSON.stringify(saved):null};
-  const sandbox=createContext({localStorage:storage});
-  runInContext(html.slice(html.indexOf('const menuSeed='),html.indexOf('const demoPhotos=')),sandbox);
-  runInContext(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'),sandbox);
-  const catalog=JSON.parse(runInContext('JSON.stringify(activeCatalog().filter(p=>p.category==="Bebidas"))',sandbox));
+test('the Prensa catalog replaces the old menu and keeps edits made to the new catalog',()=>{
+  const app=simulatedApp();
+  app.stored.set('gerencia-menu-v1',JSON.stringify(seed));
+  app.stored.delete('gerencia-menu-prensa-v1');
+  const start=html.indexOf('const menuSeed=');
+  const end=html.indexOf('const fields=',start);
+  const initialCode=html.slice(start,end).replace('const menuSeed=','const currentSeed=')
+    .replace('let menu=menuSeed.map','menu=currentSeed.map');
+  app.run(initialCode);
+  const catalog=validateCatalog(app.get('activeCatalog()'));
   assert.deepEqual(catalog.map(p=>[p.name,p.priceCents]),[
-    ['Refrigerante cola',850],['Fanta Laranja',790],['Sprite',790],['Guaraná',790]
+    ['X-Burger',1990],['X-Salada',3290],['X-Samburá',3590],['X-Bacon',3890],['X-Carrinho',4590],
+    ['X-Vegetariano',3190],['X-Franbacon',4290],['X-Frango Empanado',3890],['X-Hot Dog Prensado',2990],
+    ['Fritas Tradicionais',1690],['Fritas com Cheddar e Bacon',2490],['Refrigerante Lata 350 ml',790],
+    ['Água 500 ml',490],['Suco de Laranja',990],['Bolo Gelado Individual',1290]
   ]);
-  assert.deepEqual(catalog.find(p=>p.id===12).aliases,['fanta de laranja','fanta','refrigerante de laranja']);
-  assert.equal(runInContext('menu.filter(p=>p.id===11).length',sandbox),1);
+  const chicken=catalog.find(p=>p.name==='X-Frango Empanado');
+  assert.match(chicken.ingredients,/frango empanado de 180 g/);
+  assert.equal(chicken.portion,'180 g de frango empanado');
+  assert.deepEqual(chicken.additions.map(a=>[a.name,a.cents]),[
+    ['Catupiry original',990],['Carne',1090],['Queijo',490],['Presunto',390],
+    ['Batata palha',390],['Bacon',990],['Ovo',390],['Milho',390]
+  ]);
+  const parsed=interpret({message:'quero um frango empanado'},catalog,[]);
+  assert.equal(parsed.menu.find(p=>p.id===chicken.id).priceCents,3890);
+  assert.match(app.run('posProductRows()'),/X-Frango Empanado/);
+  app.run('toggleCatalogProduct(0)');
+  app.run('{'+initialCode+'}');
+  assert.equal(app.run('activeCatalog().some(p=>p.id===101)'),false);
 });
 
 test('a soda exchange replaces the original beverage and preserves the other items',()=>{
@@ -401,6 +431,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
   });
   const run=code=>runInContext(code,box);
   const [base,pos]=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),match=>match[1]);
+  stored.set('gerencia-menu-prensa-v1',JSON.stringify(seed));
   run(base);
   run(workflow);
   run(returnCoupons);
@@ -1264,7 +1295,7 @@ test('catalog terminal groups products, searches accents and preserves the compl
   assert.equal(app.run('menu[0].description'),'Descrição revisada');
   assert.equal(app.run('menu[0].active'),true);
   assert.match(app.run('menu[0].ingredients'),/carne bovina/);
-  assert.equal(app.run("JSON.parse(localStorage.getItem('gerencia-menu-v1'))[0].price"),28.9);
+  assert.equal(app.run("JSON.parse(localStorage.getItem('gerencia-menu-prensa-v1'))[0].price"),28.9);
   assert.match(app.run('catalogPhoto(menu[0])'),/onerror=/);
 });
 
