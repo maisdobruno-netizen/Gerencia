@@ -68,3 +68,9 @@ Testes do módulo: `node --test salon.test.mjs salon-ui.test.mjs` e os dois test
 Cupons pós-entrega: primeira compra concluída ou queda de frequência, sem oferta ativa duplicada. Agradecimento independente para toda entrega concluída após uma hora. Cupom de até R$ 8 no frete, mínimo R$ 60 em produtos, válido por sete dias após disponibilização. O simulador reconcilia entregas concluídas nos últimos sete dias ao abrir o painel; envio externo depende da integração WhatsApp.
 
 Visual: `app-theme.css` centraliza cores, superfícies, campos e botões do painel e do garçom. Todas as abas compartilham o menu recolhível e títulos próprios. O painel usa viewport do aparelho, com ajustes para tablet e celular; Kanban e conversa preservam rolagem independente no desktop.
+
+### Clientes e modo de funcionamento
+
+O cadastro local identifica clientes por 8 ou 9 dígitos sem DDD, com busca, identificação no PDV e garçom, ficha do cliente, histórico, favoritos e indicadores. Pedidos sem telefone não são automaticamente importados para uma ficha por nome; pedidos de teste não entram nas métricas. As conversas simuladas podem ser associadas explicitamente a um cadastro. Cupons de clientes identificados são isolados por telefone. A ficha usa armazenamento local, não um CRM compartilhado; não há integração real com WhatsApp nem tratamento de colisões entre regiões nesta versão. Não inserir dados pessoais reais em um navegador compartilhado durante os testes.
+
+O seletor da loja permite manter aberta, manter fechada ou seguir o horário de funcionamento em São Paulo. A decisão tem efeito no simulador após salvar; isso ainda não aciona a disponibilidade de canais externos nem sincroniza o garçom em outro aparelho.
