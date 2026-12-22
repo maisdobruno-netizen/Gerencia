@@ -1,0 +1,91 @@
+// Local customer registry. A local telephone is the key; old name-only orders
+// are never automatically attributed to an identified customer.
+const crmStorageKey='gerencia-customers-v1';
+function readCustomers(){
+  try{const value=JSON.parse(localStorage.getItem(crmStorageKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}catch{return {};}
+}
+function customerProfile(phone){
+  const key=normalizeCustomerPhone(phone);
+  if(!key)return null;
+  const entries=orders.filter(o=>!o.demoBatch&&normalizeCustomerPhone(o.customerPhone)===key);
+  const saved=readCustomers()[key]||{};
+  const last=entries.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];
+  const addresses=[...new Set([...(saved.addresses||[]),...entries.filter(o=>o.address).map(o=>[o.address,o.cep].filter(Boolean).join(' · '))])];
+  const purchases=entries.filter(o=>o.stage===5&&!o.cancelledAt&&(o.channel!=='Mesa'||o.tableClosedAt));
+  const total=purchases.reduce((s,o)=>s+(Number.isFinite(o.total)?Math.round(o.total*100):0),0);
+  const favorites=new Map();
+  for(const order of purchases)for(const item of order.items||[])favorites.set(item.name,(favorites.get(item.name)||0)+(item.quantity||1));
+  return {phone:key,name:saved.name||last?.customer||'',email:saved.email||'',birth:saved.birth||'',notes:saved.notes||'',addresses,entries,purchases,total,ticket:purchases.length?total/purchases.length:0,lastPurchase:Math.max(0,...purchases.map(o=>o.completedAt||o.createdAt||0)),favorites:[...favorites].sort((a,b)=>b[1]-a[1]).slice(0,5)};
+}
+function saveCustomerProfile(phone,fields){
+  const key=normalizeCustomerPhone(phone);
+  if(!key)throw Error('Informe um telefone de 8 ou 9 dígitos, sem DDD.');
+  const all=readCustomers();
+  all[key]={...all[key],...fields,phone:key};
+  localStorage.setItem(crmStorageKey,JSON.stringify(all));
+  return key;
+}
+function customerPhoneLabel(phone){const d=normalizeCustomerPhone(phone);return d?d.slice(0,-4)+'-'+d.slice(-4):'';}
+function customerProfiles(){
+  const keys=new Set([...Object.keys(readCustomers()),...orders.filter(o=>!o.demoBatch).map(o=>normalizeCustomerPhone(o.customerPhone))].filter(Boolean));
+  return [...keys].map(customerProfile).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||a.phone.localeCompare(b.phone));
+}
+let crmQuery='',posCustomerPhone='',posCustomerName='';
+function crmRows(){
+  const q=crmQuery.trim().toLowerCase(),digits=q.replace(/\D/g,'');
+  const profiles=customerProfiles().filter(p=>!q||p.name.toLowerCase().includes(q)||(digits&&p.phone.includes(digits)));
+  return profiles.map(p=>'<tr><td><button onclick="openCustomerProfile(\''+p.phone+'\')">'+esc(p.name||'Sem nome')+'</button></td><td>'+customerPhoneLabel(p.phone)+'</td><td>'+p.purchases.length+'</td><td>'+money(p.total/100)+'</td><td>'+crmDate(p.lastPurchase)+'</td></tr>').join('')||'<tr><td colspan="5">Nenhum cliente identificado.</td></tr>';
+}
+function crmDate(at){return at?new Date(at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';}
+function crmView(){
+  screen.innerHTML='<article><div class="crm-toolbar"><input type="search" placeholder="Buscar por nome ou telefone" aria-label="Buscar clientes" value="'+esc(crmQuery)+'" oninput="crmQuery=this.value;document.querySelector(\'#crmRows\').innerHTML=crmRows()"><button class="primary" onclick="openCustomerProfile()">Novo cliente</button></div><small>Cadastro local neste aparelho · '+customerProfiles().length+' clientes. Pedidos sem telefone precisam ser identificados manualmente.</small><div class="crm-scroll"><table class="crm-table"><thead><tr><th>Cliente</th><th>Telefone</th><th>Compras</th><th>Total gasto</th><th>Última compra</th></tr></thead><tbody id="crmRows">'+crmRows()+'</tbody></table></div></article>';
+}
+function crmDialog(content){
+  const d=document.querySelector('#customerProfileDialog');d.innerHTML=content;if(!d.open)d.showModal();
+}
+function openCustomerProfile(phone='',orderId=null,fromChat=false){
+  const p=customerProfile(phone),order=orders.find(o=>o.id===orderId);
+  const key=p?.phone||'';
+  const name=p?.name||order?.customer||'';
+  crmDialog('<header class="crm-dialog-head"><h2>'+esc(p?.name||'Identificar cliente')+'</h2><button onclick="document.querySelector(\'#customerProfileDialog\').close()">Fechar</button></header>'+
+    '<form onsubmit="event.preventDefault();submitCustomerProfile(this,'+(orderId===null?'null':Number(orderId))+','+fromChat+')"><div class="crm-fields"><label>Telefone sem DDD<input name="phone" type="tel" inputmode="numeric" maxlength="10" required value="'+esc(customerPhoneLabel(key))+'" '+(key?'readonly':'')+' onchange="lookupCustomerForm(this.form)"></label><label>Nome<input name="name" maxlength="100" required value="'+esc(name)+'"></label><label>E-mail (opcional)<input name="email" type="email" maxlength="150" value="'+esc(p?.email||'')+'"></label><label>Nascimento (opcional)<input name="birth" type="date" value="'+esc(p?.birth||'')+'"></label></div><label>Endereços (um por linha)<textarea name="addresses" maxlength="2000">'+esc((p?.addresses||[]).join('\n'))+'</textarea></label><label>Observações / ocorrências<textarea name="notes" maxlength="2000">'+esc(p?.notes||'')+'</textarea></label><button class="primary">Salvar cadastro'+(!key&&order?' e vincular pedido':'')+'</button></form>'+
+    (p?crmHistory(p):''));
+}
+function lookupCustomerForm(form){
+  const p=customerProfile(form.elements.phone.value);
+  if(!p||(!p.name&&!p.entries.length))return;
+  for(const field of ['name','email','birth','notes'])form.elements[field].value=p[field];
+  form.elements.addresses.value=p.addresses.join('\n');
+}
+function submitCustomerProfile(form,orderId,fromChat){
+  const f=form.elements,key=normalizeCustomerPhone(f.phone.value);
+  if(!key){alert('Informe 8 ou 9 dígitos sem DDD.');return;}
+  if(!f.name.value.trim()){alert('Informe o nome do cliente.');return;}
+  if(fromChat&&(aiBusy||pending||basket.length||confirmedChatOrderId!==null)){alert('Encerre ou reinicie a conversa antes de mudar o cliente.');return;}
+  const order=orders.find(o=>o.id===orderId);
+  if(order?.demoBatch||order?.salonOrderId&&!order.customerPhone){alert('Este pedido não pode ser vinculado localmente.');return;}
+  try{
+    saveCustomerProfile(key,{name:f.name.value.trim(),email:f.email.value.trim(),birth:f.birth.value,notes:f.notes.value.trim(),addresses:[...new Set(f.addresses.value.split('\n').map(v=>v.trim()).filter(Boolean))]});
+    if(order&&!order.customerPhone){order.customerPhone=key;order.customer=f.name.value.trim();localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}
+    if(fromChat){setChatCustomerPhone(key);}
+  }catch(error){alert(error.message||'Não foi possível salvar o cadastro.');return;}
+  render();openCustomerProfile(key,orderId,fromChat);
+}
+function crmHistory(p){
+  const frequency=customerFrequency('tel:'+p.phone);
+  return '<div class="crm-stats"><article><small>Compras</small><strong>'+p.purchases.length+'</strong></article><article><small>Total gasto</small><strong>'+money(p.total/100)+'</strong></article><article><small>Ticket médio</small><strong>'+money(p.ticket/100)+'</strong></article><article><small>Última compra</small><strong>'+crmDate(p.lastPurchase)+'</strong></article></div><p>Frequência: '+frequency.recent+' pedidos nos últimos 28 dias · '+frequency.previous+' no período anterior'+(frequency.slowing?' · queda de frequência':'')+'</p><h3>Favoritos</h3><p>'+esc(p.favorites.map(([name,qty])=>name+' ('+qty+'×)').join(' · ')||'Sem compras concluídas')+'</p><h3>Histórico de pedidos</h3><div class="crm-scroll"><table class="crm-table"><thead><tr><th>Pedido</th><th>Data</th><th>Canal</th><th>Status</th><th>Valor</th></tr></thead><tbody>'+p.entries.slice().reverse().map(o=>'<tr><td>#'+esc(o.salonNumber||o.id)+'</td><td>'+crmDate(o.createdAt)+'</td><td>'+esc(o.channel)+'</td><td>'+esc(stages[o.stage]||'')+(o.complaintPending?' · Reclamação pendente':'')+'</td><td>'+money(Number(o.total)||0)+'</td></tr>').join('')+'</tbody></table></div><h3>Cupons e reclamações</h3>'+returnCouponPanel('tel:'+p.phone)+coupons.filter(c=>c.customerKey==='tel:'+p.phone).map(c=>'<p>'+money(c.cents/100)+' · '+esc(c.status)+' · '+esc(c.expiry||'Sem validade')+'</p>').join('');
+}
+function posCustomerLookup(value){
+  posCustomerPhone=value;
+  const p=customerProfile(value);
+  posCustomerName=p?.name||'';
+  const field=document.querySelector('#posCustomerName');if(field)field.value=posCustomerName;
+}
+function posCustomerData(){
+  if(!posCustomerPhone.trim())return {};
+  const key=normalizeCustomerPhone(posCustomerPhone);
+  if(!key)throw Error('Informe o telefone sem DDD (8 ou 9 dígitos).');
+  const name=posCustomerName.trim()||customerProfile(key)?.name;
+  if(!name)throw Error('Informe o nome do cliente.');
+  return {customerPhone:key,customer:name};
+}
