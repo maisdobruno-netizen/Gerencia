@@ -7,7 +7,7 @@ const legacySalonView=salonView,legacyAdvance=advance,legacyPosFinish=posFinish,
 const sharedEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function sharedConnectionPanel(){
   return '<section class="card shared-salon-connect"><h2>Garçom · salão compartilhado</h2><p>Pedidos na mesa, comandas, pagamentos parciais e fechamento sincronizados com este painel.</p><p id="sharedSalonStatus" role="status">'+sharedEsc(bridgeError||(!shared.token?'Conecte para usar entre aparelhos.':shared.online?'Salão sincronizado.':'Conexão interrompida. Reconectando…'))+'</p>'+
-    (!shared.token?'<form onsubmit="event.preventDefault();connectSharedSalon(this.elements.key.value);this.elements.key.value=\'\'"><label>Chave do Gerência<input type="password" name="key" minlength="20" autocomplete="off" required></label><button class="primary">Conectar salão</button></form>':'')+
+    (!shared.token?'<form onsubmit="event.preventDefault();connectSharedSalon(this.elements.key.value);this.elements.key.value=\'\'"><label>Chave do robozeenho<input type="password" name="key" minlength="20" autocomplete="off" required></label><button class="primary">Conectar salão</button></form>':'')+
     (typeof aiToken==='string'&&aiToken&&!shared.token?'<button onclick="connectSharedSalon(aiToken)">Usar conexão da IA</button>':'')+
     (shared.token?'<button onclick="publishSharedMenu()">Publicar cardápio atual no salão</button>':'')+
     '<a class="button" href="/garcom" target="_blank" rel="noopener">Abrir no celular / tablet</a>'+
