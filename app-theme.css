@@ -35,7 +35,7 @@ body:has(#nav)>main{padding:20px 24px 28px!important;min-width:0}
 body:has(#nav) #screen{min-width:0}
 body:has(#nav)>main>.notice{display:none}
 body:has(#nav) #nav{position:fixed;inset:0 auto 0 0;width:var(--sidebar)!important;max-width:none;padding:14px 10px!important;gap:5px!important;margin:0;background:var(--nav-bg)!important;display:flex;flex-direction:column;flex-wrap:nowrap;border:0;border-radius:0;overflow-y:auto;z-index:10;color:white}
-body:has(#nav) #nav::before{content:'Gerência';display:block;color:white;font-size:23px;margin:12px 10px 20px}
+body:has(#nav) #nav::before{content:'robozeenho';display:block;color:white;font-size:23px;margin:12px 10px 20px}
 body:has(#nav) #nav::after{color:#b9c9e1;border-top-color:#3b4d6b;font-size:11px}
 body:has(#nav) #nav button{display:flex;align-items:center;gap:12px;min-height:42px;padding:10px 12px!important;text-align:left;color:#d3def0!important;background:transparent;border:0;border-radius:9px;font-size:14px;white-space:nowrap;flex:none}
 body:has(#nav) #nav button:hover,body:has(#nav) #nav button.primary{background:var(--nav-active)!important;color:white!important}
