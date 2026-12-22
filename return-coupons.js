@@ -1,3 +1,15 @@
+function normalizeCustomerPhone(value){
+  const input=String(value??'').trim();
+  if(!/^[0-9 .-]+$/.test(input))return '';
+  const digits=input.replace(/\D/g,'');
+  return /^\d{8,9}$/.test(digits)?digits:'';
+}
+function customerIdentity(order){
+  if(order?.demoBatch)return '';
+  const phone=normalizeCustomerPhone(order?.customerPhone);
+  return phone?'tel:'+phone:(order?.customer||'');
+}
+function matchesCustomer(order,key){return Boolean(key)&&customerIdentity(order)===key;}
 const dayMs=24*3600000;
 const returnOffer={freightCapCents:800,minimumCents:6000,delayMs:3600000,validityMs:7*dayMs};
 const inactivityMinimum=14*dayMs;
@@ -5,7 +17,7 @@ const couponDateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyl
 let returnCouponTimer;
 
 function customerFrequency(customerName,now=Date.now(),history=orders) {
-  const purchaseHistory=history.filter(order=>order.customer===customerName && order.stage===5);
+  const purchaseHistory=history.filter(order=>matchesCustomer(order,customerName) && order.stage===5);
   const recentStart=now-28*dayMs;
   const previousStart=recentStart-28*dayMs;
   const recent=purchaseHistory.filter(order=>order.completedAt>=recentStart && order.completedAt<=now).length;
@@ -16,7 +28,7 @@ function customerFrequency(customerName,now=Date.now(),history=orders) {
 }
 
 function inactivityProfile(customerName,now=Date.now(),history=orders) {
-  const completed=history.filter(order=>order.customer===customerName && order.stage===5 &&
+  const completed=history.filter(order=>matchesCustomer(order,customerName) && order.stage===5 &&
     Number.isFinite(order.completedAt) && order.completedAt<=now).sort((a,b)=>a.completedAt-b.completedAt);
   const last=completed.at(-1);
   if(!last || customerFrequency(customerName,last.completedAt,history).segment!=='frequent') return null;
@@ -50,7 +62,7 @@ function couponScheduledFor(at) {
 }
 
 function hasPendingComplaint(customerName,history=orders){
-  return history.some(order=>order.customer===customerName&&order.complaintPending===true);
+  return history.some(order=>matchesCustomer(order,customerName)&&order.complaintPending===true);
 }
 function setCouponComplaint(id,pending){
   const latest=persistedOrderList();
@@ -65,10 +77,10 @@ function setCouponComplaint(id,pending){
 function completeOrder(order,now=Date.now(),history=orders) {
   if(!Number.isFinite(order.completedAt)) order.completedAt=now;
   now=order.completedAt;
-  if(order.channel!=='Delivery' || order.stage!==5 || !order.customer || order.returnCoupon) return;
-  const purchases=history.filter(other=>other.customer===order.customer&&other.stage===5&&Number.isFinite(other.completedAt)&&other.completedAt<=now);
-  if(hasPendingComplaint(order.customer,history)||(purchases.length!==1&&!customerFrequency(order.customer,now,history).slowing)) return;
-  const active=history.some(other=>other.customer===order.customer &&
+  if(order.channel!=='Delivery' || order.stage!==5 || !customerIdentity(order) || order.returnCoupon) return;
+  const purchases=history.filter(other=>matchesCustomer(other,customerIdentity(order))&&other.stage===5&&Number.isFinite(other.completedAt)&&other.completedAt<=now);
+  if(hasPendingComplaint(customerIdentity(order),history)||(purchases.length!==1&&!customerFrequency(customerIdentity(order),now,history).slowing)) return;
+  const active=history.some(other=>matchesCustomer(other,customerIdentity(order)) &&
     orderCoupons(other).some(coupon=>!coupon.redeemedOrderId&&(!coupon.sentAt || coupon.expiresAt>now)));
   if(active) return;
   order.returnCoupon=couponScheduledFor(now+returnOffer.delayMs);
@@ -87,7 +99,7 @@ function processReturnCoupons(now=Date.now()) {
   const before=JSON.stringify(latest);
   // Reconcile recent completed deliveries from versions that omitted first-purchase offers.
   for(const order of latest){
-    if(order.stage===5&&order.channel==='Delivery'&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&now-order.completedAt<=returnOffer.validityMs){
+    if(!order.demoBatch&&order.stage===5&&order.channel==='Delivery'&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&now-order.completedAt<=returnOffer.validityMs){
       completeOrder(order,order.completedAt,latest);
       if(order.customer&&now>=order.completedAt+returnOffer.delayMs){
         order.customerUpdates??=[];
@@ -95,18 +107,18 @@ function processReturnCoupons(now=Date.now()) {
       }
     }
   }
-  const customers=new Set(latest.map(order=>order.customer).filter(Boolean));
+  const customers=new Set(latest.map(customerIdentity).filter(Boolean));
   const nextChecks=[];
   for(const customerName of customers){
     const profile=inactivityProfile(customerName,now,latest);
-    if(hasPendingComplaint(customerName,latest)||!profile || profile.last.reactivationCoupon || latest.some(order=>order.customer===customerName && order.stage<5))continue;
-    const coupons=latest.filter(order=>order.customer===customerName).flatMap(orderCoupons);
+    if(hasPendingComplaint(customerName,latest)||!profile || profile.last.reactivationCoupon || latest.some(order=>matchesCustomer(order,customerName) && order.stage<5))continue;
+    const coupons=latest.filter(order=>matchesCustomer(order,customerName)).flatMap(orderCoupons);
     const nextEligible=Math.max(profile.dueAt,...coupons.map(coupon=>coupon.expiresAt??coupon.scheduledAt+returnOffer.validityMs));
     if(now>=nextEligible)profile.last.reactivationCoupon=couponScheduledFor(nextEligible);
     else nextChecks.push(nextEligible);
   }
   const reactivation=new Set(latest.map(order=>order.reactivationCoupon).filter(Boolean));
-  const pending=latest.filter(order=>!hasPendingComplaint(order.customer,latest)).flatMap(orderCoupons).filter(coupon=>!coupon.sentAt);
+  const pending=latest.filter(order=>!hasPendingComplaint(customerIdentity(order),latest)).flatMap(orderCoupons).filter(coupon=>!coupon.sentAt);
   const due=pending.filter(coupon=>coupon.scheduledAt<=now);
   for(const coupon of due){
     coupon.sentAt=now;
@@ -134,7 +146,7 @@ function processReturnCoupons(now=Date.now()) {
 }
 
 function findReturnCoupon(code,customerName,now=Date.now()) {
-  const coupon=orders.filter(order=>order.customer===customerName).flatMap(orderCoupons).find(offer=>offer.code===code);
+  const coupon=orders.filter(order=>matchesCustomer(order,customerName)).flatMap(orderCoupons).find(offer=>offer.code===code);
   if(!coupon || !coupon.sentAt || coupon.sentAt>now) throw Error('O cupom ainda não foi disponibilizado para esta conversa.');
   if(coupon.redeemedOrderId) throw Error('Este cupom já foi usado.');
   if(coupon.expiresAt<=now) throw Error('Este cupom expirou.');
@@ -151,7 +163,7 @@ function returnCouponDiscount(code,customerName,orderChannel,subtotalCents,freig
 }
 
 function returnCouponPanel(customerName,now=Date.now()) {
-  const sources=orders.filter(order=>order.customer===customerName).slice().reverse();
+  const sources=orders.filter(order=>matchesCustomer(order,customerName)).slice().reverse();
   const frequency=customerFrequency(customerName,now);
   const inactive=inactivityProfile(customerName,now);
   const cards=sources.flatMap(order=>orderCoupons(order).map(coupon=>{
