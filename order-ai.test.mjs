@@ -1240,3 +1240,30 @@ test('manual open overrides schedule; automatic mode and manual close remain dis
   assert.equal(app.run('storeIsOpen()'),false);
   assert.match(app.run('storeSettingsPanel()'),/Manter aberta/);
 });
+
+test('catalog terminal groups products, searches accents and preserves the complete product record',()=>{
+  const app=simulatedApp();
+  app.run("tab='Cardápio';render()");
+  assert.match(app.run('screen.innerHTML'),/catalog-product-grid/);
+  assert.match(app.run('catalogProducts()'),/Lanches/);
+  app.run("catalogCategory='Bebidas';catalogQuery='refrigerante'");
+  assert.match(app.run('catalogProducts()'),/Refrigerante cola/);
+  assert.doesNotMatch(app.run('catalogProducts()'),/Classic Burger/);
+  app.run("catalogCategory='Todos';catalogQuery='aneis'");
+  assert.match(app.run('catalogProducts()'),/Anéis de cebola/);
+  app.run("catalogQuery='';toggleCatalogProduct(0);catalogAvailability='paused'");
+  assert.match(app.run('catalogProducts()'),/Classic Burger/);
+  assert.doesNotMatch(app.run('catalogProducts()'),/Bacon Burger/);
+  assert.equal(app.run('menu[0].active'),false);
+  app.run("var catalogDialog=document.querySelector('#catalogEditor');catalogDialog.showModal=function(){this.open=true};catalogDialog.close=function(){this.open=false};openCatalogEditor(0)");
+  assert.equal(app.run('catalogDialog.open'),true);
+  assert.match(app.run('catalogDialog.innerHTML'),/Ingredientes/);
+  assert.match(app.run('catalogDialog.innerHTML'),/Orientações para IA/);
+  app.run("var catalogForm={elements:Object.fromEntries(Object.keys(fields).map(k=>[k,{value:String(menu[0][k]??'')}]))};catalogForm.elements.active={checked:true};catalogForm.elements.price.value='28.90';catalogForm.elements.description.value='Descrição revisada';saveCatalogEditor(0,catalogForm)");
+  assert.equal(app.run('menu[0].price'),28.9);
+  assert.equal(app.run('menu[0].description'),'Descrição revisada');
+  assert.equal(app.run('menu[0].active'),true);
+  assert.match(app.run('menu[0].ingredients'),/carne bovina/);
+  assert.equal(app.run("JSON.parse(localStorage.getItem('gerencia-menu-v1'))[0].price"),28.9);
+  assert.match(app.run('catalogPhoto(menu[0])'),/onerror=/);
+});
