@@ -310,6 +310,7 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   runInContext(workflow,sandbox);
   runInContext(returnCoupons,sandbox);
   runInContext(script,sandbox);
+  runInContext(readFileSync(new URL('./customer-ui.js',import.meta.url),'utf8'),sandbox);
   runInContext("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)",sandbox);
   await runInContext('checkAi('+JSON.stringify(token)+')',sandbox);
   assert.equal(runInContext('aiStatus.authenticated',sandbox),true);
@@ -405,6 +406,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
   run(returnCoupons);
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./online-payments.js',import.meta.url),'utf8'));
+  run(readFileSync(new URL('./customer-ui.js',import.meta.url),'utf8'));
   run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
   run(pos);
   if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)");
@@ -1209,4 +1211,32 @@ test('Kanban examples add 15 local test orders across all lanes without changing
   assert.deepEqual(app.get('orders'),first);
   assert.equal(app.run('printJobs.length'),0);
   assert.equal(app.run('boardFinalOpen&&boardNewOpen()'),true);
+});
+
+test('customer registry normalizes local numbers, excludes demos and does not merge equal names',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,customer:'Ana',customerPhone:'98765-4321',stage:5,channel:'Delivery',total:60,items:[{name:'X-Salada',quantity:2}]},{id:2,customer:'Ana',customerPhone:'987654322',stage:5,channel:'Delivery',total:80},{id:3,customer:'Ana',stage:5,total:100},{id:4,customer:'Ana',customerPhone:'987654321',stage:5,total:100,demoBatch:'test'}];saveCustomerProfile('98765-4321',{name:'Ana Silva'});saveCustomerProfile('987654321',{notes:'Preferência'});tab='Clientes';render()");
+  assert.equal(app.run("normalizeCustomerPhone('19 98765-4321')"),'');
+  assert.equal(app.run("customerProfiles().length"),2);
+  assert.equal(app.run("customerProfile('987654321').total"),6000);
+  assert.equal(app.run("customerProfile('987654321').name"),'Ana Silva');
+  assert.equal(app.run("customerFrequency('tel:987654321').segment"),'new');
+  assert.match(app.run('screen.innerHTML'),/Ana Silva/);
+});
+test('return coupons belong to the local telephone, not matching customer names',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,customer:'Ana',customerPhone:'987654321',stage:5,channel:'Delivery',completedAt:Date.now()-7200000},{id:2,customer:'Ana',customerPhone:'987654322',stage:5,channel:'Delivery',completedAt:Date.now()-7200000}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));processReturnCoupons()");
+  const code=app.run('orders[0].returnCoupon.code');
+  assert.throws(()=>app.run("findReturnCoupon("+JSON.stringify(code)+",'tel:987654322')"),/não foi disponibilizado/);
+  assert.equal(app.run("findReturnCoupon("+JSON.stringify(code)+",'tel:987654321').code"),code);
+});
+test('manual open overrides schedule; automatic mode and manual close remain distinct',()=>{
+  const app=simulatedApp();
+  app.run("storeSettings={...storeSettings,mode:'auto',scheduled:true,hours:storeDays.map(()=>['',''])}");
+  assert.equal(app.run('storeIsOpen()'),false);
+  app.run("storeSettings.mode='open'");
+  assert.equal(app.run('storeIsOpen()'),true);
+  app.run("storeSettings.mode='closed'");
+  assert.equal(app.run('storeIsOpen()'),false);
+  assert.match(app.run('storeSettingsPanel()'),/Manter aberta/);
 });
