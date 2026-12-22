@@ -136,3 +136,49 @@ test('waiter orders preserve each identified customer and reject DDD without mut
   const current=await r.read();
   assert.deepEqual(current.orders.map(o=>o.customerPhone),['987654321','987654322']);
 });
+
+test('reducing the layout releases empty migrated groups without losing remaining tables',async()=>{
+  const r=room();
+  await r.cmd({type:'bootstrap',menu,tableCount:8,groups:[[2,5],[6,7],[1,3]]});
+  const response=await r.cmd({type:'configure',tableCount:3,preparationMinutes:20,autoAccept:true});
+  assert.equal(response.status,200);
+  const state=await r.read();
+  assert.equal(state.tableCount,3);
+  assert.deepEqual(state.accounts.filter(a=>!a.closedAt).map(a=>a.tables),[[2],[1,3]]);
+  assert.deepEqual(state.accounts.filter(a=>a.closedAt).map(a=>a.tables),[[6,7]]);
+  assert.equal(state.orders.length,0);assert.equal(state.payments.length,0);
+  assert.equal((await created(r,[item()],3290,2)).status,200);
+  assert.equal((await created(r,[item()],3290,5)).status,400);
+});
+
+test('closed tables never block count changes and their order and payment records remain untouched',async()=>{
+  const r=room();await r.bootstrap();
+  const {accountId,orderId}=(await created(r,[item()],3290,6)).result;
+  await r.cmd({type:'stage',orderId,stage:3});await r.cmd({type:'stage',orderId,stage:5});
+  await r.cmd({type:'pay',accountId,method:'Pix',amountCents:3290});
+  await r.cmd({type:'close',accountId});
+  const before=await r.read();
+  assert.equal((await r.cmd({type:'configure',tableCount:2,preparationMinutes:20,autoAccept:true})).status,200);
+  const after=await r.read();
+  assert.deepEqual(after.orders,before.orders);assert.deepEqual(after.payments,before.payments);
+  assert.deepEqual(after.accounts,before.accounts);
+  assert.equal(after.tableCount,2);
+});
+
+test('a real open account outside the new range blocks reduction atomically and identifies the tables',async()=>{
+  const r=room();await r.cmd({type:'bootstrap',menu,tableCount:8,groups:[[5,6]]});
+  const {accountId,orderId}=(await created(r,[item()],3290,8)).result;
+  await r.cmd({type:'pay',accountId,method:'Pix',amountCents:3290});
+  await r.cmd({type:'stage',orderId,stage:3});await r.cmd({type:'stage',orderId,stage:5});
+  const before=await r.read();
+  const denied=await r.cmd({type:'configure',tableCount:4,preparationMinutes:20,autoAccept:true});
+  assert.equal(denied.status,400);assert.match(denied.error,/mesas: 8\./);
+  assert.deepEqual(await r.read(),before);
+  await r.cmd({type:'close',accountId});
+  assert.equal((await created(r,[item()],3290,2)).status,200);
+  assert.equal((await r.cmd({type:'configure',tableCount:4,preparationMinutes:20,autoAccept:true})).status,200);
+  const after=await r.read();
+  assert.equal(after.tableCount,4);
+  assert.equal(after.accounts.filter(a=>!a.closedAt).length,1);
+  assert.deepEqual(after.accounts.find(a=>!a.closedAt).tables,[2]);
+});

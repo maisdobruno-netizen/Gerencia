@@ -8,11 +8,11 @@ globalThis.crypto??=webcrypto;
 const clientCode=readFileSync(new URL('./salon-client.js',import.meta.url),'utf8').replace('export class SalonClient','class SalonClient');
 const waiterCode=readFileSync(new URL('./garcom.js',import.meta.url),'utf8').replace(/^import .*;\n/,'');
 const menu=[{id:1,name:'X-Salada',category:'Lanches',priceCents:3290,additions:[{name:'Presunto',cents:290}],removals:['Alface']},{id:2,name:'Suco',category:'Bebidas',priceCents:790,additions:[],removals:[]}];
-async function fixture(){
+async function fixture(groups=[]){
   let values=new Map();
   const storage={get:async key=>structuredClone(values.get(key)),transaction:async fn=>{const draft=new Map(structuredClone([...values]));const result=await fn({get:async key=>structuredClone(draft.get(key)),put:async(key,value)=>draft.set(key,structuredClone(value))});values=draft;return result;}};
   const room=new SalonRoom({storage},{});
-  await room.fetch(new Request('https://room/command',{method:'POST',body:JSON.stringify({requestId:crypto.randomUUID(),version:0,type:'bootstrap',menu,tableCount:6})}));
+  await room.fetch(new Request('https://room/command',{method:'POST',body:JSON.stringify({requestId:crypto.randomUUID(),version:0,type:'bootstrap',menu,tableCount:6,groups})}));
   const send=async payload=>{const state=(await(await room.fetch(new Request('https://room/state'))).json()).state;return room.fetch(new Request('https://room/command',{method:'POST',body:JSON.stringify({...payload,version:state.version,requestId:crypto.randomUUID()})}));};
   const root={innerHTML:''},printout={innerHTML:''},session=new Map();
   const box=createContext({crypto:webcrypto,AbortSignal,URL,console,
@@ -79,4 +79,17 @@ test('the card button uses the currently selected method and select-all keeps it
   assert.match(app.root.innerHTML,/<input type="checkbox" checked onchange="w.selectAll/);
   app.run("w.set('method','Débito')");await app.run('w.payCard()');
   assert.equal(app.run('currentBill().payments[0].method'),'Débito');assert.equal(app.run('currentBill().balance'),0);
+});
+
+
+test('waiter settings can reduce empty grouped tables and show the exact new layout',async()=>{
+  const app=await fixture([[2,4],[5,6]]);
+  assert.match(app.root.innerHTML,/Mesa 2 \+ 4<\/b><small>Livre/);
+  app.run("w.go('settings')");
+  assert.match(app.root.innerHTML,/Mesas livres são ajustadas automaticamente/);
+  await app.run("w.configure({elements:{count:{value:'3'},minutes:{value:'20'},auto:{checked:true},open:{checked:true}}})");
+  assert.match(app.root.innerHTML,/Organização do salão salva/);
+  assert.equal(app.run('state().tableCount'),3);
+  assert.match(app.root.innerHTML,/Mesa 2<\/b><small>Livre/);
+  assert.doesNotMatch(app.root.innerHTML,/Mesa [456]<\/b>/);
 });

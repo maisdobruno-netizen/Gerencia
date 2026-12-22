@@ -88,7 +88,19 @@ export function executeSalon(s,command,now=Date.now()){
   if(type==='catalog'){s.menu=catalog(command.menu);return {};}
   if(type==='configure'){
     if(!integer(command.tableCount,1,999)||!integer(command.preparationMinutes,1,240))fail('Confira mesas e prazo de preparo.');
-    if(s.accounts.some(a=>!a.closedAt&&a.tables.some(t=>t>command.tableCount)))fail('Feche ou transfira as mesas ocupadas antes de reduzir a quantidade.');
+    // Layout-only groups created during migration have no sales or receipts.
+    const affected=s.accounts.filter(a=>!a.closedAt&&a.tables.some(t=>t>command.tableCount));
+    const occupied=affected.filter(a=>accountOrders(s,a.id).length||s.payments.some(p=>p.accountId===a.id));
+    if(occupied.length){
+      const tables=[...new Set(occupied.flatMap(a=>a.tables.filter(t=>t>command.tableCount)))].sort((a,b)=>a-b);
+      fail('Comandas ainda abertas nas mesas: '+tables.join(', ')+'. Feche a conta ou transfira para uma mesa que ficará ativa.');
+    }
+    // Only adjust groups without orders or payments; preserve all sales history.
+    for(const account of affected){
+      const remaining=account.tables.filter(t=>t<=command.tableCount);
+      if(remaining.length)account.tables=remaining;
+      else account.closedAt=now;
+    }
     s.tableCount=command.tableCount;s.preparationMinutes=command.preparationMinutes;s.autoAccept=command.autoAccept===true;s.acceptingOrders=command.acceptingOrders!==false;return {};
   }
   if(type==='createOrder'){
