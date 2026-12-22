@@ -47,7 +47,7 @@ function applySharedState(){
       const paid=payments.reduce((sum,p)=>sum+p.amountCents,0);
       const total=remote.orders.filter(o=>o.accountId===source.accountId).reduce((sum,o)=>sum+Math.round(o.total*100),0);
       Object.assign(local,{...source,id:internalId,salonOrderId:source.id,salonNumber:'M'+source.number,salonAccountId:source.accountId,
-        table:String(source.table),customer:account?.customer||'Mesa '+(account?.tables.join(' + ')||source.table),payment:'Na mesa',paymentStatus:paid>=total?'paid':'pending',
+        table:String(source.table),customer:source.customerPhone?source.customer:(account?.customer||'Mesa '+(account?.tables.join(' + ')||source.table)),payment:'Na mesa',paymentStatus:paid>=total?'paid':'pending',
         tableClosedAt:account?.closedAt,items:source.items.map(item=>({...item,adds:item.adds.map(a=>({...a,name:a.name+(a.quantity>1?' ×'+a.quantity:'')}))}))});
       if(source.stage===2&&previousStage!==2)queuePrint(local);
       for(const job of printJobs.filter(j=>j.orderId===internalId&&j.status==='Pendente')){job.table=local.table;job.salonNumber=local.salonNumber;}
@@ -86,9 +86,10 @@ posFinish=function(){
   if(posChannel!=='Mesa')return legacyPosFinish();
   if(!shared.token){if(sharedEnabled){alert('Conecte o salão antes de enviar um pedido de mesa.');return;}return legacyPosFinish();}
   if(!posItems.length||shared.busy)return;
+  let identity;try{identity=posCustomerData()}catch(error){alert(error.message);return;}
   if(!confirm('Enviar este pedido de mesa para o salão compartilhado?'))return;
   const account=shared.state.accounts.find(a=>!a.closedAt&&a.tables.includes(Number(posTable)));
-  return shared.command({type:'createOrder',table:Number(posTable),accountId:account?.id??null,items:posItems,quotedCents:posItems.reduce((sum,i)=>sum+i.cents,0)}).then(()=>{posItems=[];tab=posReturnTab;render();}).catch(error=>{bridgeError=error.message;alert(error.message);});
+  return shared.command({type:'createOrder',...identity,table:Number(posTable),accountId:account?.id??null,items:posItems,quotedCents:posItems.reduce((sum,i)=>sum+i.cents,0)}).then(()=>{posItems=[];tab=posReturnTab;render();}).catch(error=>{bridgeError=error.message;alert(error.message);});
 };
 closeSalonTable=function(id){
   if(!shared.token){if(sharedEnabled){alert('Conecte o salão para receber e fechar esta mesa.');return;}return legacyClose(id);}
