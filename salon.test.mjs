@@ -124,3 +124,15 @@ test('the waiter route preserves the extensionless asset URL and cannot redirect
   const response=await worker.fetch(new Request('https://gerencia.test/garcom'),env);
   assert.equal(response.status,200);assert.equal(response.headers.get('location'),null);
 });
+
+test('waiter orders preserve each identified customer and reject DDD without mutating the room',async()=>{
+  const r=room();await r.bootstrap();
+  const command={type:'createOrder',table:1,items:[item()],quotedCents:3290,customer:'Ana'};
+  const before=await r.read();
+  assert.equal((await r.cmd({...command,customerPhone:'19987654321'})).status,400);
+  assert.deepEqual(await r.read(),before);
+  assert.equal((await r.cmd({...command,customerPhone:'98765-4321'})).status,200);
+  assert.equal((await r.cmd({...command,customerPhone:'987654322'})).status,200);
+  const current=await r.read();
+  assert.deepEqual(current.orders.map(o=>o.customerPhone),['987654321','987654322']);
+});
