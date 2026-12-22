@@ -1273,7 +1273,7 @@ test('catalog terminal groups products, searches accents and preserves the compl
 test('Robozeenho has conventional iOS icons, browser favicon and distinct web-app start routes',()=>{
   const file=path=>readFileSync(new URL('./'+path,import.meta.url));
   const allow=file('.assetsignore').toString();
-  for(const [path,size] of [['apple-touch-icon.png',180],['apple-touch-icon-precomposed.png',180],['robozeenho-icon.png',192],['robozeenho-icon-512.png',512]]){
+  for(const [path,size] of [['apple-touch-icon.png',180],['apple-touch-icon-precomposed.png',180],['robozeenho-icon.png',192],['robozeenho-icon-512.png',512],['garcom-icon-48.png',48],['garcom-icon-180.png',180],['garcom-icon-192.png',192],['garcom-icon-512.png',512]]){
     const bytes=file(path);
     assert.equal(bytes.subarray(1,4).toString(),'PNG');
     assert.equal(bytes.readUInt32BE(16),size);
@@ -1281,16 +1281,25 @@ test('Robozeenho has conventional iOS icons, browser favicon and distinct web-ap
     assert.ok(allow.includes('!'+path));
   }
   assert.equal(file('favicon.ico').readUInt16LE(2),1);
+  assert.equal(file('garcom-favicon.ico').readUInt16LE(2),1);
+  assert.ok(allow.includes('!garcom-favicon.ico'));
+  assert.notDeepEqual(file('garcom-icon-180.png'),file('apple-touch-icon.png'));
   for(const [page,manifest,start] of [['index.html','manifest.webmanifest','/'],['garcom.html','garcom.webmanifest','/garcom']]){
     const source=file(page).toString(),config=JSON.parse(file(manifest));
     const head=source.slice(0,source.indexOf('</head>'));
-    assert.match(head,/rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png/);
+    const waiter=start==='/garcom';
+    const iosPath=waiter?'garcom-icon-180.png':'apple-touch-icon.png';
+    assert.ok(head.includes('rel="apple-touch-icon" sizes="180x180" href="/'+iosPath));
+    assert.ok(head.includes('href="/'+(waiter?'garcom-favicon.ico':'favicon.ico')));
+    assert.ok(head.includes('href="/'+(waiter?'garcom-icon-48.png':'robozeenho-favicon.png')));
     assert.ok(head.includes('href="/'+manifest+'?'));
     assert.equal(config.start_url,start);
     assert.equal(config.id,start);
     assert.equal(config.display,'standalone');
     assert.equal(config.icons.length,2);
-    for(const icon of config.icons)assert.ok(allow.includes('!'+icon.src.slice(1)));
+    const expected=waiter?['garcom-icon-192.png','garcom-icon-512.png']:['robozeenho-icon.png','robozeenho-icon-512.png'];
+    assert.deepEqual(config.icons.map(icon=>icon.src.split('?')[0].slice(1)),expected);
+    for(const icon of config.icons)assert.ok(allow.includes('!'+icon.src.split('?')[0].slice(1)));
   }
 });
 
