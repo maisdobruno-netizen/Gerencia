@@ -10,3 +10,16 @@
   Cache-Control: no-cache
 /app-theme.css
   Cache-Control: no-cache
+
+/apple-touch-icon.png
+  Cache-Control: no-cache
+/apple-touch-icon-precomposed.png
+  Cache-Control: no-cache
+/favicon.ico
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+  Content-Type: application/manifest+json
+/garcom.webmanifest
+  Cache-Control: no-cache
+  Content-Type: application/manifest+json

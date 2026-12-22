@@ -1267,3 +1267,27 @@ test('catalog terminal groups products, searches accents and preserves the compl
   assert.equal(app.run("JSON.parse(localStorage.getItem('gerencia-menu-v1'))[0].price"),28.9);
   assert.match(app.run('catalogPhoto(menu[0])'),/onerror=/);
 });
+
+test('Robozeenho has conventional iOS icons, browser favicon and distinct web-app start routes',()=>{
+  const file=path=>readFileSync(new URL('./'+path,import.meta.url));
+  const allow=file('.assetsignore').toString();
+  for(const [path,size] of [['apple-touch-icon.png',180],['apple-touch-icon-precomposed.png',180],['robozeenho-icon.png',192],['robozeenho-icon-512.png',512]]){
+    const bytes=file(path);
+    assert.equal(bytes.subarray(1,4).toString(),'PNG');
+    assert.equal(bytes.readUInt32BE(16),size);
+    assert.equal(bytes.readUInt32BE(20),size);
+    assert.ok(allow.includes('!'+path));
+  }
+  assert.equal(file('favicon.ico').readUInt16LE(2),1);
+  for(const [page,manifest,start] of [['index.html','manifest.webmanifest','/'],['garcom.html','garcom.webmanifest','/garcom']]){
+    const source=file(page).toString(),config=JSON.parse(file(manifest));
+    const head=source.slice(0,source.indexOf('</head>'));
+    assert.match(head,/rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png/);
+    assert.ok(head.includes('href="/'+manifest+'?'));
+    assert.equal(config.start_url,start);
+    assert.equal(config.id,start);
+    assert.equal(config.display,'standalone');
+    assert.equal(config.icons.length,2);
+    for(const icon of config.icons)assert.ok(allow.includes('!'+icon.src.slice(1)));
+  }
+});
