@@ -1,3 +1,9 @@
+// Start the kitchen SLA when the confirmed, payable order is released to production.
+function markPreparationStart(order,now=Date.now()){
+  if(Number.isFinite(order.preparationStartedAt))return;
+  order.preparationStartedAt=now;
+  order.deadline=now+20*60000;
+}
 const deliveryCardFeeCents=200;
 
 function needsCardReader(channel,payment) {
@@ -219,3 +225,4 @@ function recordOrderUpdate(order,event){
   if(event==='out_for_delivery'&&trackingUrl(order.machineTrackingUrl))update.trackingUrl=trackingUrl(order.machineTrackingUrl);
   order.customerUpdates.push(update);
 }
+

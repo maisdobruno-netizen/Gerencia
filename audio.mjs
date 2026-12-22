@@ -60,12 +60,34 @@ export async function accountUsage(env,now=Date.now()){
 export async function audioQuotaFetch(actor,request){
   const path=new URL(request.url).pathname;
   const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
+  const chatLimit=Number(actor.env.GERENCIA_CHAT_DAILY_LIMIT||500);
+  const limit=Number.isSafeInteger(chatLimit)&&chatLimit>=1&&chatLimit<=10000?chatLimit:500;
+  // Record aggregate outcomes only; never retain prompt, customer, or transcript.
+  if(path==='/chat-result'){
+    let data;try{data=await request.json();}catch{return reply({error:'invalid_result'},400);}
+    if(!['success','clarify','human','failure'].includes(data.outcome)||!Number.isFinite(data.elapsedMs)||data.elapsedMs<0)return reply({error:'invalid_result'},400);
+    return actor.ctx.storage.transaction(async storage=>{
+      const meter=await storage.get('chat-meter');
+      if(meter?.day===day){
+        meter[data.outcome]=(meter[data.outcome]||0)+1;
+        meter.latencyMs=(meter.latencyMs||0)+Math.min(120000,Math.round(data.elapsedMs));
+        await storage.put('chat-meter',meter);
+      }
+      return reply({ok:true});
+    });
+  }
   let usage;
-  try{usage=await accountUsage(actor.env,now);}catch{usage=null;}
+  try{
+    // Reserve calls share a short-lived analytics snapshot; explicit status reads refresh it.
+    if(path.endsWith('-reserve')&&actor.usageSnapshot?.day===day&&now-actor.usageSnapshot.at<60000)usage=actor.usageSnapshot.value;
+    else {usage=await accountUsage(actor.env,now);actor.usageSnapshot={day,at:now,value:usage};}
+  }catch{usage=null;actor.usageSnapshot={day,at:now,value:null};}
   return actor.ctx.storage.transaction(async storage=>{
     let meter=await storage.get('audio-meter');
     if(meter?.day!==day)meter={day,requests:0,alertAt:null};
     if(usage!==null){meter.accountNeurons=usage;meter.checkedAt=now;if(usage>=8000&&!meter.alertAt)meter.alertAt=now;}
+    let chat=await storage.get('chat-meter');
+    if(chat?.day!==day)chat={day,requests:0,success:0,clarify:0,human:0,failure:0,latencyMs:0};
     const accountKnown=usage!==null;
     const accountConfigured=Boolean(actor.env.CF_ACCOUNT_ID&&actor.env.CF_ANALYTICS_TOKEN);
     if(path==='/audio-reserve'){
@@ -73,9 +95,17 @@ export async function audioQuotaFetch(actor,request){
       if(meter.requests>=100||usage>=9800)return reply({error:'audio_daily_limit'},429);
       meter.requests++;
     }
+    if(path==='/chat-reserve'){
+      if(accountConfigured&&!accountKnown)return reply({error:'quota_unavailable'},503);
+      if(chat.requests>=limit||usage>=9800)return reply({error:'daily_limit'},429);
+      chat.requests++;
+      await storage.put('chat-meter',chat);
+    }
     await storage.put('audio-meter',meter);
     return reply({day,scope:'account',accountConfigured,accountNeurons:accountKnown?usage:null,lastKnownNeurons:meter.accountNeurons??null,
       checkedAt:accountKnown?now:meter.checkedAt??null,freeAllowance:10000,warning:accountKnown&&usage>=8000,alertAt:meter.alertAt,
-      audioRequests:meter.requests,audioRequestLimit:100});
+      audioRequests:meter.requests,audioRequestLimit:100,
+      chatRequests:chat.requests,chatRequestLimit:limit,chatSuccess:chat.success,chatClarify:chat.clarify,chatHuman:chat.human,chatFailures:chat.failure,
+      chatAverageLatencyMs:(chat.success+chat.clarify+chat.human+chat.failure)?Math.round(chat.latencyMs/(chat.success+chat.clarify+chat.human+chat.failure)):null});
   });
 }

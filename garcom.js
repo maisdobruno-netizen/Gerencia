@@ -1,10 +1,11 @@
-import {SalonClient} from './salon-client.js?v=2';
+import {SalonClient} from './salon-client.js?v=pilot-3';
 const root=document.querySelector('#app');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=cents=>'R$ '+(cents/100).toFixed(2).replace('.',',');
 const ui={view:'map',mapTab:'tables',search:'',table:1,accountId:'',category:'',cart:[],cartTable:null,edit:null,editIndex:-1,notice:'',error:'',selection:{},split:1,amount:'',tendered:'',customer:'',customerPhone:'',comanda:'',people:1,method:'Crédito'};
 const client=new SalonClient(()=>{if(!document.activeElement?.matches('input,textarea,select')||client.busy||!client.token)render();});
 const state=()=>client.state;
+const canTakeOrder=()=>state()?.acceptingOrders!==false&&state()?.storeOpen!==false;
 const currentAccount=()=>state()?.accounts.find(a=>a.id===ui.accountId&&!a.closedAt);
 const ordersFor=account=>state().orders.filter(o=>o.accountId===account.id);
 const hasConsumption=account=>Boolean(account&&(ordersFor(account).length||state().payments.some(p=>p.accountId===account.id)));
@@ -32,12 +33,13 @@ function render(){
   if(!connected){
     content='<section class="card stack login"><h2>Robozeenho · Garçom</h2><p>Pedidos na mesa, consumo e recebimentos compartilhados com a cozinha e o caixa.</p><form class="stack" onsubmit="event.preventDefault();w.login(this)"><label>Chave de acesso<input name="token" type="password" required autocomplete="off" placeholder="Chave do Gerência"></label><button class="primary">Conectar salão</button></form><small>A chave fica apenas nesta página. Use uma conexão protegida.</small></section>';
   }else if(!state().initialized){content='<div class="notice">Abra <b>Salão</b> no painel principal e conecte o salão compartilhado para publicar o cardápio e a quantidade de mesas.</div><a class="button" href="/">Abrir painel principal</a>';}
+  else if(client.pending&&!client.busy){content='<section class="card"><h2>Confirme a operação anterior</h2><p>O servidor pode ter recebido a operação. Não envie outro pedido nem registre outro pagamento antes de verificar.</p></section>';}
   else{
     content=({map:mapView,categories:categoriesView,products:productsView,edit:editView,cart:cartView,account:accountView,orders:ordersView,checkout:checkoutView,items:itemsView,labels:labelsView,transfer:transferView,join:joinView,settings:settingsView}[ui.view]||mapView)();
   }
-  const pending=client.pending&&!client.busy?'<div class="notice error">Uma operação ficou sem confirmação. Verifique o resultado antes de continuar. '+button('Verificar operação anterior',action('retry'))+'</div>':'';
+  const pending=connected&&client.pending&&!client.busy?'<div class="notice error">Uma operação ficou sem confirmação. Verifique o resultado antes de continuar. '+button('Verificar operação anterior',action('retry'))+'</div>':'';
   const message=(ui.error?'<div class="notice error" role="alert">'+esc(ui.error)+'</div>':'')+(ui.notice?'<div class="notice success toast" role="status">'+esc(ui.notice)+'</div>':'');
-  root.innerHTML='<header><div class="row"><img class="waiter-brand-icon" src="/robozeenho-icon.png?v=1" alt="Robozeenho">'+(connected&&ui.view!=='map'?button('‹',action('back')):'')+'<div><h1>'+esc(connected?title():'Atendimento de mesas')+'</h1><small>Robozeenho · Prensa Americana</small></div></div><div class="row">'+(connected?'<span class="status '+(client.online?'':'off')+'">'+(client.online?'Sincronizado':'Sem conexão')+'</span>'+button('Mesas',action('map')):'')+'</div></header><main class="wrap">'+message+pending+content+'</main>';
+  root.innerHTML='<header><div class="row"><img class="waiter-brand-icon" src="/robozeenho-icon.png?v=1" alt="Robozeenho">'+(connected&&!client.pending&&ui.view!=='map'?button('‹',action('back')):'')+'<div><h1>'+esc(connected?title():'Atendimento de mesas')+'</h1><small>Robozeenho · Prensa Americana</small></div></div><div class="row">'+(connected?'<span class="status '+(client.online?'':'off')+'">'+(client.online?'Sincronizado':'Sem conexão')+'</span>'+(!client.pending?button('Mesas',action('map')):''):'')+'</div></header><main class="wrap">'+message+pending+content+'</main>';
 }
 function mapView(){
   const query=ui.search.toLocaleLowerCase('pt-BR');
@@ -54,7 +56,7 @@ function mapView(){
       return '<button class="table '+(occupied?account.paying?'paying':'occupied':'')+'" onclick="'+esc(action('openTable',table))+'"><b>'+esc(label)+'</b><small>'+(!occupied?'Livre':account.paying?'Em pagamento':'Ocupada')+'</small>'+(occupied?'<strong>'+money(balance)+'</strong>':'')+'</button>';
     }).join('')+'</div>';
   }
-  return '<div class="toolbar"><h2>Atendimento do salão</h2>'+button('Organizar',action('go','settings'))+'</div><div class="tabs">'+button('Mesas',action('mapTab','tables'),ui.mapTab==='tables'?'primary':'')+button('Comandas',action('mapTab','accounts'),ui.mapTab==='accounts'?'primary':'')+'</div><label class="search">Buscar mesa, comanda ou cliente<input type="search" value="'+esc(ui.search)+'" oninput="w.search(this.value)"></label><div class="legend"><span style="--state:#58a581">Livres</span><span style="--state:#f17c47">Ocupadas</span><span style="--state:#e9ae2f">Em pagamento</span></div>'+rows+(!rows?'<p class="empty">Nenhuma mesa encontrada.</p>':'')+'<p class="instructions">Novos pedidos entram no Kanban e na fila de impressão conforme o aceite configurado. Pagamentos são registros de recebimento presencial.</p>';
+  return (!canTakeOrder()?'<div class="notice" role="status">Novos pedidos suspensos. Você ainda pode servir e receber contas abertas.</div>':'')+'<div class="toolbar"><h2>Atendimento do salão</h2>'+button('Organizar',action('go','settings'))+'</div><div class="tabs">'+button('Mesas',action('mapTab','tables'),ui.mapTab==='tables'?'primary':'')+button('Comandas',action('mapTab','accounts'),ui.mapTab==='accounts'?'primary':'')+'</div><label class="search">Buscar mesa, comanda ou cliente<input type="search" value="'+esc(ui.search)+'" oninput="w.search(this.value)"></label><div class="legend"><span style="--state:#58a581">Livres</span><span style="--state:#f17c47">Ocupadas</span><span style="--state:#e9ae2f">Em pagamento</span></div>'+rows+(!rows?'<p class="empty">Nenhuma mesa encontrada.</p>':'')+'<p class="instructions">Novos pedidos entram no Kanban e na fila de impressão conforme o aceite configurado. Pagamentos são registros de recebimento presencial.</p>';
 }
 function categoryList(){return [...new Set(state().menu.map(p=>p.category))];}
 function categoriesView(){
@@ -125,9 +127,9 @@ window.w={
   mapTab(value){ui.mapTab=value;ui.search='';render();},
   search(value){ui.search=value;const start=document.querySelector('input[type=search]')?.selectionStart;render();const input=document.querySelector('input[type=search]');input?.focus();input?.setSelectionRange(start,start);},
   productSearch(value){ui.category='';ui.view='products';this.search(value);},
-  openTable(table){const account=atTable(table);if(account){openAccount(account.id);return;}if(ui.cart.length&&ui.cartTable!==table&&!confirm('Trocar de mesa e descartar o rascunho anterior?'))return;if(ui.cartTable!==table){ui.cart=[];ui.cartTable=table;}ui.table=table;ui.accountId='';ui.customer='';ui.customerPhone='';ui.comanda='';ui.view='categories';ui.search='';ui.error='';render();},
+  openTable(table){const account=atTable(table);if(account){openAccount(account.id);return;}if(!canTakeOrder()){ui.error='Novos pedidos estão suspensos.';render();return;}if(ui.cart.length&&ui.cartTable!==table&&!confirm('Trocar de mesa e descartar o rascunho anterior?'))return;if(ui.cartTable!==table){ui.cart=[];ui.cartTable=table;}ui.table=table;ui.accountId='';ui.customer='';ui.customerPhone='';ui.comanda='';ui.view='categories';ui.search='';ui.error='';render();},
   openAccount,
-  newOrder(){const table=currentAccount()?.tables[0]||ui.table;if(ui.cart.length&&ui.cartTable!==table){if(!confirm('Descartar o rascunho da mesa '+ui.cartTable+' e iniciar nesta mesa?'))return;ui.cart=[];}ui.table=table;ui.cartTable=table;ui.customer=currentAccount()?.customer||'';ui.customerPhone='';ui.comanda=currentAccount()?.comanda||'';ui.view='categories';ui.search='';render();},
+  newOrder(){if(!canTakeOrder()){ui.error='Novos pedidos estão suspensos.';render();return;}const table=currentAccount()?.tables[0]||ui.table;if(ui.cart.length&&ui.cartTable!==table){if(!confirm('Descartar o rascunho da mesa '+ui.cartTable+' e iniciar nesta mesa?'))return;ui.cart=[];}ui.table=table;ui.cartTable=table;ui.customer=currentAccount()?.customer||'';ui.customerPhone='';ui.comanda=currentAccount()?.comanda||'';ui.view='categories';ui.search='';render();},
   category(name){ui.category=name;ui.search='';ui.view='products';render();},
   choose(id){const product=state().menu.find(p=>p.id===id);if(!product)return;ui.edit={productId:id,name:product.name,quantity:1,additions:{},removes:[],notes:''};ui.editIndex=-1;ui.view='edit';render();},
   editItem(index){const item=ui.cart[index];if(!item)return;ui.edit={productId:item.productId,name:item.name,quantity:item.quantity,additions:Object.fromEntries(item.adds.map(a=>[a.name,a.quantity||1])),removes:[...item.removes],notes:item.notes};ui.editIndex=index;ui.view='edit';render();},
@@ -138,7 +140,7 @@ window.w={
   saveItem(){if(ui.cart.length&&ui.cartTable!==ui.table){ui.error='O rascunho pertence a outra mesa.';render();return;}ui.cartTable=ui.table;const p=state().menu.find(p=>p.id===ui.edit.productId);if(!p)return;const item={productId:p.id,name:p.name,quantity:ui.edit.quantity,adds:p.additions.filter(a=>ui.edit.additions[a.name]>0).map(a=>({name:a.name,quantity:ui.edit.additions[a.name],cents:a.cents*ui.edit.additions[a.name]})),removes:[...ui.edit.removes],notes:ui.edit.notes,cents:editPrice()};if(ui.editIndex>=0)ui.cart[ui.editIndex]=item;else ui.cart.push(item);ui.edit=null;ui.view='cart';ui.error='';render();},
   removeItem(index){ui.cart.splice(index,1);render();},
   clearCart(){if(!ui.cart.length||confirm('Limpar os itens deste rascunho?'))ui.cart=[];render();},
-  async sendOrder(){if(ui.cartTable!==ui.table){ui.error='Confira a mesa deste rascunho.';render();return;}if(!ui.cart.length){ui.error='Inclua pelo menos um item.';render();return;}if(!confirm('Enviar '+ui.cart.reduce((sum,i)=>sum+i.quantity,0)+' item(ns) para a mesa '+ui.table+'? Total '+money(cartTotal())+'.'))return;await perform({type:'createOrder',table:ui.table,accountId:ui.accountId||null,items:ui.cart,quotedCents:cartTotal(),customer:ui.customer,customerPhone:ui.customerPhone.trim(),comanda:ui.comanda},result=>{ui.cart=[];ui.notice='Pedido #M'+result.number+' gerado com sucesso!';openAccount(result.accountId);});},
+  async sendOrder(){if(!canTakeOrder()){ui.error='Novos pedidos estão suspensos. Rascunho preservado.';render();return;}if(ui.cartTable!==ui.table){ui.error='Confira a mesa deste rascunho.';render();return;}if(!ui.cart.length){ui.error='Inclua pelo menos um item.';render();return;}if(!confirm('Enviar '+ui.cart.reduce((sum,i)=>sum+i.quantity,0)+' item(ns) para a mesa '+ui.table+'? Total '+money(cartTotal())+'.'))return;await perform({type:'createOrder',table:ui.table,accountId:ui.accountId||null,items:ui.cart,quotedCents:cartTotal(),customer:ui.customer,customerPhone:ui.customerPhone.trim(),comanda:ui.comanda},result=>{ui.cart=[];ui.notice='Pedido #M'+result.number+' gerado com sucesso!';openAccount(result.accountId);});},
   async checkout(){await perform({type:'requestBill',accountId:ui.accountId},()=>{resetCheckout();ui.view='checkout';});},
   split(number){ui.split=number;ui.amount=currencyInput(Math.ceil(currentBill().balance/number));render();},
   labels(){const a=currentAccount();if(!a)return;ui.people=a.people;ui.customer=a.customer;ui.comanda=a.comanda;ui.view='labels';render();},
@@ -162,11 +164,34 @@ window.w={
     await perform({type:'pay',accountId:ui.accountId,method,amountCents:amount,selection,tenderedCents:tendered},result=>{ui.selection={};ui.tendered='';ui.split=Math.max(1,ui.split-1);ui.amount=currencyInput(Math.ceil(currentBill().balance/ui.split));ui.notice='Recebimento de '+money(result.amountCents)+' registrado.'+(result.changeCents?' Troco: '+money(result.changeCents):'');});
   },
   async closeAccount(){if(!confirm('Encerrar a conta quitada e liberar a mesa?'))return;await perform({type:'close',accountId:ui.accountId},()=>{ui.view='map';ui.notice='Conta encerrada. Mesa liberada.';});},
-  async retry(){const type=client.pending?.type;await performRetry(type);},
+  async retry(){if(client.pending)await performRetry(client.pending);},
   print(){const b=currentBill();if(!currentAccount())return;document.querySelector('#printout').innerHTML='<h1>Prensa Americana</h1><h2>'+esc(accountTitle(currentAccount()))+'</h2><p>Conferência de consumo · sem valor fiscal</p>'+b.items.map(i=>'<div class="line"><b>'+i.quantity+'× '+esc(i.name)+'</b><p>'+money(i.cents)+'</p>'+modifiers(i)+'</div>').join('')+'<p>Consumo: '+money(b.total)+'</p><p>Recebido: '+money(b.paid)+'</p><h2>Saldo: '+money(b.balance)+'</h2>'+b.payments.map(p=>'<p>'+esc(p.method)+': '+money(p.amountCents)+'</p>').join('');window.print();},
   back(){ui.error='';ui.view=({edit:ui.editIndex>=0?'cart':'products',products:'categories',categories:ui.accountId?'account':'map',cart:'categories',checkout:'account',items:'checkout',orders:'account',labels:'account',transfer:'account',join:'account',settings:'map',account:'map'})[ui.view]||'map';render();}
 };
-async function performRetry(type){ui.error='';try{const result=await client.command({},true);if(type==='createOrder'){ui.cart=[];openAccount(result.accountId);ui.notice='Pedido #M'+result.number+' confirmado.';}else if(type==='close'){ui.view='map';ui.notice='Conta encerrada.';}else if(type==='pay'){resetCheckout();ui.notice='Recebimento confirmado.';}render();}catch(error){ui.error=error.message;render();}}
+function restoreOrderDraft(pending){
+  ui.table=pending.table;ui.cartTable=pending.table;ui.accountId=pending.accountId||'';
+  ui.cart=pending.items;ui.customer=pending.customer||'';ui.customerPhone=pending.customerPhone||'';ui.comanda=pending.comanda||'';
+  ui.view='cart';ui.search='';
+}
+async function performRetry(pending){
+  ui.error='';ui.notice='';
+  try{
+    const result=await client.command({},true),type=pending.type;
+    if(type==='createOrder'){ui.cart=[];openAccount(result.accountId);ui.notice='Pedido #M'+result.number+' confirmado.';}
+    else if(type==='close'){ui.view='map';ui.notice='Conta encerrada.';}
+    else if(type==='pay'){
+      openAccount(pending.accountId);if(currentAccount()){resetCheckout();ui.view='checkout';}
+      ui.notice='Recebimento de '+money(result.amountCents)+' confirmado.'+(result.changeCents?' Troco: '+money(result.changeCents):'');
+    }else if(type==='transfer'){openAccount(result.accountId);ui.notice='Conta transferida.';}
+    else if(type==='configure'){ui.view='map';ui.notice='Organização do salão salva.';}
+    else if(pending.accountId){openAccount(pending.accountId);if(type==='requestBill'&&currentAccount()){resetCheckout();ui.view='checkout';}ui.notice='Operação confirmada.';}
+    else{ui.view='map';ui.notice='Operação confirmada.';}
+    render();
+  }catch(error){
+    if(error.confirmedFailure&&pending.type==='createOrder')restoreOrderDraft(pending);
+    ui.error=error.message;render();
+  }
+}
 window.addEventListener('message',async event=>{
   if(window.parent===window||event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='salon-connect')return;
   if(typeof event.data.token!=='string')return;

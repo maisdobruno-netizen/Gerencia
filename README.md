@@ -74,3 +74,21 @@ Visual: `app-theme.css` centraliza cores, superfícies, campos e botões do pain
 O cadastro local identifica clientes por 8 ou 9 dígitos sem DDD, com busca, identificação no PDV e garçom, ficha do cliente, histórico, favoritos e indicadores. Pedidos sem telefone não são automaticamente importados para uma ficha por nome; pedidos de teste não entram nas métricas. As conversas simuladas podem ser associadas explicitamente a um cadastro. Cupons de clientes identificados são isolados por telefone. A ficha usa armazenamento local, não um CRM compartilhado; não há integração real com WhatsApp nem tratamento de colisões entre regiões nesta versão. Não inserir dados pessoais reais em um navegador compartilhado durante os testes.
 
 O seletor da loja permite manter aberta, manter fechada ou seguir o horário de funcionamento em São Paulo. A decisão tem efeito no simulador após salvar; isso ainda não aciona a disponibilidade de canais externos nem sincroniza o garçom em outro aparelho.
+
+## Revisão de confiabilidade do piloto
+
+Consulte [PLANO_MELHORIAS.md](PLANO_MELHORIAS.md) para os prompts, limites, critérios de aceite e pendências por etapa. Nenhum módulo novo de ERP foi introduzido. 
+- A IA de texto tem uma reserva diária de chamadas ao modelo (500 por padrão; variável opcional GERENCIA_CHAT_DAILY_LIMIT), separada do áudio. As regras determinísticas não descontam. A leitura compartilhada da conta, quando configurada, bloqueia chamadas ao modelo perto do limite ou em caso de falha de leitura; não é garantia de custo zero. Diagnósticos que usam IA exigem chave.
+- Falhas da IA e do áudio encaminham a conversa ao atendimento humano mantendo o carrinho. O simulador recupera o rascunho na mesma aba depois de recarga, sem restaurar confirmação antiga nem chave. Use apenas dados fictícios.
+- Com o salão compartilhado conectado, edição/pausa de catálogo e horário global são enviados ao servidor. Fechar a loja bloqueia novos pedidos, mas não impede servir ou receber mesas abertas. O catálogo de outros navegadores independentes e o CRM continuam locais.
+- Para separar o garçom da chave administrativa, configure opcionalmente o Secret GERENCIA_WAITER_TOKEN com uma chave forte exclusiva de no mínimo 20 caracteres. Não divulgue no URL ou chat. Sem esse Secret, a chave de acesso original continua funcionando. A chave do garçom só acessa o salão; não pode publicar catálogo, mudar horário global, iniciar/concluir etapas de cozinha nem ler contas fechadas. Permite receber, servir e organizar mesas. O garçom não depende do binding de IA.
+- KDS mostra o prazo restante; o relógio de preparação começa quando o pedido é liberado à cozinha. Indicadores excluem lotes demonstrativos explícitos; outras vendas simuladas locais podem aparecer. Compras ainda não pagas/fechadas não compõem a frequência de retorno.
+- Validação automatizada: node --test *.test.mjs. A suíte utiliza mocks de serviços e testes de lógica/UI em Node; não valida hardware, WhatsApp, Machine, iFood, pagamentos reais nem a qualidade de um modelo ao vivo.
+
+### Estabilização do salão — piloto 3
+
+O cliente mantém o mesmo identificador e o mesmo conteúdo ao reconciliar uma operação sem recibo. Uma resposta HTTP de erro isolada não prova que a gravação não ocorreu. Somente recibos do salão com identificador correspondente podem liberar uma operação como confirmada ou definitivamente recusada. Se houver conflito de conteúdo no identificador, mantenha o bloqueio e confira o pedido/recebimento no painel.
+
+O servidor registra resultados e rejeições em uma transação. Pedidos concorrentes podem usar uma revisão anterior se a configuração de pedidos não mudou e a conta indicada continua compatível com a mesa; pagamentos e fechamento mantêm a verificação estrita de versão. A fila de impressão local usa o ID estável do salão. Não há garantia de impressão física, nem deduplicação de impressão entre navegadores independentes.
+
+Teste de regressão local: `node --test *.test.mjs` (126 testes). Inclui 40 pedidos concorrentes e 40 reenvios: exatamente 40 pedidos e R$ 1.316,00 de consumo fictício. Nenhum serviço externo foi chamado. Homologar com dois celulares, central, KDS e impressoras reais antes de produção; manter a sessão ao verificar uma operação pendente.

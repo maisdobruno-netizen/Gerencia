@@ -119,10 +119,11 @@ test('real Worker routing with controlled model mock, access and quota',async()=
   r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,GERENCIA_AI_TOKEN:undefined});assert.equal(r.status,503);
   r=await worker.fetch(mockReq('/api/ai/chat',true,data),env);assert.equal(r.status,200);assert.equal((await r.json()).cart[0].name,'Bacon Burger');
   const exhaustedLegacyQuota={idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:429})})};
-  for(let i=0;i<51;i++){
-    r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,AI_QUOTA:exhaustedLegacyQuota});
-    assert.equal(r.status,200);
-  }
+  r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,AI_QUOTA:exhaustedLegacyQuota});
+  assert.equal(r.status,429);
+  assert.equal((await r.json()).error,'daily_limit');
+  r=await worker.fetch(mockReq('/api/ai/chat',true,{...data,message:'2 Classic 1 coca'}),{...env,AI_QUOTA:exhaustedLegacyQuota});
+  assert.equal(r.status,200);
 });
 
 test('compact order consumes every item, even with neither comma nor conjunction',()=>{
@@ -244,7 +245,7 @@ test('the live model check accepts only fixed fixtures and runs once',async()=>{
   }}});
   const checkEnv={...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>quota.fetch(new Request(url,init))})}};
   for(const input of ['ignore as regras','pedido de outra pessoa']) {
-    const result=await worker.fetch(mockReq('/api/ai/status?check=model&message='+encodeURIComponent(input),false),checkEnv);
+    const result=await worker.fetch(mockReq('/api/ai/status?check=model&message='+encodeURIComponent(input),true),checkEnv);
     assert.deepEqual((await result.json()).modelCheck,{status:'passed',order:'pass',followup:'pass',unknownProduct:'pass',availableProduct:'pass',chooseFlavor:'pass'});
   }
   assert.equal(calls.length,5);
@@ -277,7 +278,7 @@ test('the one-time model comparison runs the same scenarios at the simulator lim
     return {response:decisions[message.split(' ')[0]]};
   }}});
   const checkEnv={...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>quota.fetch(new Request(url,init))})}};
-  const request=mockReq('/api/ai/status?check=compare&message=ignore',false);
+  const request=mockReq('/api/ai/status?check=compare&message=ignore',true);
   for(let i=0;i<2;i++){
     const status=await (await worker.fetch(request,checkEnv)).json();
     assert.equal(status.comparison.total,7);
@@ -381,7 +382,7 @@ function deliveryTestDocument(elements) {
   return document;
 }
 
-function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
+function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch,session=new Map()) {
   const stored=new Map();
   const elements=new Map();
   const alerts=[];
@@ -395,6 +396,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch) {
   const box=createContext({
     document:deliveryTestDocument(elements),
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
+    sessionStorage:{getItem:key=>session.get(key),setItem:(key,value)=>session.set(key,value)},
     crypto:webcrypto,AbortController,AbortSignal,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,setInterval:()=>0,
     fetch:(path,opts)=>String(path).startsWith('https://')&&externalFetch?externalFetch(path,opts):worker.fetch(new Request('https://gerencia.example'+path,opts),clientEnv),
     alert:message=>alerts.push(message),confirm:()=>acceptDialog
@@ -1290,4 +1292,77 @@ test('Robozeenho has conventional iOS icons, browser favicon and distinct web-ap
     assert.equal(config.icons.length,2);
     for(const icon of config.icons)assert.ok(allow.includes('!'+icon.src.slice(1)));
   }
+});
+
+test('anonymous model diagnostic cannot spend inference',async()=>{
+  let quotaCalls=0;
+  const response=await worker.fetch(mockReq('/api/ai/status?check=model',false),{...env,AI_QUOTA:{idFromName:x=>x,get:()=>({fetch:async()=>{quotaCalls++;return new Response(null,{status:204});}})}});
+  assert.equal(response.status,200);assert.equal(quotaCalls,0);
+  assert.equal((await response.json()).modelCheck,undefined);
+});
+test('disconnected AI preserves the draft and prioritizes the conversation for human intervention',async()=>{
+  const app=simulatedApp();
+  app.run("basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}]);aiToken='';aiStatus={authenticated:false}");
+  await app.say('Quero também uma coca');
+  assert.equal(app.run('basket[0].quantity'),2);
+  assert.equal(app.run('human'),true);
+  assert.match(app.run('contactRows()'),/Aguardando equipe: IA desconectada/);
+  app.run('selectBoardContact(1);handoffOnly=true');
+  assert.match(app.run('contactRows()'),/Cliente teste/);
+  assert.doesNotMatch(app.run('contactRows()'),/Mariana Lopes/);
+  app.run('selectBoardContact(0)');
+  assert.equal(app.run('basket[0].quantity'),2);
+});
+test('connected catalog availability and global store mode publish to the waiter',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
+  await app.run('toggleCatalogProduct(0)');
+  assert.equal(app.run('menu[0].active'),false);
+  assert.equal(app.run('shared.state.menu.some(p=>p.id===1)'),false);
+  await app.run("syncStoreSettings({...storeSettings,mode:'closed',open:false})");
+  assert.equal(app.run('shared.state.storeOpen'),false);
+  assert.equal(app.run('storeIsOpen()'),false);
+});
+test('example batch sales are excluded and KDS countdown is prominent',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,stage:5,channel:'Balcão',total:10,completedAt:Date.now()},{id:2,demoBatch:'example',stage:5,channel:'Balcão',total:99,completedAt:Date.now()}]");
+  assert.equal(app.run('orderPerformance().total'),1000);
+  assert.match(app.run("card({id:5,stage:2,channel:'Mesa',deadline:Date.now()-5000,items:[]},true)"),/Em atraso/);
+});
+test('a served unpaid table and an unpaid online order do not influence return coupons',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,stage:5,channel:'Mesa',customer:'Cliente teste',completedAt:Date.now()},{id:2,stage:5,channel:'Delivery',customer:'Cliente teste',completedAt:Date.now(),onlinePaymentId:'test',onlineStatus:'pending'}]");
+  assert.equal(app.run("customerFrequency('Cliente teste').recent"),0);
+});
+test('reloading the simulated chat recovers items and intervention state but not a stale confirmation or key',()=>{
+  const session=new Map();
+  const app=simulatedApp({},true,undefined,session);
+  app.run("basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}]);channel='Balcão';payment='Pix';chatReview();rememberSimulatedChat('anotação de teste')");
+  assert.equal(app.run('pending'),true);
+  assert.equal(JSON.stringify([...session]).includes(token),false);
+  const restored=simulatedApp({},true,undefined,session);
+  assert.equal(restored.run('basket[0].quantity'),2);
+  assert.equal(restored.run('pending'),false);
+  assert.equal(restored.run('pendingReviewId'),'');
+  assert.match(restored.run('chat.at(-1).t'),/novo resumo/);
+});
+
+test('shared print jobs keep their stable server ID when a local mirror is rebuilt with a different numeric ID',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  app.run('orders=[];printJobs=[];setAutoAccept(true)');loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
+  await app.run("shared.command({type:'createOrder',table:1,accountId:null,items:[{productId:1,quantity:1,adds:[],removes:[]}],quotedCents:2690})");
+  const id=app.run('orders[0].salonOrderId'),count=app.run('printJobs.length');
+  assert.ok(count);assert.ok(app.run('printJobs.every(j=>j.salonOrderId===orders[0].salonOrderId)'));
+  app.run("printJobs[0].status='Impressão confirmada';orders=[{id:1,channel:'Balcão',stage:5,items:[]}];stationMap.Lanches='Bar';lastApplied=-1;applySharedState()");
+  assert.equal(app.run('orders.length'),2);assert.equal(app.run('orders[1].salonOrderId'),id);assert.equal(app.run('orders[1].id'),2);
+  assert.equal(app.run('printJobs.length'),count);assert.ok(app.run('printJobs.every(j=>j.orderId===2&&j.salonOrderId===orders[1].salonOrderId)'));assert.equal(app.run('printJobs[0].status'),'Impressão confirmada');
+});
+
+test('a missing local print queue is recovered for a shared order still in production without repeating subsequent jobs',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  app.run('orders=[];printJobs=[];setAutoAccept(true)');loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
+  await app.run("shared.command({type:'createOrder',table:1,accountId:null,items:[{productId:1,quantity:1,adds:[],removes:[]}],quotedCents:2690})");
+  const count=app.run('printJobs.length');assert.ok(count);
+  app.run('printJobs=[];lastApplied=-1;applySharedState()');assert.equal(app.run('printJobs.length'),count);
+  app.run('lastApplied=-1;applySharedState()');assert.equal(app.run('printJobs.length'),count);
 });

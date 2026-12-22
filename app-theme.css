@@ -186,3 +186,8 @@ body:has(#nav) #nav button.primary{background:var(--blue)!important;color:#fff!i
  body:has(#nav)>header #storeControls summary{white-space:nowrap;font-size:11px;padding:4px 6px}
  body:has(#nav)>header #storeModeLabel{font-size:9px;line-height:1.2}
 }
+
+/* Clear operational exceptions, without relying on color alone. */
+.handoff-alert{color:#9c3410;font-weight:700;background:#fff1e6;border-radius:6px;padding:4px 6px}
+.kds-clock{display:inline-block;font-weight:800;font-variant-numeric:tabular-nums;background:#fff0e6;color:#974010;padding:6px 10px;border-radius:8px;margin:6px 0}
+.kds-card.late .kds-clock{background:#b42318;color:white}

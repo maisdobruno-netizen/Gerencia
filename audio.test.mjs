@@ -95,3 +95,34 @@ test('transcription failure pauses AI and preserves the existing cart',async()=>
   assert.equal(app.run('human'),true);assert.equal(app.run('basket[0].quantity'),2);
   assert.match(app.messages[0][1],/Peça ao cliente para repetir/);
 });
+
+test('daily paid-model allowance is separate from audio and meters only anonymous aggregates',async()=>{
+  const values=new Map(),storage={get:async key=>values.get(key),put:async(key,value)=>values.set(key,structuredClone(value))};
+  const actor=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{GERENCIA_CHAT_DAILY_LIMIT:'2'});
+  const reserve=()=>actor.fetch(new Request('https://quota/chat-reserve',{method:'POST'}));
+  assert.equal((await reserve()).status,200);
+  assert.equal((await reserve()).status,200);
+  assert.equal((await reserve()).status,429);
+  assert.equal((await actor.fetch(new Request('https://quota/audio-reserve'))).status,200);
+  for(const result of [{outcome:'success',elapsedMs:1200},{outcome:'failure',elapsedMs:1800}]){
+    assert.equal((await actor.fetch(new Request('https://quota/chat-result',{method:'POST',body:JSON.stringify({...result,customer:'never stored'})}))).status,200);
+  }
+  const meter=await(await actor.fetch(new Request('https://quota/usage'))).json();
+  assert.equal(meter.chatRequests,2);
+  assert.equal(meter.audioRequests,1);
+  assert.equal(meter.chatFailures,1);
+  assert.equal(meter.chatAverageLatencyMs,1500);
+  assert.equal(JSON.stringify([...values]).includes('never stored'),false);
+});
+test('shared account cap and unavailable analytics also protect text inference',async()=>{
+  const original=globalThis.fetch;
+  try{
+    const values=new Map(),storage={get:async key=>values.get(key),put:async(key,value)=>values.set(key,value)};
+    const actor=new AIQuota({storage:{...storage,transaction:fn=>fn(storage)}},{CF_ACCOUNT_ID:'test',CF_ANALYTICS_TOKEN:'test'});
+    globalThis.fetch=async()=>Response.json({data:{viewer:{accounts:[{aiInferenceAdaptiveGroups:[{sum:{totalNeurons:9800}}]}]}}});
+    assert.equal((await actor.fetch(new Request('https://quota/chat-reserve'))).status,429);
+    globalThis.fetch=async()=>Response.json({errors:[{message:'offline'}]});
+    await actor.fetch(new Request('https://quota/usage'));
+    assert.equal((await actor.fetch(new Request('https://quota/chat-reserve'))).status,503);
+  }finally{globalThis.fetch=original;}
+});

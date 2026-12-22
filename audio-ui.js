@@ -25,7 +25,7 @@ function cancelVoice(){
 }
 function voiceFailure(message){
   cancelVoice();voiceNote=message;
-  if(!human)toggleHuman();
+  if(typeof markHumanHandoff==='function')markHumanHandoff('Áudio não compreendido');else if(!human)toggleHuman();
   say('Sistema',message+' Atendimento encaminhado à equipe. O pedido foi preservado.');
   refreshChat();
 }
@@ -102,7 +102,10 @@ async function refreshVoiceUsage(){
   refreshChat();
 }
 function voiceUsageLabel(){
-  if(!voiceUsage||voiceUsage.accountNeurons===null)return '<small>Cota compartilhada: leitura indisponível. Consumo da conta não confirmado.</small>';
-  return '<small role="status" '+(voiceUsage.warning?'style="color:#b91c1c"':'')+'>'+esc((voiceUsage.warning?'Atenção: ':'')+Math.round(voiceUsage.accountNeurons/100)+'% da franquia diária compartilhada de IA. A leitura pode ter atraso.')+'</small>';
+  const usage=!voiceUsage||voiceUsage.accountNeurons===null
+    ? 'Cota compartilhada: leitura indisponível. Consumo da conta não confirmado.'
+    : (voiceUsage.warning?'Atenção: ':'')+Math.round(voiceUsage.accountNeurons/100)+'% da franquia diária compartilhada de IA. A leitura pode ter atraso.';
+  const metrics=Number.isInteger(voiceUsage?.chatRequests)?'<small>Modelo hoje: '+voiceUsage.chatRequests+'/'+voiceUsage.chatRequestLimit+' chamadas · '+voiceUsage.chatFailures+' falhas'+(voiceUsage.chatAverageLatencyMs!==null?' · '+(voiceUsage.chatAverageLatencyMs/1000).toFixed(1)+' s de resposta média':'')+'</small>':'';
+  return '<small role="status" '+(voiceUsage?.warning?'class="handoff-alert"':'')+'>'+esc(usage)+'</small>'+metrics;
 }
 setInterval(()=>{if(aiToken)refreshVoiceUsage();},60000);
