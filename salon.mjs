@@ -18,7 +18,7 @@ export function isStoreOpen(settings,now=Date.now()){
   const [start,end]=settings.hours[day], [prevStart,prevEnd]=settings.hours[(day+6)%7];
   return Boolean(start&&end&&time>=start&&(start>end||time<end)||prevStart&&prevEnd&&prevStart>prevEnd&&time<prevEnd);
 }
-export const emptySalon=()=>({version:0,initialized:false,menu:[],tableCount:6,accounts:[],orders:[],payments:[],nextNumber:1,autoAccept:true,preparationMinutes:20,acceptingOrders:true});
+export const emptySalon=()=>({version:0,orderConfigVersion:0,initialized:false,menu:[],tableCount:6,accounts:[],orders:[],payments:[],nextNumber:1,autoAccept:true,preparationMinutes:20,acceptingOrders:true});
 const activeAccount=(s,id)=>s.accounts.find(a=>a.id===id&&!a.closedAt)||fail('Esta conta já foi encerrada ou não existe.',409);
 const accountAt=(s,table)=>s.accounts.find(a=>!a.closedAt&&a.tables.includes(table));
 const validTable=(s,table)=>{if(!integer(table,1,s.tableCount))fail('Selecione uma mesa ativa.');return table;};
@@ -125,6 +125,7 @@ export function executeSalon(s,command,now=Date.now()){
     if(!s.acceptingOrders||!isStoreOpen(s.storeSettings,now))fail('A loja ou o salão está fechado para novos pedidos. Contas abertas continuam disponíveis.',409);
     const table=validTable(s,command.table);
     const items=salonCart(command.items,s.menu);
+    if(command.items.some((line,index)=>typeof line.name==='string'&&line.name!==items[index].name))fail('Um produto mudou de nome. Confira os itens e confirme novamente.',409);
     if(!integer(command.quotedCents,0,100000000)||command.quotedCents!==items.reduce((sum,item)=>sum+item.cents,0))fail('O preço ou as opções mudaram. Revise o pedido antes de enviar.',409);
     let account=accountAt(s,table);
     if(Object.hasOwn(command,'accountId')&&((command.accountId===null&&account)||(command.accountId!==null&&account?.id!==command.accountId)))fail('A conta da mesa mudou. Revise a mesa antes de enviar.',409);
@@ -224,20 +225,49 @@ export class SalonRoom{
   async fetch(request){
     const waiterOnly=new URL(request.url).searchParams.get('scope')==='waiter';
     if(request.method==='GET'){
-      const version=new URL(request.url).searchParams.get('version'),meta=await this.ctx.storage.get('state-meta');
-      if(meta&&version!==null&&Number(version)===meta.version)return json({unchanged:true,version:meta.version,...(meta.storeSettings?{storeOpen:isStoreOpen(meta.storeSettings)}:{})});
-      return json({state:publicState(await readState(this.ctx.storage),waiterOnly)});
+      const version=new URL(request.url).searchParams.get('version');
+      return this.ctx.storage.transaction(async storage=>{
+        const meta=await storage.get('state-meta');
+        if(meta&&version!==null&&Number(version)===meta.version)return json({unchanged:true,version:meta.version,...(meta.storeSettings?{storeOpen:isStoreOpen(meta.storeSettings)}:{})});
+        return json({state:publicState(await readState(storage),waiterOnly)});
+      });
     }
     let command;
     try{command=await request.json();}catch{return json({error:'Pedido inválido.'},400);}
-    if(!/^[a-zA-Z0-9-]{16,80}$/.test(command.requestId||'')||!integer(command.version,0,Number.MAX_SAFE_INTEGER))return json({error:'Identificador ou versão inválida.'},400);
+    if(!command||!(/^[a-zA-Z0-9-]{16,80}$/).test(command.requestId||'')||!integer(command.version,0,Number.MAX_SAFE_INTEGER))return json({error:'Identificador ou versão inválida.'},400);
+    const {requestId}=command;
     try{return await this.ctx.storage.transaction(async storage=>{
-      const saved=await storage.get('command:'+command.requestId),state=await readState(storage);
+      const key='command:'+requestId,saved=await storage.get(key),state=await readState(storage);
       const signature=JSON.stringify(command);
-      if(saved){if(saved.signature!==signature)fail('Identificador de operação já usado com outros dados.',409);return json({state:publicState(state,waiterOnly),result:saved.result,replayed:true});}
-      if(command.version!==state.version)return json({error:'Outra pessoa atualizou o salão. Confira os dados e tente novamente.',state:publicState(state,waiterOnly)},409);
-      const result=executeSalon(state,command);state.version++;state.updatedAt=Date.now();
-      await writeState(storage,state);await storage.put('command:'+command.requestId,{signature,result});return json({state:publicState(state,waiterOnly),result});
-    });}catch(error){return json({error:error.status?error.message:'Não foi possível salvar. Nenhuma alteração foi confirmada.'},error.status||500);}
+      // Record definitive rejection as well as success. A delayed retry must never
+      // turn a rejected action into a committed order or payment later.
+      if(saved){
+        if(saved.signature!==signature)return json({requestId,outcome:'conflict',error:'Identificador já utilizado com outros dados. Confira a operação no painel antes de continuar.'},409);
+        if(saved.status)return json({requestId,outcome:'rejected',error:saved.error,state:publicState(state,waiterOnly),replayed:true},saved.status);
+        return json({requestId,outcome:'committed',state:publicState(state,waiterOnly),result:saved.result,replayed:true});
+      }
+      const reject=async(error,status)=>{
+        await storage.put(key,{signature,status,error});
+        return json({requestId,outcome:'rejected',error,state:publicState(state,waiterOnly)},status);
+      };
+      // Parallel orders for different tables need not compete for the whole-room
+      // revision. Only rebase when the client explicitly identified the account
+      // and the ordering configuration is unchanged. All price/table checks are
+      // still executed against the current state; financial operations stay strict.
+      const sameConfig=integer(command.orderConfigVersion,0,state.version)&&command.orderConfigVersion===(state.orderConfigVersion??0);
+      const currentAccount=accountAt(state,command.table);
+      const safeParallelOrder=command.type==='createOrder'&&command.version<state.version&&sameConfig&&Object.hasOwn(command,'accountId')&&
+        (command.accountId===null?!currentAccount:Boolean(currentAccount&&currentAccount.id===command.accountId&&!currentAccount.paying));
+      if(command.version!==state.version&&!safeParallelOrder)return reject('Outra pessoa atualizou o salão. Confira os dados e tente novamente.',409);
+      const next=structuredClone(state);
+      let result;
+      try{result=executeSalon(next,command);}catch(error){
+        if(integer(error.status,400,499))return reject(error.message,error.status);
+        throw error;
+      }
+      next.version++;if(['bootstrap','catalog','storeSettings','configure'].includes(command.type))next.orderConfigVersion=next.version;next.updatedAt=Date.now();
+      await writeState(storage,next);await storage.put(key,{signature,result});
+      return json({requestId,outcome:'committed',state:publicState(next,waiterOnly),result});
+    });}catch{return json({requestId,outcome:'unknown',error:'Não foi possível confirmar a operação. Verifique o resultado antes de tentar novamente.'},500);}
   }
 }

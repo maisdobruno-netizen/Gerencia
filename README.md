@@ -84,3 +84,11 @@ Consulte [PLANO_MELHORIAS.md](PLANO_MELHORIAS.md) para os prompts, limites, crit
 - Para separar o garçom da chave administrativa, configure opcionalmente o Secret GERENCIA_WAITER_TOKEN com uma chave forte exclusiva de no mínimo 20 caracteres. Não divulgue no URL ou chat. Sem esse Secret, a chave de acesso original continua funcionando. A chave do garçom só acessa o salão; não pode publicar catálogo, mudar horário global, iniciar/concluir etapas de cozinha nem ler contas fechadas. Permite receber, servir e organizar mesas. O garçom não depende do binding de IA.
 - KDS mostra o prazo restante; o relógio de preparação começa quando o pedido é liberado à cozinha. Indicadores excluem lotes demonstrativos explícitos; outras vendas simuladas locais podem aparecer. Compras ainda não pagas/fechadas não compõem a frequência de retorno.
 - Validação automatizada: node --test *.test.mjs. A suíte utiliza mocks de serviços e testes de lógica/UI em Node; não valida hardware, WhatsApp, Machine, iFood, pagamentos reais nem a qualidade de um modelo ao vivo.
+
+### Estabilização do salão — piloto 3
+
+O cliente mantém o mesmo identificador e o mesmo conteúdo ao reconciliar uma operação sem recibo. Uma resposta HTTP de erro isolada não prova que a gravação não ocorreu. Somente recibos do salão com identificador correspondente podem liberar uma operação como confirmada ou definitivamente recusada. Se houver conflito de conteúdo no identificador, mantenha o bloqueio e confira o pedido/recebimento no painel.
+
+O servidor registra resultados e rejeições em uma transação. Pedidos concorrentes podem usar uma revisão anterior se a configuração de pedidos não mudou e a conta indicada continua compatível com a mesa; pagamentos e fechamento mantêm a verificação estrita de versão. A fila de impressão local usa o ID estável do salão. Não há garantia de impressão física, nem deduplicação de impressão entre navegadores independentes.
+
+Teste de regressão local: `node --test *.test.mjs` (126 testes). Inclui 40 pedidos concorrentes e 40 reenvios: exatamente 40 pedidos e R$ 1.316,00 de consumo fictício. Nenhum serviço externo foi chamado. Homologar com dois celulares, central, KDS e impressoras reais antes de produção; manter a sessão ao verificar uma operação pendente.

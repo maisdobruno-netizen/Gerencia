@@ -1346,3 +1346,23 @@ test('reloading the simulated chat recovers items and intervention state but not
   assert.equal(restored.run('pendingReviewId'),'');
   assert.match(restored.run('chat.at(-1).t'),/novo resumo/);
 });
+
+test('shared print jobs keep their stable server ID when a local mirror is rebuilt with a different numeric ID',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  app.run('orders=[];printJobs=[];setAutoAccept(true)');loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
+  await app.run("shared.command({type:'createOrder',table:1,accountId:null,items:[{productId:1,quantity:1,adds:[],removes:[]}],quotedCents:2690})");
+  const id=app.run('orders[0].salonOrderId'),count=app.run('printJobs.length');
+  assert.ok(count);assert.ok(app.run('printJobs.every(j=>j.salonOrderId===orders[0].salonOrderId)'));
+  app.run("printJobs[0].status='Impressão confirmada';orders=[{id:1,channel:'Balcão',stage:5,items:[]}];stationMap.Lanches='Bar';lastApplied=-1;applySharedState()");
+  assert.equal(app.run('orders.length'),2);assert.equal(app.run('orders[1].salonOrderId'),id);assert.equal(app.run('orders[1].id'),2);
+  assert.equal(app.run('printJobs.length'),count);assert.ok(app.run('printJobs.every(j=>j.orderId===2&&j.salonOrderId===orders[1].salonOrderId)'));assert.equal(app.run('printJobs[0].status'),'Impressão confirmada');
+});
+
+test('a missing local print queue is recovered for a shared order still in production without repeating subsequent jobs',async()=>{
+  const app=simulatedApp({SALON_ROOM:salonActorForBridge()});
+  app.run('orders=[];printJobs=[];setAutoAccept(true)');loadSalonBridge(app);await app.run('connectSharedSalon(aiToken)');
+  await app.run("shared.command({type:'createOrder',table:1,accountId:null,items:[{productId:1,quantity:1,adds:[],removes:[]}],quotedCents:2690})");
+  const count=app.run('printJobs.length');assert.ok(count);
+  app.run('printJobs=[];lastApplied=-1;applySharedState()');assert.equal(app.run('printJobs.length'),count);
+  app.run('lastApplied=-1;applySharedState()');assert.equal(app.run('printJobs.length'),count);
+});
