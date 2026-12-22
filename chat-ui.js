@@ -30,9 +30,11 @@ try{
   const saved=JSON.parse(localStorage.getItem('gerencia-store-settings'));
   if(typeof saved?.open==='boolean'&&typeof saved.message==='string'&&saved.message.trim())storeSettings={...storeSettings,...saved};
 }catch{}
+function storeMode(){return storeSettings.mode??(!storeSettings.open?'closed':storeSettings.scheduled?'auto':'open');}
 function storeIsOpen(){
-  if(!storeSettings.open)return false;
-  if(!storeSettings.scheduled)return true;
+  const mode=storeMode();
+  if(mode==='closed')return false;
+  if(mode==='open')return true;
   const clock=Object.fromEntries(storeClock.formatToParts(new Date()).map(({type,value})=>[type,value]));
   const day=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(clock.weekday);
   const now=clock.hour+':'+clock.minute;
@@ -44,12 +46,13 @@ function storeIsOpen(){
 function saveStoreSettings(open,form){
   const message=form.elements.closedMessage.value.trim();
   const radius=8;
-  const scheduled=form.elements.useHours.checked;
+  const mode=form.elements.storeMode?.value??(!open?'closed':form.elements.useHours?.checked?'auto':'open');
+  const scheduled=mode==='auto';
   const hours=storeDays.map((_,i)=>[form.elements['from'+i].value,form.elements['to'+i].value]);
   if(!message||message.length>1000){alert('Revise a mensagem de fechamento.');return;}
   if(hours.some(([start,end])=>Boolean(start)!==Boolean(end)||(start&&start===end))||
     (scheduled&&!hours.some(([start])=>start))){alert('Preencha abertura e fechamento dos dias de funcionamento. Deixe os dois campos vazios nos dias fechados.');return;}
-  const next={open,message,radius,scheduled,hours};
+  const next={open:mode!=='closed',mode,message,radius,scheduled,hours};
   try{localStorage.setItem('gerencia-store-settings',JSON.stringify(next));}
   catch{alert('Não foi possível salvar a configuração da loja.');return;}
   storeSettings=next;
@@ -61,6 +64,12 @@ function refreshStoreBadge(){
   if(!badge)return;
   const open=storeIsOpen();
   badge.textContent=open?'Loja aberta':'Loja fechada';
+  const detail=document.querySelector('#storeModeLabel');
+  if(detail){
+    const clock=Object.fromEntries(storeClock.formatToParts(new Date()).map(({type,value})=>[type,value]));
+    const today=storeSettings.hours[['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(clock.weekday)]||[];
+    detail.textContent=(storeMode()==='auto'?'Horário automático':storeMode()==='open'?'Aberta manualmente':'Fechada manualmente')+(today[0]?' · Hoje '+today[0]+'–'+today[1]:'');
+  }
   badge.className=open?'store-open':'store-closed';
 }
 function storeSettingsPanel(){
@@ -68,16 +77,15 @@ function storeSettingsPanel(){
     <form onsubmit="event.preventDefault();saveStoreSettings(storeSettings.open,this)">
       <label>Mensagem quando a loja estiver fechada<textarea name="closedMessage" maxlength="1000" required>${esc(storeSettings.message)}</textarea></label>
       <fieldset><legend>Horário de funcionamento</legend>
-        <label><input type="checkbox" name="useHours" ${storeSettings.scheduled?'checked':''}> Usar horário de funcionamento</label>
+        <label>Modo da loja<select name="storeMode">${[['open','Manter aberta'],['auto','Seguir horário de funcionamento'],['closed','Manter fechada']].map(([value,label])=>'<option value="'+value+'" '+(storeMode()===value?'selected':'')+'>'+label+'</option>').join('')}</select></label>
         ${storeDays.map((name,i)=>`<div class="store-hours"><span>${name}</span><input type="time" name="from${i}" aria-label="Abertura de ${name}" value="${esc(storeSettings.hours[i][0])}"><input type="time" name="to${i}" aria-label="Fechamento de ${name}" value="${esc(storeSettings.hours[i][1])}"></div>`).join('')}
       </fieldset>
       <fieldset><legend>Área de entrega</legend>
         <p>Raio máximo de entrega de 8 km</p><button type="button" onclick="tab='Frete';render()">Configurar valores do frete</button>
         <small>Distância em linha reta a partir do ponto da loja.</small>
       </fieldset>
-      <button type="submit">Salvar configurações</button>
-      <button type="button" class="primary" onclick="if(this.form.reportValidity())saveStoreSettings(!storeSettings.open,this.form)">${storeSettings.open?'Fechar manualmente':'Reativar loja'}</button>
-    </form></details>`;
+      <button type="submit" class="primary">Salvar e aplicar</button>
+    </form></details><small id="storeModeLabel" class="store-mode-label"></small>`;
 }
 let freightRates=[1090,1090,1290,1390,1590,1690,2500,2900];
 try{
@@ -135,7 +143,7 @@ function chatQuote(items=basket,requireDiscount=false){
   const subtotalCents=items.reduce((sum,item)=>sum+item.cents,0);
   const freightCents=channel==='Delivery'?(deliveryFreight(address,cep)??0):0;
   let discountCents=0;
-  try{discountCents=returnCouponDiscount(attachedReturnCoupon,customer,channel,subtotalCents,freightCents);}
+  try{discountCents=returnCouponDiscount(attachedReturnCoupon,chatCustomerIdentity(),channel,subtotalCents,freightCents);}
   catch(error){if(requireDiscount)throw error;}
   return {freightCents,discountCents,total:(subtotalCents+freightCents-discountCents+paymentFeeCents(channel,payment))/100};
 }
@@ -452,12 +460,12 @@ function finishChatOrder(){
     quote=chatQuote(items,true);
     const current=fingerprint(items,quote);
     if(current!==pendingFingerprint||!pending||question||!basket.length||!channel||missingDeliveryDetails()||missingPaymentDetails()){clearReview();say('Sistema','O pedido mudou. Confira o novo resumo antes de confirmar.');chatReview();return;}
-    if(attachedReturnCoupon)coupon=findReturnCoupon(attachedReturnCoupon,customer);
+    if(attachedReturnCoupon)coupon=findReturnCoupon(attachedReturnCoupon,chatCustomerIdentity());
     basket=items;
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
-  const order={id,channel,stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?deliveryAreaResult(address,cep)?.point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  const order={id,channel,stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(chatCustomerPhone()?{customerPhone:chatCustomerPhone()}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?deliveryAreaResult(address,cep)?.point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
@@ -802,7 +810,7 @@ function resetChatFreight(){
 function applyChatReturnCoupon(value) {
   if(aiBusy||confirmedChatOrderId!==null)return;
   const code=value.trim().toUpperCase();
-  try{findReturnCoupon(code,customer);}
+  try{findReturnCoupon(code,chatCustomerIdentity());}
   catch(error){say('Sistema',error.message);refreshChat();return;}
   attachedReturnCoupon=code;
   clearReview();
@@ -860,6 +868,20 @@ const demoContacts=[
   {name:'Rafael Dias',unread:true,seed:'Boa noite! Vocês entregam no meu bairro?'}
 ];
 const contactSessions=new Map();
+let chatCustomerPhones={};try{chatCustomerPhones=JSON.parse(localStorage.getItem('gerencia-chat-customer-phones')||'{}')||{};}catch{}
+function chatCustomerPhone(){return normalizeCustomerPhone(chatCustomerPhones[contactIndex]);}
+function chatCustomerIdentity(){const p=chatCustomerPhone();return p?'tel:'+p:customer;}
+function setChatCustomerPhone(phone){
+  if(aiBusy||pending||basket.length||confirmedChatOrderId!==null)throw Error('Encerre ou reinicie a conversa antes de mudar o cliente.');
+  const key=normalizeCustomerPhone(phone);if(!key)throw Error('Telefone inválido.');
+  if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==contactIndex&&p===key))throw Error('Este telefone já está associado a outra conversa de teste.');
+  localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify({...chatCustomerPhones,[contactIndex]:key}));
+  chatCustomerPhones[contactIndex]=key;
+  attachedReturnCoupon='';customer=customerProfile(key)?.name||customer;
+}
+function chatProfileControl(){
+  return '<button type="button" onclick="openCustomerProfile(chatCustomerPhone(),null,true)">'+(chatCustomerPhone()?'Ver cadastro · '+customerPhoneLabel(chatCustomerPhone()):'Identificar cliente')+'</button>';
+}
 let contactIndex=0,contactSearch='',unreadOnly=false,quickOpen=false;
 let quickReplies=['Olá! Como posso ajudar?','Pode me informar o CEP, a rua e o número?','Seu pedido está levando um pouco mais de tempo. Avisaremos assim que sair.'];
 try{
@@ -889,7 +911,7 @@ function selectBoardContact(index){
   const contact=demoContacts[index],saved=contactSessions.get(index);
   contact.unread=false;
   aiEpoch++;
-  customer=contact.name;
+  customer=(typeof customerProfile==='function'&&chatCustomerPhone()?customerProfile(chatCustomerPhone())?.name:'')||contact.name;
   ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
   if(!saved&&contact.seed)say('Cliente',contact.seed);
   boardChatDraft=saved?.draft??'';
@@ -926,7 +948,7 @@ function quickReplyPanel(){
 }
 function simulatedCustomerUpdates(name){
   return orders.flatMap(order=>{
-    const recipient=order.customer||(order.channel==='Delivery'?'Cliente teste':'');
+    const recipient=customerIdentity(order)||(!order.demoBatch&&order.channel==='Delivery'&&!order.customer?'Cliente teste':'');
     if(recipient!==name)return [];
     return (order.customerUpdates??[]).map(update=>({...update,orderId:order.id}));
   }).sort((first,second)=>first.at-second.at);
@@ -940,7 +962,7 @@ function chatView(savedDraft){
   const productScroll=document.querySelector('#manualCatalogRows')?.scrollTop||0;
   const locked=(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))?' disabled':'';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
-  const updates=simulatedCustomerUpdates(customer);
+  const updates=simulatedCustomerUpdates(chatCustomerIdentity());
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
@@ -955,7 +977,8 @@ function chatView(savedDraft){
       </div><div id="boardContactRows">${contactRows()}</div>
     </section><div class="board-thread">
     <div class="board-chat-contact">
-      <div><b>${esc(customer)}</b> ${customerBadge(customer)}<small>${human?'Atendimento humano':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
+      <div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
+      ${chatProfileControl()}
       ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
     </div>
     <div class="board-chat-tools">
@@ -972,13 +995,13 @@ function chatView(savedDraft){
     </div>
     <details class="board-cart" ${boardCartOpen?'open':''} ontoggle="boardCartOpen=this.open">
       <summary>${confirmedChatOrderId===null?'Carrinho':'Pedido #'+confirmedChatOrderId}</summary>
-      ${returnCouponPanel(customer)}${chatOrderPanel(locked)}
+      ${returnCouponPanel(chatCustomerIdentity())}${chatOrderPanel(locked)}
     </details></div></div>`;
   else target.innerHTML=`<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div>
   <div class="chat-grid">
     <article>
       <h3>Conversas</h3>
-      <p><b>${esc(customer)}</b> ${customerBadge(customer)}</p>
+      <p><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}</p>${chatProfileControl()}
       <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
@@ -986,14 +1009,14 @@ function chatView(savedDraft){
       ${autoAcceptControl()}
     </article>
     <article>
-      <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(customer)}<small>${human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
+      <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
       <div class="chat-log">${messages}${aiBusy?'<div class="bubble"><small>IA Prensa</small><div>Digitando…</div></div>':''}</div>
       ${typeof audioCompose==='function'?audioCompose():''}
       <input id="chatText" placeholder="Digite uma mensagem de teste…" value="${esc(draft)}"${locked} onkeydown="if(event.key==='Enter')chatSend()">
       <button class="primary" onclick="chatSend()"${locked}>${aiBusy?'Aguarde…':'Enviar como cliente'}</button>
       ${human?'<button onclick="humanReply()">Responder como atendente</button>':''}
     </article>
-    <article>${returnCouponPanel(customer)}${chatOrderPanel(locked)}</article>
+    <article>${returnCouponPanel(chatCustomerIdentity())}${chatOrderPanel(locked)}</article>
   </div>`;
   const productList=document.querySelector('#manualCatalogRows');
   if(productList)productList.scrollTop=productScroll;
