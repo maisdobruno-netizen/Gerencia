@@ -93,3 +93,37 @@ test('waiter settings can reduce empty grouped tables and show the exact new lay
   assert.match(app.root.innerHTML,/Mesa 2<\/b><small>Livre/);
   assert.doesNotMatch(app.root.innerHTML,/Mesa [456]<\/b>/);
 });
+
+test('settled table shows release action without zero-value charges; declining service confirmation keeps order active',async()=>{
+  const app=await fixture();
+  app.run('w.openTable(1);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');await app.run('w.checkout()');
+  await app.run("w.pay('Pix')");
+  assert.match(app.root.innerHTML,/Conta quitada/);
+  assert.match(app.root.innerHTML,/Encerrar conta e liberar mesa/);
+  assert.doesNotMatch(app.root.innerHTML,/Valor a receber \(R\$\)|w\.pay\(/);
+  app.run('w.map()');assert.match(app.root.innerHTML,/Quitada · liberar/);
+  app.run('w.openTable(1)');await app.run('w.checkout()');
+  app.run('confirm=()=>false');await app.run('w.closeAccount()');
+  assert.equal(app.run('currentBill().balance'),0);assert.equal(app.run('state().orders[0].stage'),2);
+  app.run('confirm=()=>true');await app.run('w.closeAccount()');
+  assert.match(app.root.innerHTML,/Mesa liberada/);
+  assert.match(app.root.innerHTML,/Mesa 1<\/b><small>Livre/);
+});
+test('waiter can reduce the layout with a paid legacy table after explicit service confirmation',async()=>{
+  const app=await fixture();
+  app.run('w.openTable(6);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');await app.run('w.checkout()');await app.run("w.pay('Pix')");
+  app.run("w.map();w.go('settings');confirm=()=>false");
+  const form="w.configure({elements:{count:{value:'3'},minutes:{value:'20'},auto:{checked:true},open:{checked:true}}})";
+  await app.run(form);assert.equal(app.run('state().tableCount'),6);
+  app.run('confirm=()=>true');await app.run(form);
+  assert.equal(app.run('state().tableCount'),3);assert.match(app.root.innerHTML,/Organização do salão salva/);
+  assert.doesNotMatch(app.root.innerHTML,/Mesa 6<\/b>/);
+});
+test('waiter final payment of served orders immediately returns to a free table',async()=>{
+  const app=await fixture();app.run('w.openTable(1);w.choose(1);w.saveItem()');await app.run('w.sendOrder()');
+  const id=app.run('state().orders[0].id');
+  await app.send({type:'stage',orderId:id,stage:3});await app.run('client.read()');await app.run('w.serve('+JSON.stringify(id)+')');
+  await app.run('w.checkout()');await app.run("w.pay('Pix')");
+  assert.match(app.root.innerHTML,/Mesa liberada/);
+  assert.match(app.root.innerHTML,/Mesa 1<\/b><small>Livre/);
+});

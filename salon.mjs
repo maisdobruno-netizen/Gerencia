@@ -26,6 +26,23 @@ export function bill(s,accountId){
   const items=lines.map(line=>({...line,paidCents:paid.get(line.id)||0,remainingCents:line.cents-(paid.get(line.id)||0)}));
   return {account,items,payments,totalCents:items.reduce((sum,item)=>sum+item.cents,0),paidCents:payments.reduce((sum,p)=>sum+p.amountCents,0),remainingCents:items.reduce((sum,item)=>sum+item.remainingCents,0)};
 }
+// Settlement and service are separate. Only an explicit confirmation of service
+// may complete a pending order when the waiter releases a paid table.
+const allServed=(s,id)=>accountOrders(s,id).every(order=>order.stage===5);
+function settleAccount(s,account,now,confirmServed=false){
+  const current=bill(s,account.id);
+  if(current.remainingCents!==0||current.paidCents!==current.totalCents)fail('Quite o saldo restante antes de liberar a mesa.',409);
+  const orders=accountOrders(s,account.id);
+  if(!allServed(s,account.id)&&confirmServed!==true)fail('Confirme que todos os pedidos foram servidos antes de liberar a mesa.',409);
+  for(const order of orders){
+    if(order.stage!==5){
+      order.stage=5;order.completedAt=now;order.servedConfirmedAtClosure=now;
+    }
+    order.tableClosedAt=now;
+  }
+  account.closedAt=now;account.paying=false;
+  return {closed:true};
+}
 export function salonCart(raw,menu){
   if(!Array.isArray(raw)||raw.length<1||raw.length>30)fail('Inclua de 1 a 30 itens no pedido.');
   return raw.map(line=>{
@@ -91,12 +108,18 @@ export function executeSalon(s,command,now=Date.now()){
     // Layout-only groups created during migration have no sales or receipts.
     const affected=s.accounts.filter(a=>!a.closedAt&&a.tables.some(t=>t>command.tableCount));
     const occupied=affected.filter(a=>accountOrders(s,a.id).length||s.payments.some(p=>p.accountId===a.id));
-    if(occupied.length){
-      const tables=[...new Set(occupied.flatMap(a=>a.tables.filter(t=>t>command.tableCount)))].sort((a,b)=>a-b);
+    const unsettled=occupied.filter(a=>{const b=bill(s,a.id);return b.remainingCents!==0||b.paidCents!==b.totalCents;});
+    if(unsettled.length){
+      const tables=[...new Set(unsettled.flatMap(a=>a.tables.filter(t=>t>command.tableCount)))].sort((a,b)=>a-b);
       fail('Comandas ainda abertas nas mesas: '+tables.join(', ')+'. Feche a conta ou transfira para uma mesa que ficará ativa.');
     }
-    // Only adjust groups without orders or payments; preserve all sales history.
-    for(const account of affected){
+    const confirmed=new Set(Array.isArray(command.confirmServedAccounts)?command.confirmServedAccounts:[]);
+    const pending=occupied.filter(a=>!allServed(s,a.id)&&!confirmed.has(a.id));
+    if(pending.length)fail('Contas quitadas nas mesas '+pending.flatMap(a=>a.tables).join(', ')+'. Confirme que seus pedidos foram servidos para liberar as mesas.',409);
+    // Close settled accounts, without deleting orders or receipts; empty groups
+    // can be resized normally. Validate all blockers before changing anything.
+    for(const account of occupied)settleAccount(s,account,now,confirmed.has(account.id));
+    for(const account of affected.filter(a=>!a.closedAt)){
       const remaining=account.tables.filter(t=>t<=command.tableCount);
       if(remaining.length)account.tables=remaining;
       else account.closedAt=now;
@@ -173,13 +196,15 @@ export function executeSalon(s,command,now=Date.now()){
     if(!integer(amount,1,current.remainingCents))fail('Confira o saldo antes de receber.',409);
     if(command.method==='Dinheiro'&&command.tenderedCents!==undefined&&!integer(command.tenderedCents,amount,100000000))fail('O dinheiro entregue é menor que o valor recebido.');
     const payment={id:crypto.randomUUID(),accountId:account.id,method:command.method,amountCents:amount,tenderedCents:command.method==='Dinheiro'?(command.tenderedCents??amount):amount,allocations,at:now};
-    payment.changeCents=payment.tenderedCents-amount;s.payments.push(payment);account.paying=true;return {paymentId:payment.id,amountCents:amount,changeCents:payment.changeCents};
+    payment.changeCents=payment.tenderedCents-amount;s.payments.push(payment);account.paying=true;
+    // The final payment releases the table immediately only if the waiter
+    // requests closure and all orders have already been served.
+    const closed=command.closeOnFullPayment===true&&amount===current.remainingCents&&allServed(s,account.id);
+    if(closed)settleAccount(s,account,now);
+    return {paymentId:payment.id,amountCents:amount,changeCents:payment.changeCents,...(closed?{closed:true}:{})};
   }
   if(type==='close'){
-    const current=bill(s,account.id);
-    if(current.remainingCents!==0)fail('Quite o saldo restante antes de liberar a mesa.',409);
-    if(accountOrders(s,account.id).some(order=>order.stage!==5))fail('Sirva todos os pedidos antes de liberar a mesa.',409);
-    account.closedAt=now;for(const order of accountOrders(s,account.id))order.tableClosedAt=now;return {closed:true};
+    return settleAccount(s,account,now,command.confirmServed===true);
   }
   fail('Operação não reconhecida.');
 }
