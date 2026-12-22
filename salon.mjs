@@ -8,6 +8,11 @@ const activeAccount=(s,id)=>s.accounts.find(a=>a.id===id&&!a.closedAt)||fail('Es
 const accountAt=(s,table)=>s.accounts.find(a=>!a.closedAt&&a.tables.includes(table));
 const validTable=(s,table)=>{if(!integer(table,1,s.tableCount))fail('Selecione uma mesa ativa.');return table;};
 const accountOrders=(s,id)=>s.orders.filter(o=>o.accountId===id);
+function salonCustomerPhone(value){
+  if(value===undefined||value==='')return '';
+  if(typeof value!=='string'||! /^[0-9 .-]+$/.test(value)||!/^\d{8,9}$/.test(value.replace(/\D/g,'')))fail('Informe o telefone sem DDD.');
+  return value.replace(/\D/g,'');
+}
 function newAccount(s,table,now){
   const account={id:crypto.randomUUID(),tables:[validTable(s,table)],people:1,customer:'',comanda:'',createdAt:now,paying:false};
   s.accounts.push(account);return account;
@@ -74,6 +79,7 @@ export function executeSalon(s,command,now=Date.now()){
       items.forEach((item,index)=>{if(!integer(source.items[index].cents,0,100000000))fail('Preço histórico inválido.');item.cents=source.items[index].cents;});
       const order=addOrder(s,account,items,source.createdAt||now,source.stage);
       order.legacyLocalId=source.id;
+      if(source.customerPhone){order.customerPhone=salonCustomerPhone(source.customerPhone);order.customer=clean(source.customer,80);}
       if(source.stage===5)order.completedAt=source.completedAt||now;
     }
     return {initialized:true};
@@ -92,10 +98,13 @@ export function executeSalon(s,command,now=Date.now()){
     if(!integer(command.quotedCents,0,100000000)||command.quotedCents!==items.reduce((sum,item)=>sum+item.cents,0))fail('O preço ou as opções mudaram. Revise o pedido antes de enviar.',409);
     let account=accountAt(s,table);
     if(Object.hasOwn(command,'accountId')&&((command.accountId===null&&account)||(command.accountId!==null&&account?.id!==command.accountId)))fail('A conta da mesa mudou. Revise a mesa antes de enviar.',409);
+    const phone=salonCustomerPhone(command.customerPhone);
     const isNew=!account;account??=newAccount(s,table,now);
     if(isNew&&command.comanda!==undefined)account.comanda=clean(command.comanda,40);
     if(isNew&&command.customer!==undefined)account.customer=clean(command.customer,80);
-    const order=addOrder(s,account,items,now);return {orderId:order.id,accountId:account.id,number:order.number};
+    const order=addOrder(s,account,items,now);
+    if(phone){order.customerPhone=phone;order.customer=clean(command.customer,80)||account.customer;}
+    return {orderId:order.id,accountId:account.id,number:order.number};
   }
   if(type==='stage'){
     const order=s.orders.find(o=>o.id===command.orderId)||fail('Pedido não encontrado.',404);
