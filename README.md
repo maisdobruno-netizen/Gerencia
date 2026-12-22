@@ -1,4 +1,4 @@
-# Gerência | Prensa Americana
+# robozeenho | Prensa Americana
 
 Protótipo operacional. Cardápio, pedidos e cupons permanecem locais no navegador; WhatsApp, Machine e impressoras de rede ainda não estão integrados.
 
@@ -18,7 +18,7 @@ O Worker interpreta a conversa, valida os itens e calcula os valores a partir do
 
 Para conectar o WhatsApp real, a integração precisa enviar a mensagem ao destinatário, verificar a assinatura do webhook da Meta, vincular o `button_reply` ao destinatário e ao resumo persistido e processar a confirmação uma única vez no servidor. O fluxo de demonstração permanece no navegador.
 
-No delivery, crédito e débito na maquininha somam R$ 2,00 uma vez por pedido, já no resumo de confirmação. Dinheiro é isento da taxa de retorno. Ao simular a solicitação da moto, o Gerência registra o aviso da maquininha no formato de `info_antes_aceite` da Machine. O pedido continua em **Pronto para entrega** até a coleta simulada.
+No delivery, crédito e débito na maquininha somam R$ 2,00 uma vez por pedido, já no resumo de confirmação. Dinheiro é isento da taxa de retorno. Ao simular a solicitação da moto, o robozeenho registra o aviso da maquininha no formato de `info_antes_aceite` da Machine. O pedido continua em **Pronto para entrega** até a coleta simulada.
 
 O perfil do cliente compara as compras concluídas nos últimos 28 dias com os 28 dias anteriores. Com menos de duas compras, o cliente aparece com ⭐. Com pelo menos três compras em uma dessas janelas, aparece com ❤️. A oferta só é agendada após uma entrega concluída se a janela anterior tiver pelo menos três pedidos e a contagem cair pelo menos 25%. Um cupom ainda válido ou agendado impede outro disparo para o mesmo cliente.
 
@@ -30,7 +30,7 @@ Para recuperar clientes que eram frequentes, o simulador considera o maior prazo
 
 1. No Portal do Desenvolvedor PagBank, copie o token da aba **Tokens** do ambiente Sandbox.
 2. No Worker **gerencia**, em **Settings → Variables and Secrets**, crie o Secret `PAGBANK_SANDBOX_TOKEN` com esse token de teste.
-3. Reconecte a chave do Gerência em **Atendimento**, selecione **Online via PagBank**, confira o resumo e confirme. O link abre o checkout hospedado pelo PagBank com Pix e crédito à vista. Habilite a variável `PAGBANK_DEBIT_ENABLED=true` quando o PagBank liberar débito no checkout.
+3. Reconecte a chave do robozeenho em **Atendimento**, selecione **Online via PagBank**, confira o resumo e confirme. O link abre o checkout hospedado pelo PagBank com Pix e crédito à vista. Habilite a variável `PAGBANK_DEBIT_ENABLED=true` quando o PagBank liberar débito no checkout.
 
 O Worker cria o checkout apenas no sandbox e usa a referência do resumo para impedir duplicatas. A rota `/api/pagbank/webhook` recebe notificações assinadas. A aprovação exige a referência certa e o valor integral capturado em reais. O simulador mantém o pedido aguardando e consulta a aprovação para liberar o aceite ou a cozinha, de acordo com o aceite automático escolhido. Trocas de bebida com o mesmo valor seguem disponíveis, e alterações de valor requerem ajuste da cobrança. Passos de homologação e produção ficam separados deste piloto.
 
@@ -53,7 +53,7 @@ Testes: `node --test salon.test.mjs salon-ui.test.mjs audio.test.mjs order-ai.te
 
 ## Garçom, mesas e contas compartilhadas
 
-Abra `/garcom` no celular ou tablet. No primeiro uso, vá a **Salão** no painel principal e conecte a chave existente do Gerência. O painel publica o cardápio ativo e importa as mesas/pedidos locais ainda em aberto, mantendo IDs locais e preços históricos. Use **Publicar cardápio atual no salão** após alterar produtos/preços; pedidos confirmados preservam seus valores. Em cada aparelho, a chave fica apenas em memória, sem URL, código-fonte ou armazenamento persistente. A mesma chave de teste permite todas as funções do módulo; permissões individuais por funcionário ainda não existem.
+Abra `/garcom` no celular ou tablet. No primeiro uso, vá a **Salão** no painel principal e conecte a chave existente do robozeenho. O painel publica o cardápio ativo e importa as mesas/pedidos locais ainda em aberto, mantendo IDs locais e preços históricos. Use **Publicar cardápio atual no salão** após alterar produtos/preços; pedidos confirmados preservam seus valores. Em cada aparelho, a chave fica apenas em memória, sem URL, código-fonte ou armazenamento persistente. A mesma chave de teste permite todas as funções do módulo; permissões individuais por funcionário ainda não existem.
 
 O módulo inclui mapa e busca, livres/ocupadas/em pagamento, comandas, categorias e produtos, adicionais com quantidade, retiradas, observações, revisão/edição do rascunho, novas rodadas na mesma mesa, identificação opcional do cliente/comanda, pessoas, pedidos e confirmação de serviço, conferência imprimível, união de mesas livres, transferência da conta, divisão por pessoas ou por item, pagamentos parciais e mistos em Pix/dinheiro/crédito/débito, troco e fechamento. Confirmados os itens, altere a operação com novas rodadas. As alterações locais de bebidas ficam bloqueadas para pedidos compartilhados para preservar o servidor.
 
