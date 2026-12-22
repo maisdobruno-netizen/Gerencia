@@ -1,6 +1,7 @@
 let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false;
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
+let handoffReason='',handoffAt=0,handoffOnly=false;
 try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
 function setAutoAccept(enabled){
   try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
@@ -53,11 +54,15 @@ function saveStoreSettings(open,form){
   if(hours.some(([start,end])=>Boolean(start)!==Boolean(end)||(start&&start===end))||
     (scheduled&&!hours.some(([start])=>start))){alert('Preencha abertura e fechamento dos dias de funcionamento. Deixe os dois campos vazios nos dias fechados.');return;}
   const next={open:mode!=='closed',mode,message,radius,scheduled,hours};
+  if(typeof syncStoreSettings==='function')return syncStoreSettings(next);
+  return applyStoreSettings(next);
+}
+function applyStoreSettings(next,refresh=true){
   try{localStorage.setItem('gerencia-store-settings',JSON.stringify(next));}
   catch{alert('Não foi possível salvar a configuração da loja.');return;}
   storeSettings=next;
   if(!storeIsOpen()){aiEpoch++;aiBusy=false;clearReview();}
-  render();
+  if(refresh)render();
 }
 function refreshStoreBadge(){
   const badge=document.querySelector('#storeStatus');
@@ -156,8 +161,8 @@ const knownAliases={
   11:['Fanta Uva','fanta de uva','fanta','refrigerante de uva'],12:['Fanta Laranja','fanta de laranja','fanta','refrigerante de laranja'],
   13:['Sprite','refrigerante de limão'],14:['Guaraná','refrigerante de guaraná']
 };
-function activeCatalog(){
-  return menu.filter(p=>p.active&&Number.isFinite(p.price)&&p.price>=0).map(p=>({
+function activeCatalog(source=menu){
+  return source.filter(p=>p.active&&Number.isFinite(p.price)&&p.price>=0).map(p=>({
     id:p.id,name:p.name,category:p.category,priceCents:Math.round(p.price*100),ingredients:p.ingredients,description:p.description,portion:p.portion,allergens:p.allergens,
     additions:(p.additions||'').split(';').map(s=>s.split('|')).filter(a=>a.length===2&&a[0].trim()&&a[1].trim()&&Number.isFinite(Number(a[1]))&&Number(a[1])>=0).map(([name,price])=>({name:name.trim(),cents:Math.round(Number(price)*100)})),
     removals:(p.removals||'').split(';').map(s=>s.trim()).filter(Boolean),
@@ -468,7 +473,7 @@ function finishChatOrder(){
   const order={id,channel,stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(chatCustomerPhone()?{customerPhone:chatCustomerPhone()}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?deliveryAreaResult(address,cep)?.point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order.freightDiscountCents=quote.discountCents;coupon.redeemedOrderId=id;}
-  if(order.stage===2)recordOrderUpdate(order,'preparing');
+  if(order.stage===2){markPreparationStart(order);recordOrderUpdate(order,'preparing');}
   orders.push(order);
   try{localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}
   catch{
@@ -486,18 +491,23 @@ function finishChatOrder(){
 function resetChat(){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
   manualCategory='';manualSearch='';
-  chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
+  chat=[];basket=[];human=false;handoffReason='';handoffAt=0;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
+}
+function markHumanHandoff(reason){
+  if(!human){human=true;clearReview();}
+  if(!handoffAt)handoffAt=Date.now();
+  handoffReason=reason;
 }
 function toggleHuman(){
   if(typeof cancelVoice==='function'&&voiceBusy())cancelVoice();
-  aiEpoch++;aiBusy=false;human=!human;clearReview();
+  aiEpoch++;aiBusy=false;human=!human;clearReview();handoffReason='';handoffAt=0;
   say('Sistema',human?'Atendimento humano assumido. A IA foi pausada.':'Atendimento devolvido à IA.');
   refreshChat();
 }
 function humanReply(){
   if(!human)return;
   const e=document.querySelector('#chatText'),t=e?.value.trim();if(!t)return;
-  e.value='';say('Atendente',t);refreshChat();
+  e.value='';say('Atendente',t);handoffReason='';handoffAt=0;refreshChat();
 }
 async function checkAi(token=aiToken){
   if(aiStatusBusy)return;
@@ -533,7 +543,7 @@ async function chatSend(message,source='text'){
     say('Cliente',t);
     if(/(?:reclama|pedido errado|veio errado|faltou|faltando|não chegou|nao chegou|não recebi|nao recebi|quero reclamar)/i.test(t)){
       setCouponComplaint(confirmedChatOrderId,true);
-      if(!human)toggleHuman();
+      markHumanHandoff('Reclamação');
       say('Sistema','Reclamação sinalizada para a equipe. Ofertas automáticas suspensas até a resolução.');
       refreshChat();return;
     }
@@ -559,7 +569,10 @@ async function chatSend(message,source='text'){
     applyChatReturnCoupon(couponMatch[1]);
     return;
   }
-  if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){alert('Conecte o Workers AI para testar o atendimento inteligente.');return;}
+  if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){
+    if(e)e.value='';say('Cliente',t);markHumanHandoff('IA desconectada');
+    say('Sistema','IA desconectada. A conversa foi encaminhada à equipe.');refreshChat();return;
+  }
   if(e)e.value='';
   say('Cliente',t);
   if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
@@ -581,12 +594,12 @@ async function chatSend(message,source='text'){
     if(epoch!==aiEpoch||human)return;
     if(!r.ok){
       if(r.status===401){aiToken='';if(aiStatus)aiStatus.authenticated=false;}
-      throw Error(({daily_limit:'Limite diário de teste atingido. Atendimento manual disponível.',unauthorized:'Acesso expirado ou chave incorreta. Reconecte a IA.',not_configured:'A IA não está configurada na Cloudflare.',invalid_request:'Revise o cadastro do cardápio ou tente uma mensagem menor.',ai_unavailable:'A IA não conseguiu interpretar a mensagem agora. Tente novamente.'})[result.error]||'Serviço de IA indisponível.');
+      throw Error(({daily_limit:'Limite diário de IA atingido.',quota_unavailable:'Não foi possível verificar o limite de IA.',unauthorized:'Acesso expirado ou chave incorreta. Reconecte a IA.',not_configured:'A IA não está configurada na Cloudflare.',invalid_request:'Revise o cadastro do cardápio ou tente uma mensagem menor.',ai_unavailable:'A IA não conseguiu interpretar a mensagem agora. Tente novamente.'})[result.error]||'Serviço de IA indisponível.');
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';payment=result.payment;question=result.question;checkout=!!result.checkout;
-    if(result.next==='human'){human=true;}
+    if(result.next==='human'){markHumanHandoff(result.intent==='allergy'?'Alergia ou restrição':'Cliente solicitou atendimento');}
     if(result.next==='cancel')pendingCancel=true;
     if(result.reply&&!(result.next==='review'&&channel==='Delivery'))say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
     aiBusy=false;
@@ -594,7 +607,8 @@ async function chatSend(message,source='text'){
   }catch(err){
     if(epoch!==aiEpoch)return;
     aiError=err.name==='AbortError'?'A resposta demorou demais. Tente novamente.':err.message;
-    say('Sistema',aiError+' Nenhum pedido foi confirmado.');
+    markHumanHandoff('Falha ou limite da IA');
+    say('Sistema',aiError+' Atendimento encaminhado à equipe. O pedido foi preservado e não foi confirmado.');
   }finally{
     if(epoch===aiEpoch){aiBusy=false;refreshChat();}
   }
@@ -890,12 +904,13 @@ try{
 }catch{}
 function contactRows(){
   const search=manualSearchKey(contactSearch);
-  const rows=demoContacts.map((entry,index)=>{
-    if((unreadOnly&&!entry.unread)||!manualSearchKey(entry.name).includes(search))return '';
-    const session=contactSessions.get(index);
+  const sessionFor=index=>index===contactIndex?{handoffReason,handoffAt}:contactSessions.get(index);
+  const sorted=demoContacts.map((entry,index)=>({entry,index,session:sessionFor(index)})).sort((a,b)=>Number(Boolean(b.session?.handoffReason))-Number(Boolean(a.session?.handoffReason))||((a.session?.handoffAt||0)-(b.session?.handoffAt||0)));
+  const rows=sorted.map(({entry,index,session})=>{
+    if((unreadOnly&&!entry.unread)||(handoffOnly&&!session?.handoffReason)||!manualSearchKey(entry.name).includes(search))return '';
     const preview=index===contactIndex?chat.at(-1)?.t:session?.chat.at(-1)?.t;
     return '<button class="board-person '+(index===contactIndex?'current':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
-      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
+      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+(session?.handoffReason?'<small class="handoff-alert">Aguardando equipe: '+esc(session.handoffReason)+'</small>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
   }).join('');
   return rows||'<p>Nenhuma conversa encontrada.</p>';
 }
@@ -906,13 +921,13 @@ function filterBoardContacts(search){
 }
 function selectBoardContact(index){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
-  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
+  contactSessions.set(contactIndex,{chat,basket,pending,human,handoffReason,handoffAt,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
   const contact=demoContacts[index],saved=contactSessions.get(index);
   contact.unread=false;
   aiEpoch++;
   customer=(typeof customerProfile==='function'&&chatCustomerPhone()?customerProfile(chatCustomerPhone())?.name:'')||contact.name;
-  ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  ({chat=[],basket=[],pending=false,human=false,handoffReason='',handoffAt=0,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
   if(!saved&&contact.seed)say('Cliente',contact.seed);
   boardChatDraft=saved?.draft??'';
   quickOpen=false;
@@ -953,11 +968,44 @@ function simulatedCustomerUpdates(name){
     return (order.customerUpdates??[]).map(update=>({...update,orderId:order.id}));
   }).sort((first,second)=>first.at-second.at);
 }
+// Keep simulated conversations through a reload of the same tab, without credentials
+// or a reusable confirmation button. Live WhatsApp history requires server persistence.
+const simulationSessionKey='robozeenho-chat-session-v2';
+let simulationRestored=false;
+function rememberSimulatedChat(draft=''){
+  try{
+    const sessions=new Map(contactSessions);
+    sessions.set(contactIndex,{chat,basket,pending,human,handoffReason,handoffAt,address,cep,payment,channel,checkout,question,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft});
+    sessionStorage.setItem(simulationSessionKey,JSON.stringify({contactIndex,sessions:[...sessions]}));
+  }catch{/* the simulator still works without session storage */}
+}
+function restoreSimulatedChat(){
+  if(simulationRestored)return;
+  simulationRestored=true;
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(simulationSessionKey)||'null');
+    if(!saved||!Array.isArray(saved.sessions)||!demoContacts[saved.contactIndex])return;
+    for(const [index,session] of saved.sessions){
+      if(!demoContacts[index]||!session||!Array.isArray(session.chat)||!Array.isArray(session.basket))continue;
+      const wasPending=session.pending===true;
+      session.pending=false;session.pendingReviewId='';session.pendingFingerprint='';session.pendingCancel=false;
+      if(session.confirmedChatOrderId!==null&&!orders.some(o=>o.id===session.confirmedChatOrderId))session.confirmedChatOrderId=null;
+      if(wasPending)session.chat.push({w:'Sistema',t:'Rascunho recuperado. Revise o pedido e gere um novo resumo antes de confirmar.'});
+      contactSessions.set(index,session);
+    }
+    const index=saved.contactIndex,session=contactSessions.get(index);
+    if(!session)return;
+    contactIndex=index;customer=customerProfile(chatCustomerPhone())?.name||demoContacts[index].name;
+    ({chat=[],basket=[],human=false,handoffReason='',handoffAt=0,address='',cep='',payment='',channel='',checkout=false,question='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=session);
+    boardChatDraft=session.draft||'';clearReview();
+  }catch{/* ignore corrupt or unavailable local draft */}
+}
 function chatView(savedDraft){
+  restoreSimulatedChat();
   const compact=tab==='Pedidos';
   const target=compact?document.querySelector('#boardChat'):screen;
   if(!target)return;
-  const draft=savedDraft??document.querySelector('#chatText')?.value??'';
+  const draft=savedDraft??document.querySelector('#chatText')?.value??boardChatDraft??'';
   const toolsOpen=compact&&Boolean(document.querySelector('.board-chat-tools details')?.open);
   const productScroll=document.querySelector('#manualCatalogRows')?.scrollTop||0;
   const locked=(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))?' disabled':'';
@@ -972,8 +1020,9 @@ function chatView(savedDraft){
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
       <h3>Contatos</h3><input type="search" aria-label="Buscar contato" placeholder="Buscar contato" value="${esc(contactSearch)}" oninput="filterBoardContacts(this.value)">
       <div role="group" aria-label="Filtrar conversas">
-        <button aria-pressed="${!unreadOnly}" onclick="unreadOnly=false;chatView()">Todas</button>
-        <button aria-pressed="${unreadOnly}" onclick="unreadOnly=true;chatView()">Não lidas ${demoContacts.filter(entry=>entry.unread).length}</button>
+        <button aria-pressed="${!unreadOnly&&!handoffOnly}" onclick="unreadOnly=false;handoffOnly=false;chatView()">Todas</button>
+        <button aria-pressed="${unreadOnly}" onclick="unreadOnly=true;handoffOnly=false;chatView()">Não lidas ${demoContacts.filter(entry=>entry.unread).length}</button>
+        <button aria-pressed="${handoffOnly}" onclick="unreadOnly=false;handoffOnly=true;chatView()">Aguardando equipe ${demoContacts.filter((_,i)=>i===contactIndex?handoffReason:contactSessions.get(i)?.handoffReason).length}</button>
       </div><div id="boardContactRows">${contactRows()}</div>
     </section><div class="board-thread">
     <div class="board-chat-contact">
@@ -1002,7 +1051,7 @@ function chatView(savedDraft){
     <article>
       <h3>Conversas</h3>
       <p><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}</p>${chatProfileControl()}
-      <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>
+      <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>${handoffReason?'<p class="handoff-alert" role="alert">'+esc(handoffReason)+'</p>':''}
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <button onclick="resetChat()"${locked}>Nova conversa de teste</button>
@@ -1022,6 +1071,7 @@ function chatView(savedDraft){
   if(productList)productList.scrollTop=productScroll;
   const log=document.querySelector('.chat-log');
   if(log)log.scrollTop=log.scrollHeight;
+  rememberSimulatedChat(draft);
   if(aiStatus===null&&!aiStatusBusy)checkAi();
 }
 

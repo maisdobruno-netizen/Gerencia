@@ -7,29 +7,30 @@ export { PagBankCheckout } from './pagbank.mjs';
 
 const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
 const MODEL = '@cf/openai/gpt-oss-120b';
-const REVISION = 'delivery-card-reader-1';
+const REVISION = 'pilot-reliability-2';
 const COMPARISON_KEY = 'compare:prensa-catalog-v1';
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
 const configured = env => Boolean(env.AI && env.AI_QUOTA && typeof env.GERENCIA_AI_TOKEN === 'string' && env.GERENCIA_AI_TOKEN.length >= 20);
-async function authorized(request, env) {
+async function validBearer(request, secret) {
   const token = request.headers.get('authorization') || '';
-  if (!configured(env) || token.length > 300 || !token.startsWith('Bearer ')) return false;
+  if(typeof secret!=='string'||secret.length<20||token.length>300||!token.startsWith('Bearer '))return false;
   const hash = value => crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   const a = new Uint8Array(await hash(token.slice(7)));
-  const b = new Uint8Array(await hash(env.GERENCIA_AI_TOKEN));
+  const b = new Uint8Array(await hash(secret));
   let diff = 0;
   for (let i=0;i<a.length;i++) diff |= a[i]^b[i];
   return diff === 0;
 }
+const authorized=(request,env)=>configured(env)?validBearer(request,env.GERENCIA_AI_TOKEN):false;
 const getQuota = env => env.AI_QUOTA.get(env.AI_QUOTA.idFromName('prensa-demo-global'));
 
 export class AIQuota {
   constructor(ctx,env) {this.ctx=ctx;this.env=env;}
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    if(path==='/audio-reserve'||path==='/usage')return audioQuotaFetch(this,request);
+    if(['/audio-reserve','/usage','/chat-reserve','/chat-result'].includes(path))return audioQuotaFetch(this,request);
     const comparison = path==='/compare';
     if(path!=='/probe' && !comparison)return new Response(null,{status:404});
     const probeKey = comparison ? COMPARISON_KEY : path+':'+REVISION;
@@ -251,13 +252,25 @@ export default {
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if(url.pathname.startsWith('/api/salon/')){
       if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origem não autorizada.'},403);
-      if(!await authorized(request,env))return json({error:'Conecte a chave de acesso do robozeenho.'},401);
+      // The waiter works even if the AI binding is unavailable. Optional dedicated key is salon-only.
+      const admin=await validBearer(request,env.GERENCIA_AI_TOKEN);
+      const waiter=!admin&&await validBearer(request,env.GERENCIA_WAITER_TOKEN);
+      if(!admin&&!waiter)return json({error:'Conecte a chave de acesso do robozeenho.'},401);
       if(!env.SALON_ROOM)return json({error:'O salão compartilhado ainda não foi publicado.'},503);
       const room=env.SALON_ROOM.get(env.SALON_ROOM.idFromName('prensa-salon-v1'));
-      if(url.pathname==='/api/salon/state'&&request.method==='GET')return room.fetch('https://salon.internal/state'+url.search);
+      if(url.pathname==='/api/salon/state'&&request.method==='GET'){
+        const params=new URLSearchParams();
+        if(url.searchParams.has('version'))params.set('version',url.searchParams.get('version'));
+        if(waiter)params.set('scope','waiter');
+        return room.fetch('https://salon.internal/state?'+params);
+      }
       if(url.pathname==='/api/salon/command'&&request.method==='POST'){
         let body;try{body=await boundedText(request,600000);}catch{return json({error:'Pedido muito grande ou inválido.'},400);}
-        return room.fetch('https://salon.internal/command',{method:'POST',body});
+        if(waiter){
+          let action;try{action=JSON.parse(body);}catch{return json({error:'Pedido inválido.'},400);}
+          if(!action||!['createOrder','configure','labels','requestBill','transfer','join','pay','close','stage'].includes(action.type)||action.type==='stage'&&action.stage!==5)return json({error:'Esta operação precisa do painel principal.'},403);
+        }
+        return room.fetch('https://salon.internal/command'+(waiter?'?scope=waiter':''),{method:'POST',body});
       }
       return json({error:'not_found'},404);
     }
@@ -279,7 +292,7 @@ export default {
       const check=url.searchParams.get('check');
       if(check==='cart') status.cartCheck=checkCartFlow();
       if(check==='delivery') status.deliveryCheck=checkCartFlow(true);
-      if((check==='model' || check==='compare') && available) {
+      if((check==='model' || check==='compare') && available && status.authenticated) {
         const comparison=check==='compare';
         const key=comparison?'comparison':'modelCheck';
         try {
@@ -303,7 +316,15 @@ export default {
     try {
       const known=knownTurn(context);
       if(known)return json({...known,model:MODEL});
+      // Deterministic turns remain available even when the model allowance is exhausted.
+      const quota=getQuota(env);
+      let reservation;
+      try{reservation=await quota.fetch('https://quota.internal/chat-reserve',{method:'POST'});}catch{return json({error:'quota_unavailable'},503);}
+      if(!reservation.ok)return json({error:reservation.status===429?'daily_limit':'quota_unavailable'},reservation.status===429?429:503);
+      const started=Date.now();
       const {result,error}=await modelTurn(env,context);
+      const outcome=error?'failure':result.next==='human'?'human':result.next==='clarify'?'clarify':'success';
+      try{await quota.fetch('https://quota.internal/chat-result',{method:'POST',body:JSON.stringify({outcome,elapsedMs:Date.now()-started})});}catch{/* the validated order response must survive telemetry failure */}
       if(error==='provider') return json({error:'ai_unavailable'},502);
       if(error) return json({cart:context.cart,channel:context.channel,address:context.address,cep:context.cep,payment:context.payment,question:context.question||'general',checkout:context.checkout,intent:'clarify',focus:[],next:'clarify',changed:false,reply:'Mantive seu pedido como estava. Pode dizer de outro jeito o que você quer fazer agora?',model:MODEL});
       return json({...result,model:MODEL});

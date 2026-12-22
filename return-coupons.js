@@ -16,8 +16,11 @@ const inactivityMinimum=14*dayMs;
 const couponDateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
 let returnCouponTimer;
 
+function completedPurchase(order){
+  return order.stage===5&&!order.demoBatch&&(order.channel!=='Mesa'||Number.isFinite(order.tableClosedAt))&&(!order.onlinePaymentId||order.onlineStatus==='paid');
+}
 function customerFrequency(customerName,now=Date.now(),history=orders) {
-  const purchaseHistory=history.filter(order=>matchesCustomer(order,customerName) && order.stage===5);
+  const purchaseHistory=history.filter(order=>matchesCustomer(order,customerName) && completedPurchase(order));
   const recentStart=now-28*dayMs;
   const previousStart=recentStart-28*dayMs;
   const recent=purchaseHistory.filter(order=>order.completedAt>=recentStart && order.completedAt<=now).length;
@@ -28,7 +31,7 @@ function customerFrequency(customerName,now=Date.now(),history=orders) {
 }
 
 function inactivityProfile(customerName,now=Date.now(),history=orders) {
-  const completed=history.filter(order=>matchesCustomer(order,customerName) && order.stage===5 &&
+  const completed=history.filter(order=>matchesCustomer(order,customerName) && completedPurchase(order) &&
     Number.isFinite(order.completedAt) && order.completedAt<=now).sort((a,b)=>a.completedAt-b.completedAt);
   const last=completed.at(-1);
   if(!last || customerFrequency(customerName,last.completedAt,history).segment!=='frequent') return null;
@@ -77,8 +80,8 @@ function setCouponComplaint(id,pending){
 function completeOrder(order,now=Date.now(),history=orders) {
   if(!Number.isFinite(order.completedAt)) order.completedAt=now;
   now=order.completedAt;
-  if(order.channel!=='Delivery' || order.stage!==5 || !customerIdentity(order) || order.returnCoupon) return;
-  const purchases=history.filter(other=>matchesCustomer(other,customerIdentity(order))&&other.stage===5&&Number.isFinite(other.completedAt)&&other.completedAt<=now);
+  if(order.channel!=='Delivery' || !completedPurchase(order) || !customerIdentity(order) || order.returnCoupon) return;
+  const purchases=history.filter(other=>matchesCustomer(other,customerIdentity(order))&&completedPurchase(other)&&Number.isFinite(other.completedAt)&&other.completedAt<=now);
   if(hasPendingComplaint(customerIdentity(order),history)||(purchases.length!==1&&!customerFrequency(customerIdentity(order),now,history).slowing)) return;
   const active=history.some(other=>matchesCustomer(other,customerIdentity(order)) &&
     orderCoupons(other).some(coupon=>!coupon.redeemedOrderId&&(!coupon.sentAt || coupon.expiresAt>now)));
@@ -99,7 +102,7 @@ function processReturnCoupons(now=Date.now()) {
   const before=JSON.stringify(latest);
   // Reconcile recent completed deliveries from versions that omitted first-purchase offers.
   for(const order of latest){
-    if(!order.demoBatch&&order.stage===5&&order.channel==='Delivery'&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&now-order.completedAt<=returnOffer.validityMs){
+    if(completedPurchase(order)&&order.channel==='Delivery'&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&now-order.completedAt<=returnOffer.validityMs){
       completeOrder(order,order.completedAt,latest);
       if(order.customer&&now>=order.completedAt+returnOffer.delayMs){
         order.customerUpdates??=[];

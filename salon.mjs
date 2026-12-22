@@ -3,6 +3,21 @@ const clean=(v,n=120)=>typeof v==='string'?v.trim().slice(0,n):'';
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const fail=(message,status=400)=>{const error=new Error(message);error.status=status;throw error;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+const saoPauloClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export function validateStoreSettings(raw){
+  if(!raw||!['open','closed','auto'].includes(raw.mode)||typeof raw.message!=='string'||!raw.message.trim()||raw.message.length>1000||!Array.isArray(raw.hours)||raw.hours.length!==7)fail('Confira o horário e a mensagem da loja.');
+  const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if(raw.hours.some(pair=>!Array.isArray(pair)||pair.length!==2||!pair.every(v=>v===''||typeof v==='string'&&validTime.test(v))||Boolean(pair[0])!==Boolean(pair[1])||(pair[0]&&pair[0]===pair[1]))||(raw.mode==='auto'&&!raw.hours.some(pair=>pair[0])))fail('Confira os horários de funcionamento.');
+  return {open:raw.mode!=='closed',mode:raw.mode,message:raw.message.trim(),radius:8,scheduled:raw.mode==='auto',hours:raw.hours.map(pair=>pair.slice())};
+}
+export function isStoreOpen(settings,now=Date.now()){
+  if(!settings||settings.mode==='open')return true;
+  if(settings.mode==='closed')return false;
+  const clock=Object.fromEntries(saoPauloClock.formatToParts(now).map(({type,value})=>[type,value]));
+  const day=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(clock.weekday),time=clock.hour+':'+clock.minute;
+  const [start,end]=settings.hours[day], [prevStart,prevEnd]=settings.hours[(day+6)%7];
+  return Boolean(start&&end&&time>=start&&(start>end||time<end)||prevStart&&prevEnd&&prevStart>prevEnd&&time<prevEnd);
+}
 export const emptySalon=()=>({version:0,initialized:false,menu:[],tableCount:6,accounts:[],orders:[],payments:[],nextNumber:1,autoAccept:true,preparationMinutes:20,acceptingOrders:true});
 const activeAccount=(s,id)=>s.accounts.find(a=>a.id===id&&!a.closedAt)||fail('Esta conta já foi encerrada ou não existe.',409);
 const accountAt=(s,table)=>s.accounts.find(a=>!a.closedAt&&a.tables.includes(table));
@@ -46,11 +61,12 @@ export function salonCart(raw,menu){
   });
 }
 function catalog(raw){
-  try{return validateCatalog(raw);}catch{fail('Confira o cardápio. Produtos e opções precisam estar cadastrados.');}
+  try{return Array.isArray(raw)&&raw.length===0?[]:validateCatalog(raw);}catch{fail('Confira o cardápio. Produtos e opções precisam estar cadastrados.');}
 }
 function configured(s){if(!s.initialized)fail('Conecte o salão pelo painel principal para publicar o cardápio e as mesas.',409);}
 function addOrder(s,account,items,now,stage){
   const order={id:crypto.randomUUID(),number:s.nextNumber++,accountId:account.id,table:account.tables[0],channel:'Mesa',customer:account.customer,items,stage:stage??(s.autoAccept?2:1),createdAt:now,deadline:now+s.preparationMinutes*60000,total:items.reduce((sum,item)=>sum+item.cents,0)/100};
+  if(order.stage===2)order.preparationStartedAt=now;
   s.orders.push(order);return order;
 }
 export function executeSalon(s,command,now=Date.now()){
@@ -60,6 +76,7 @@ export function executeSalon(s,command,now=Date.now()){
     s.menu=catalog(command.menu);
     if(!integer(command.tableCount,1,999))fail('Informe de 1 a 999 mesas.');
     s.tableCount=command.tableCount;s.autoAccept=command.autoAccept!==false;s.initialized=true;
+    if(command.storeSettings)s.storeSettings=validateStoreSettings(command.storeSettings);
     const imported=Array.isArray(command.orders)?command.orders:[];
     if(imported.length>300)fail('Importe até 300 pedidos em aberto por vez.');
     const groups=Array.isArray(command.groups)?command.groups:[];
@@ -86,6 +103,7 @@ export function executeSalon(s,command,now=Date.now()){
   }
   configured(s);
   if(type==='catalog'){s.menu=catalog(command.menu);return {};}
+  if(type==='storeSettings'){s.storeSettings=validateStoreSettings(command.settings);return {};}
   if(type==='configure'){
     if(!integer(command.tableCount,1,999)||!integer(command.preparationMinutes,1,240))fail('Confira mesas e prazo de preparo.');
     // Layout-only groups created during migration have no sales or receipts.
@@ -104,7 +122,7 @@ export function executeSalon(s,command,now=Date.now()){
     s.tableCount=command.tableCount;s.preparationMinutes=command.preparationMinutes;s.autoAccept=command.autoAccept===true;s.acceptingOrders=command.acceptingOrders!==false;return {};
   }
   if(type==='createOrder'){
-    if(!s.acceptingOrders)fail('O salão está fechado para novos pedidos.',409);
+    if(!s.acceptingOrders||!isStoreOpen(s.storeSettings,now))fail('A loja ou o salão está fechado para novos pedidos. Contas abertas continuam disponíveis.',409);
     const table=validTable(s,command.table);
     const items=salonCart(command.items,s.menu);
     if(!integer(command.quotedCents,0,100000000)||command.quotedCents!==items.reduce((sum,item)=>sum+item.cents,0))fail('O preço ou as opções mudaram. Revise o pedido antes de enviar.',409);
@@ -123,7 +141,7 @@ export function executeSalon(s,command,now=Date.now()){
     activeAccount(s,order.accountId);
     const next={1:2,2:3,3:5}[order.stage];
     if(next!==command.stage)fail('A etapa do pedido mudou. Atualize a tela.',409);
-    order.stage=next;if(next===5)order.completedAt=now;return {orderId:order.id};
+    order.stage=next;if(next===2){order.preparationStartedAt=now;order.deadline=now+s.preparationMinutes*60000;}if(next===5)order.completedAt=now;return {orderId:order.id};
   }
   const account=activeAccount(s,command.accountId);
   if(type==='labels'){
@@ -183,10 +201,10 @@ export function executeSalon(s,command,now=Date.now()){
   }
   fail('Operação não reconhecida.');
 }
-function publicState(state){
-  const closed=state.accounts.filter(a=>a.closedAt).sort((a,b)=>b.closedAt-a.closedAt).slice(0,100);
+function publicState(state,waiterOnly=false){
+  const closed=waiterOnly?[]:state.accounts.filter(a=>a.closedAt).sort((a,b)=>b.closedAt-a.closedAt).slice(0,100);
   const ids=new Set([...state.accounts.filter(a=>!a.closedAt),...closed].map(a=>a.id));
-  return {...state,accounts:state.accounts.filter(a=>ids.has(a.id)),orders:state.orders.filter(o=>ids.has(o.accountId)),payments:state.payments.filter(p=>ids.has(p.accountId))};
+  return {...state,...(state.storeSettings?{storeOpen:isStoreOpen(state.storeSettings)}:{}),accounts:state.accounts.filter(a=>ids.has(a.id)),orders:state.orders.filter(o=>ids.has(o.accountId)),payments:state.payments.filter(p=>ids.has(p.accountId))};
 }
 async function readState(storage){
   const meta=await storage.get('state-meta');
@@ -199,15 +217,16 @@ async function readState(storage){
 async function writeState(storage,state){
   const bytes=new TextEncoder().encode(JSON.stringify(state));
   let parts=0;for(let offset=0;offset<bytes.length;offset+=16384){await storage.put('state-part:'+parts,bytes.slice(offset,offset+16384));parts++;}
-  await storage.put('state-meta',{version:state.version,parts,bytes:bytes.length});
+  await storage.put('state-meta',{version:state.version,parts,bytes:bytes.length,storeSettings:state.storeSettings??null});
 }
 export class SalonRoom{
   constructor(ctx,env){this.ctx=ctx;this.env=env;}
   async fetch(request){
+    const waiterOnly=new URL(request.url).searchParams.get('scope')==='waiter';
     if(request.method==='GET'){
       const version=new URL(request.url).searchParams.get('version'),meta=await this.ctx.storage.get('state-meta');
-      if(meta&&version!==null&&Number(version)===meta.version)return json({unchanged:true,version:meta.version});
-      return json({state:publicState(await readState(this.ctx.storage))});
+      if(meta&&version!==null&&Number(version)===meta.version)return json({unchanged:true,version:meta.version,...(meta.storeSettings?{storeOpen:isStoreOpen(meta.storeSettings)}:{})});
+      return json({state:publicState(await readState(this.ctx.storage),waiterOnly)});
     }
     let command;
     try{command=await request.json();}catch{return json({error:'Pedido inválido.'},400);}
@@ -215,10 +234,10 @@ export class SalonRoom{
     try{return await this.ctx.storage.transaction(async storage=>{
       const saved=await storage.get('command:'+command.requestId),state=await readState(storage);
       const signature=JSON.stringify(command);
-      if(saved){if(saved.signature!==signature)fail('Identificador de operação já usado com outros dados.',409);return json({state:publicState(state),result:saved.result,replayed:true});}
-      if(command.version!==state.version)return json({error:'Outra pessoa atualizou o salão. Confira os dados e tente novamente.',state:publicState(state)},409);
+      if(saved){if(saved.signature!==signature)fail('Identificador de operação já usado com outros dados.',409);return json({state:publicState(state,waiterOnly),result:saved.result,replayed:true});}
+      if(command.version!==state.version)return json({error:'Outra pessoa atualizou o salão. Confira os dados e tente novamente.',state:publicState(state,waiterOnly)},409);
       const result=executeSalon(state,command);state.version++;state.updatedAt=Date.now();
-      await writeState(storage,state);await storage.put('command:'+command.requestId,{signature,result});return json({state:publicState(state),result});
+      await writeState(storage,state);await storage.put('command:'+command.requestId,{signature,result});return json({state:publicState(state,waiterOnly),result});
     });}catch(error){return json({error:error.status?error.message:'Não foi possível salvar. Nenhuma alteração foi confirmada.'},error.status||500);}
   }
 }

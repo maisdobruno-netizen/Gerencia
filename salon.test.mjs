@@ -182,3 +182,55 @@ test('a real open account outside the new range blocks reduction atomically and 
   assert.equal(after.accounts.filter(a=>!a.closedAt).length,1);
   assert.deepEqual(after.accounts.find(a=>!a.closedAt).tables,[2]);
 });
+
+test('global closing blocks new rounds but never blocks service or payment of existing tables',async()=>{
+  const r=room();await r.bootstrap();
+  const {result:{accountId,orderId}}=await created(r);
+  const settings={mode:'closed',message:'Fechado',hours:Array.from({length:7},()=>['',''])};
+  assert.equal((await r.cmd({type:'storeSettings',settings})).status,200);
+  assert.equal((await r.read()).storeOpen,false);
+  assert.equal((await created(r)).status,409);
+  assert.equal((await r.cmd({type:'stage',orderId,stage:3})).status,200);
+  assert.equal((await r.cmd({type:'stage',orderId,stage:5})).status,200);
+  assert.equal((await r.cmd({type:'pay',accountId,method:'Pix',amountCents:3290})).status,200);
+  assert.equal((await r.cmd({type:'close',accountId})).status,200);
+  assert.equal((await r.cmd({type:'storeSettings',settings:{...settings,mode:'open'}})).status,200);
+  assert.equal((await created(r)).status,200);
+});
+test('overnight schedules respect Sao Paulo time and invalid hours cannot be published',async()=>{
+  const {isStoreOpen,validateStoreSettings}=await import('./salon.mjs');
+  const hours=Array.from({length:7},()=>['','']);hours[1]=['18:00','01:00'];
+  const config=validateStoreSettings({mode:'auto',message:'Fechado',hours});
+  assert.equal(isStoreOpen(config,Date.parse('2026-12-22T03:30:00Z')),true);
+  assert.equal(isStoreOpen(config,Date.parse('2026-12-22T04:00:00Z')),false);
+  assert.throws(()=>validateStoreSettings({...config,hours:[...hours.slice(0,6),['25:00','01:00']]}));
+});
+test('pausing the last shared product preserves existing open orders but blocks new purchases',async()=>{
+  const r=room();await r.bootstrap();await created(r);
+  assert.equal((await r.cmd({type:'catalog',menu:[]})).status,200);
+  assert.equal((await created(r)).status,400);
+  assert.equal((await r.read()).orders.length,1);
+  assert.equal((await r.read()).orders[0].total,32.9);
+});
+test('dedicated waiter access works without AI, cannot edit catalog, and cannot retrieve closed history',async()=>{
+  const r=room();await r.bootstrap();
+  const {result:{accountId,orderId}}=await created(r);
+  await r.cmd({type:'stage',orderId,stage:3});await r.cmd({type:'stage',orderId,stage:5});
+  await r.cmd({type:'pay',accountId,method:'Pix',amountCents:3290});await r.cmd({type:'close',accountId});
+  const waiter='waiter-key-test-000000000000', admin='admin-key-test-0000000000000';
+  const env={GERENCIA_WAITER_TOKEN:waiter,GERENCIA_AI_TOKEN:admin,SALON_ROOM:{idFromName:x=>x,get:()=>({fetch:(url,options)=>r.actor.fetch(new Request(url,options))})}};
+  const request=(path,key,body)=>new Request('https://gerencia.test'+path,{headers:{authorization:'Bearer '+key},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+  const get=async key=>(await(await worker.fetch(request('/api/salon/state',key),env)).json()).state;
+  assert.equal((await get(waiter)).orders.length,0);
+  assert.equal((await get(admin)).orders.length,1);
+  assert.equal((await worker.fetch(request('/api/salon/command',waiter,{type:'catalog',menu:[]}),env)).status,403);
+  assert.equal((await worker.fetch(request('/api/salon/command',waiter,{type:'storeSettings',settings:{}}),env)).status,403);
+});
+test('late acceptance starts the shared kitchen countdown when production begins',async()=>{
+  const {executeSalon,emptySalon}=await import('./salon.mjs');
+  const state=emptySalon();executeSalon(state,{type:'bootstrap',menu,tableCount:6,autoAccept:false},1000);
+  const {orderId}=executeSalon(state,{type:'createOrder',table:1,items:[item()],quotedCents:3290},2000);
+  executeSalon(state,{type:'stage',orderId,stage:2},3602000);
+  assert.equal(state.orders[0].preparationStartedAt,3602000);
+  assert.equal(state.orders[0].deadline,3602000+20*60000);
+});

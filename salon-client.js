@@ -1,6 +1,6 @@
 export class SalonClient{
   constructor(onchange=()=>{},namespace='waiter'){this.pendingKey='salon-pending-'+namespace;this.token='';this.state=null;this.pending=null;this.busy=false;this.online=false;this.onchange=onchange;this.loading=false;try{this.pending=JSON.parse(sessionStorage.getItem(this.pendingKey)||'null');}catch{}}
-  async connect(token){this.token=token.trim();if(this.token.length<20)throw Error('Informe a chave de acesso do Gerência.');await this.read();}
+  async connect(token){const next=token.trim();if(next!==this.token)this.state=null;this.token=next;if(this.token.length<20)throw Error('Informe a chave de acesso do Gerência.');await this.read();}
   remember(){try{if(this.pending)sessionStorage.setItem(this.pendingKey,JSON.stringify(this.pending));else sessionStorage.removeItem(this.pendingKey);}catch{}}
   apply(state){if(state&&(!this.state||state.version>=this.state.version))this.state=state;}
   async fetch(path,options={}){
@@ -12,7 +12,7 @@ export class SalonClient{
   }
   async read(){
     if(this.loading||!this.token)return;this.loading=true;
-    try{const version=this.state?.version,wasOnline=this.online;const data=await this.fetch('state'+(this.state?'?version='+this.state.version:''));this.apply(data.state);this.online=true;if(this.state?.version!==version||!wasOnline)this.onchange();return this.state;}
+    try{const version=this.state?.version,wasOnline=this.online,previousOpen=this.state?.storeOpen;const data=await this.fetch('state'+(this.state?'?version='+this.state.version:''));this.apply(data.state);if(this.state&&typeof data.storeOpen==='boolean')this.state.storeOpen=data.storeOpen;this.online=true;if(this.state?.version!==version||!wasOnline||this.state?.storeOpen!==previousOpen)this.onchange();return this.state;}
     catch(error){this.online=false;this.onchange();throw error;}finally{this.loading=false;}
   }
   async command(payload,retry=false){
