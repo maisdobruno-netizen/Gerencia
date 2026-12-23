@@ -91,3 +91,19 @@ dialog .tile i{display:none}
  .cover{border-radius:0 0 20px 20px}
 }
 @media(hover:hover){.dish:hover{background:#fffafa}.dish:hover i,.primary:hover{background:#ce0a1d;color:white}nav button:hover,#info:hover{color:var(--red)}}
+
+/* Keep quantity, total and the close button visible with long option lists. */
+dialog[open]:has(.choices){display:flex;flex-direction:column;padding:0;overflow:hidden}
+.productTitle,.addRow{flex:none;padding:12px 16px}
+.productTitle{border-bottom:1px solid var(--line)}
+.productTitle h2{margin:0;overflow-wrap:anywhere}
+.choices{min-height:0;overflow:auto;padding:0 17px 12px;overscroll-behavior:contain}
+.choices label{margin:0;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.choices label span{overflow-wrap:anywhere}
+.choices label:has(:checked){color:#bc1024;font-weight:600}
+.addRow{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);box-shadow:0 -3px 12px #00000009}
+.addRow .row{gap:0;border:1px solid var(--line);border-radius:12px}
+.addRow #less,.addRow #more{width:40px;height:44px;padding:0;border:0}
+#qty{min-width:24px;text-align:center}
+#save{flex:1;min-height:46px;padding:10px 6px;font-size:15px}
+@media(max-width:365px){.addRow{padding:10px;gap:7px}.addRow #less,.addRow #more{width:34px}#save{font-size:14px}}

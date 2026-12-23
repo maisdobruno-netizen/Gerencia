@@ -56,6 +56,7 @@ function updateAddress(){
   $('deliveryMode').setAttribute('aria-pressed',String(!pickup));
   $('place').textContent=pickup?catalog.storeAddress:details.address||'Informe seu endereço';
 }
+let menuScroll=0;
 function browse(){
   page('<div class="fulfill"><div class="modes"><button id="deliveryMode">'+scooter+'Entrega</button><button id="pickupMode">'+bagIcon+'Retirada</button></div>'+
     '<button id="address">'+icon('M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0')+'<span id="place"></span>'+icon('m8 4 8 8-8 8')+'</button></div>'+
@@ -85,7 +86,7 @@ function browse(){
   $('goBack').onclick=()=>{
     if(!input.hidden)return $('find').click();
     if(preview||!items.length){
-      if(history.length>1)history.back();
+      if(window.self===window.top&&history.length>1)history.back();
       else dialog('Voltar','<p>Você pode fechar esta página e continuar na conversa do WhatsApp.</p>');
       return;
     }
@@ -93,6 +94,7 @@ function browse(){
     $('returnChat').onclick=()=>{modal.close();submit('back')};
   };
   draw();
+  if(menuScroll)window.scrollTo(0,menuScroll);
 }
 const searchable=s=>norm(s).replace(/[- ]+/g,' ').trim();
 const groupLabel=g=>g==='Acompanhamentos'?'Porções':g;
@@ -142,14 +144,14 @@ function updateBag(){
   footer.hidden=!items.length;
   if(!items.length)return;
   $('bag').innerHTML='<span>'+bagIcon+'<b>'+items.reduce((n,i)=>n+i.quantity,0)+'</b></span> Ver sacola <strong>'+money(subtotal())+'</strong>';
-  $('bag').onclick=checkout;
+  $('bag').onclick=()=>{menuScroll=window.scrollY;checkout()};
 }
 function customize(p,index=-1){
   const prev=items[index];let qty=prev?.quantity||1;
-  modal.innerHTML='<div class="row"><h2 id="dialogTitle">'+esc(p.name)+'</h2><button id="close" aria-label="Fechar">×</button></div>'+photo(p)+'<p>'+esc(p.ingredients||p.description)+'</p><small>'+esc(p.allergens)+'</small>'+
+  modal.innerHTML='<div class="row productTitle"><h2 id="dialogTitle">'+esc(p.name)+'</h2><button id="close" aria-label="Fechar">×</button></div><div class="choices">'+photo(p)+'<p>'+esc(p.ingredients||p.description)+'</p><small>'+esc(p.allergens)+'</small>'+
     (p.removals.length?'<h3>Retirar</h3>':'')+p.removals.map((r,i)=>'<label><input type="checkbox" data-remove="'+i+'" '+(prev?.removes.includes(r)?'checked':'')+'> Sem '+esc(r)+'</label>').join('')+
     (p.additions.length?'<h3>Adicionais</h3>':'')+p.additions.map((a,i)=>'<label class="row"><span><input type="checkbox" data-add="'+i+'" '+(prev?.adds.some(b=>b.name===a.name)?'checked':'')+'> '+esc(a.name)+'</span> + '+money(a.cents)+'</label>').join('')+
-    '<div class="row"><button id="less">−</button><b id="qty"></b><button id="more">+</button></div><button class="wide primary" id="save"></button>';
+    '</div><div class="addRow"><div class="row"><button id="less" aria-label="Diminuir quantidade">−</button><b id="qty"></b><button id="more" aria-label="Aumentar quantidade">+</button></div><button class="primary" id="save" aria-live="polite"></button></div>';
   function current(){
     const adds=[...modal.querySelectorAll('[data-add]:checked')].map(n=>p.additions[n.dataset.add]);
     const removes=[...modal.querySelectorAll('[data-remove]:checked')].map(n=>p.removals[n.dataset.remove]);
@@ -161,6 +163,7 @@ function customize(p,index=-1){
     $('save').textContent=$('save').disabled?'Revise as opções em conflito':(prev?'Salvar':'Adicionar')+' · '+money(i.cents);
   }
   $('less').onclick=()=>{qty=Math.max(1,qty-1);update()};$('more').onclick=()=>{qty=Math.min(99,qty+1);update()};
+  modal.addEventListener('close',()=>{modal.onchange=null},{once:true});
   modal.onchange=update;$('close').onclick=()=>modal.close();
   $('save').onclick=()=>{if(prev)items[index]=current();else items.push(current());modal.close();prev?checkout():updateBag()};
   update();modal.showModal();

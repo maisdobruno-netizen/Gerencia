@@ -76,3 +76,29 @@ test('published preview uses the same menu layout, including photos, search, pic
   await env.submit('confirm');
   assert.deepEqual(calls,['/']);
 });
+
+test('customization updates count and prices, prevents conflicting options and retains bag totals',async()=>{
+  const ui={},footer={},checked={adds:[],removes:[]};
+  const env=vm.createContext({location:{hash:''},document:{getElementById:id=>ui[id]??={},querySelector:()=>footer}});
+  vm.runInContext(source,env);
+  const dialog=ui.options;
+  Object.assign(dialog,{showModal(){},close(){},addEventListener(){},querySelectorAll:s=>s.includes('data-add')?checked.adds:checked.removes});
+  env.customize({id:101,name:'X-Burger',priceCents:1990,removals:['Queijo'],additions:[{name:'Queijo',cents:490}]});
+  assert.match(ui.save.textContent,/19,90/);
+  checked.adds.push({dataset:{add:0}});
+  dialog.onchange();assert.match(ui.save.textContent,/24,80/);
+  checked.removes.push({dataset:{remove:0}});
+  dialog.onchange();assert.equal(ui.save.disabled,true);
+  checked.removes.pop();
+  ui.more.onclick();assert.match(ui.save.textContent,/49,60/);
+  assert.equal(ui.save.disabled,false);
+  ui.save.onclick();assert.equal(footer.hidden,false);assert.match(ui.bag.innerHTML,/49,60/);
+});
+
+test('mobile preview always opens the read-only demo, independent of private order links',()=>{
+  const html=readFileSync(new URL('./cardapio-celular.html',import.meta.url),'utf8');
+  const link=new URL(html.match(/<iframe [^>]*src="([^"]+)"/)[1],'https://example.test');
+  assert.equal(link.pathname,'/cardapio');
+  assert.equal(link.hash,'#previa');
+  assert.match(readFileSync(new URL('./.assetsignore',import.meta.url),'utf8'),/^!cardapio-celular\.html$/m);
+});
