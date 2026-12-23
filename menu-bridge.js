@@ -37,16 +37,19 @@ async function offerSite(){
     closeSite(session);
     const link={key,expires,draft,session,index:contactIndex,identity:chatCustomerIdentity(),phone:chatCustomerPhone(),name:customer};
     siteLinks.set(session,link);
-    say('IA Prensa','Pode continuar por aqui ou abrir o cardápio com os itens que já escolheu. O link é individual e vale por 30 minutos.');
+    say('IA Prensa',basket.length?'Você pode continuar por aqui ou abrir o cardápio com os itens que já escolheu.':'Você pode pedir por aqui ou pelo nosso cardápio digital.');
     chat.at(-1).siteKey=key;
+    let activeUntil=Date.now()+5*60000,nextCheck=0;
     link.timer=setInterval(async()=>{
       if(Date.now()>=expires){closeSite(session);return}
-      if(link.running||aiBusy)return;
+      if(link.running||aiBusy||(!link.answer&&Date.now()<nextCheck))return;
+      nextCheck=Date.now()+(Date.now()>activeUntil?14000:3500);
       link.running=true;
       try{
         if(!link.answer){
           const {job}=await siteApi(key,'poll');
           if(!job||aiBusy||siteLinks.get(session)!==link)return;
+          activeUntil=Date.now()+5*60000;nextCheck=0;
           const value=await handleSiteJob(link,job);
           link.answer={id:job.id,value};
           if(value.done)link.done=true;

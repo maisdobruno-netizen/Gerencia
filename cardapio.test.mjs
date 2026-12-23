@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const source=readFileSync(new URL('./cardapio.js',import.meta.url),'utf8');
+function setup(fetch){
+  const fields=Object.fromEntries(['cep','channel','payment','street','district','city','houseNumber','extra'].map(k=>[k,{
+    value:'',parentElement:{},setCustomValidity(v){this.error=v},focus(){this.focused=true}
+  }]));
+  fields.channel.value='Delivery';fields.payment.value='Pix';
+  const form={elements:fields,isConnected:true};
+  const ui={};
+  const env=vm.createContext({fetch,AbortSignal,location:{hash:''},document:{activeElement:fields.cep,querySelector:()=>({}),getElementById:id=>ui[id]??={}}});
+  vm.runInContext(source,env);
+  env.bindDelivery(form);
+  const input=cep=>{fields.cep.value=cep;return form.oninput()};
+  return {fields,form,ui,input,details:()=>vm.runInContext('details',env),restore:()=>env.bindDelivery(form)};
+}
+const data={cep:'13468-060',logradouro:'Rua das Paineiras',bairro:'Jardim São Paulo',localidade:'Americana',uf:'SP'};
+test('CEP automatically fills address, number required, apartment optional and preserved on review',async()=>{
+  const calls=[];
+  const {fields,ui,form,input,details,restore}=setup(async url=>{calls.push(url);return Response.json(data)});
+  await input('1346806');assert.equal(calls.length,0);
+  await input('13468060');
+  assert.equal(calls[0],'https://viacep.com.br/ws/13468060/json/');
+  assert.equal(fields.cep.value,'13468-060');
+  assert.equal(ui.postalInfo.textContent,'Rua das Paineiras, Jardim São Paulo, Americana - SP');
+  assert.equal(ui.missingAddress.hidden,true);
+  assert.equal(fields.houseNumber.focused,true);
+  assert.equal(fields.houseNumber.required,true);
+  assert.equal(fields.extra.required,false);
+  fields.houseNumber.value='225';await form.oninput();
+  assert.equal(details().address,'Rua das Paineiras, 225, Jardim São Paulo, Americana - SP');
+  fields.extra.value='Bloco A, ap. 22';await form.oninput();
+  await restore();assert.match(details().address,/Bloco A, ap. 22$/);assert.equal(calls.length,1);
+  fields.channel.value='Balcão';await form.oninput();
+  assert.equal(details().address,undefined);assert.equal(fields.cep.disabled,true);assert.equal(ui.reviewOrder.disabled,false);
+  fields.channel.value='Delivery';await form.oninput();assert.equal(fields.houseNumber.value,'225');
+  await input('13468');assert.equal(fields.extra.value,'');assert.equal(fields.houseNumber.value,'');assert.equal(ui.house.hidden,true);
+});
+test('stale postal response cannot replace newer address and invalid CEP cannot proceed',async()=>{
+  let release;
+  const {fields,ui,input}=setup(url=>{
+    if(url.includes('13468060'))return new Promise(resolve=>{release=resolve});
+    if(url.includes('00000000'))return Response.json({erro:true});
+    return Response.json({...data,cep:'13455-166',logradouro:'Avenida da Amizade'});
+  });
+  const old=input('13468-060');await input('13455166');release(Response.json(data));await old;
+  assert.equal(fields.street.value,'Avenida da Amizade');
+  await input('00000000');assert.equal(ui.reviewOrder.disabled,true);assert.match(fields.cep.error,/CEP não encontrado/);
+});
+test('missing postal fields only are editable and lookup failures allow manual completion',async()=>{
+  const {fields,input,ui}=setup(async url=>{if(url.includes('13468060'))return Response.json({...data,bairro:''});throw Error()});
+  await input('13468060');assert.equal(fields.district.required,true);assert.equal(fields.street.disabled,true);
+  await input('13455166');assert.equal(fields.street.required,true);assert.match(ui.postalInfo.textContent,/manualmente/);
+});

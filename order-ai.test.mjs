@@ -1533,10 +1533,11 @@ test('menu request delivers both the text list and a private cart link, includin
   for(const phrase of ['boa noite, me manda o cardapio','Me manda o cardápio','cardápio']){
     const app=simulatedApp();
     app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
-    app.run("let sent=[];siteApi=async(key,op,body)=>{sent.push({key,op,body});return {expires:Date.now()+1800000}};basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}])");
+    app.run("let sent=[];siteApi=async(key,op,body)=>{sent.push({key,op,body});return {expires:Date.now()+86400000}};basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}])");
     await app.say(phrase);
     assert.match(app.run('chat.at(-2).t'),/Estas são as opções disponíveis:[\s\S]*• /);
     assert.match(app.run('siteCard(chat.at(-1))'),/cardapio#.*Abrir cardápio digital/);
+    assert.doesNotMatch(app.run('chat.at(-1).t'),/minutos|horas|validade|expira/i);
     assert.equal(app.run('sent.length'),1);
     assert.equal(app.run('sent[0].body.catalog.items[0].quantity'),2);
     assert.equal(app.run('orders.length'),0);
@@ -1545,7 +1546,7 @@ test('menu request delivers both the text list and a private cart link, includin
 test('AI menu intent also includes the digital link without repeating the list',async()=>{
   const app=simulatedApp();
   app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
-  app.run("siteApi=async()=>({expires:Date.now()+1800000});fetch=async()=>({ok:true,json:async()=>({cart:[],channel:'',address:'',cep:'',payment:'',question:'',intent:'menu',next:'ask',reply:'Estas são as opções disponíveis: • Classic'})})");
+  app.run("siteApi=async()=>({expires:Date.now()+86400000});fetch=async()=>({ok:true,json:async()=>({cart:[],channel:'',address:'',cep:'',payment:'',question:'',intent:'menu',next:'ask',reply:'Estas são as opções disponíveis: • Classic'})})");
   await app.say('Vocês poderiam compartilhar as opções de hoje?');
   assert.equal(app.run("chat.filter(m=>m.t.includes('opções disponíveis')).length"),1);
   assert.match(app.run('siteCard(chat.at(-1))'),/Abrir cardápio digital/);

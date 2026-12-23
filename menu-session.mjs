@@ -18,7 +18,7 @@ export class MenuSession{
     return this.ctx.blockConcurrencyWhile(async()=>{
       const now=Date.now(),s=await db.get('session');
       if(m.op==='create'&&!s){
-        const expires=now+30*60000;
+        const expires=now+24*60*60*1000;
         await db.setAlarm(expires);
         await db.put('session',{catalog:m.catalog,expires});
         return reply({expires});
@@ -32,6 +32,7 @@ export class MenuSession{
         if(s.done)return reply(s.done);
         if(!/^[a-f0-9-]{36}$/.test(m.id)||!['quote','confirm','back'].includes(m.action)||JSON.stringify(m).length>24000)return reply({error:'Revise o pedido.'},400);
         if(s.last?.id===m.id)return reply(s.last.value);
+        if(s.job&&now-s.job.at>60000)delete s.job;
         if(s.job)return reply({error:'Aguarde a consulta anterior.'},409);
         s.job={id:m.id,action:m.action,data:m.data,at:now};
       }else if(m.op==='answer'&&s.job?.id===m.id&&s.job){

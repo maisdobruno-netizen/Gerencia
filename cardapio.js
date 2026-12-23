@@ -59,22 +59,115 @@ function customize(p,index=-1){
 function lines(rows,edit){
   return rows.map((i,n)=>'<div class="line"><div class="row"><b>'+i.quantity+' × '+esc(i.name)+'</b><strong>'+money(i.cents)+'</strong></div><small>'+esc([...i.adds.map(a=>'+ '+a.name),...i.removes.map(r=>'Sem '+r)].join(' · '))+'</small>'+(edit?'<button data-edit="'+n+'">Editar</button> <button data-delete="'+n+'">Excluir</button>':'')+'</div>').join('');
 }
+const deliveryForm = `
+  <div id="delivery" hidden>
+    <label>CEP<input name="cep" autocomplete="postal-code" inputmode="numeric" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" placeholder="00000-000" aria-describedby="postalInfo"></label>
+    <div id="postalInfo" role="status" aria-live="polite"></div>
+    <div id="missingAddress" hidden>
+      <label>Rua ou avenida<input name="street" maxlength="80"></label>
+      <label>Bairro<input name="district" maxlength="45"></label>
+      <label>Cidade e UF<input name="city" maxlength="45"></label>
+    </div>
+    <div id="house" hidden>
+      <label>Número<input name="houseNumber" inputmode="numeric" maxlength="8" pattern="[0-9]{1,7}[A-Za-z]?" placeholder="Ex. 225"></label>
+      <label>Complemento (opcional)<input name="extra" autocomplete="address-line2" maxlength="50" placeholder="Bloco, apartamento, casa ou referência"></label>
+    </div>
+  </div>`;
+let destination={};
+async function lookupPostal(code){
+  const response=await fetch('https://viacep.com.br/ws/'+code+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
+  if(!response.ok)throw Error('unavailable');
+  const data=await response.json();
+  if(data.erro||code==='00000000')return null;
+  if(!data.localidade||data.cep&&data.cep.replace(/\D/g,'')!==code)throw Error('unavailable');
+  return {street:(data.logradouro||'').trim(),district:(data.bairro||'').trim(),city:[data.localidade,data.uf].filter(Boolean).join(' - ')};
+}
+function bindDelivery(form){
+  const f=form.elements,fields=['street','district','city','houseNumber','extra'];
+  const info=$('postalInfo'),reviewButton=$('reviewOrder');
+  let seq=0;
+  f.cep.value=destination.code||'';
+  for(const k of fields)f[k].value=destination[k]||'';
+  function snapshot(){
+    for(const k of fields)destination[k]=f[k].value.trim();
+    const {street,houseNumber,district,city,extra}=destination;
+    details={channel:f.channel.value,payment:f.payment.value};
+    if(details.channel==='Delivery'){
+      details.cep=destination.code;
+      details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
+    }
+  }
+  function renderAddress(){
+    const delivery=f.channel.value==='Delivery';
+    const ready=delivery&&destination.status==='ready';
+    $('delivery').hidden=!delivery;$('pickup').hidden=delivery;
+    f.cep.required=delivery;f.cep.disabled=!delivery;
+    $('house').hidden=!ready;
+    let missing=false;
+    for(const k of fields){
+      const locationField=k!=='houseNumber'&&k!=='extra';
+      const editable=ready&&(!locationField||!destination.postal[k]);
+      f[k].disabled=!editable;
+      f[k].required=editable&&k!=='extra';
+      if(locationField){
+        f[k].parentElement.hidden=!editable;
+        missing=missing||editable;
+      }
+    }
+    $('missingAddress').hidden=!missing;
+    const summary=ready?Object.values(destination.postal).filter(Boolean).join(', '):'';
+    info.textContent=ready?(summary?[summary,missing?'Complete os dados que faltam.':''].filter(Boolean).join(' · '):'Consulta indisponível. Preencha o endereço manualmente.'):destination.message||'';
+    f.cep.setCustomValidity(delivery&&destination.status==='invalid'?destination.message:'');
+    reviewButton.disabled=delivery&&!ready;
+    $('fee').textContent=delivery&&['Crédito','Débito'].includes(f.payment.value)?'Maquininha na entrega + R$ 2,00':'';
+    snapshot();
+  }
+  async function refresh(){
+    const digits=f.cep.value.replace(/\D/g,'').slice(0,8);
+    const code=digits.length===8?digits.slice(0,5)+'-'+digits.slice(5):digits;
+    if(f.cep.value!==code)f.cep.value=code;
+    if(code!==destination.code){
+      seq++;destination={code};
+      for(const k of fields)f[k].value='';
+    }
+    if(f.channel.value!=='Delivery'||digits.length!==8||destination.status==='ready'||destination.status==='invalid'||destination.status==='loading'){
+      renderAddress();return;
+    }
+    const ticket=++seq;
+    destination.status='loading';destination.message='Buscando endereço…';renderAddress();
+    try{
+      const postal=await lookupPostal(digits);
+      if(ticket!==seq||!form.isConnected)return;
+      if(!postal){
+        destination.status='invalid';destination.message='CEP não encontrado. Confira os oito dígitos.';renderAddress();return;
+      }
+      destination.postal=postal;
+    }catch{
+      if(ticket!==seq||!form.isConnected)return;
+      destination.postal={street:'',district:'',city:''};
+    }
+    for(const [k,v] of Object.entries(destination.postal))f[k].value=v;
+    destination.status='ready';renderAddress();
+    if(document.activeElement===f.cep&&f.channel.value==='Delivery')fields.map(k=>f[k]).find(field=>!field.disabled)?.focus();
+  }
+  form.oninput=refresh;
+  f.cep.onchange=refresh;
+  form.onsubmit=e=>{
+    e.preventDefault();snapshot();
+    if(details.channel==='Delivery'&&(destination.status!=='ready'||!destination.street||!destination.district||!destination.city||!destination.houseNumber))return;
+    submit('quote');
+  };
+  if(destination.status==='loading')destination.status='';
+  return refresh();
+}
 function checkout(){
   page('<button id="menu">‹ Cardápio</button><section id="cart"><h2>Sua sacola</h2>'+lines(items,true)+'<div class="row total">Produtos <span>'+money(subtotal())+'</span></div></section>'+
-    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p><div id="delivery"><label>CEP<input name="cep" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000"></label><label>Rua, número, bairro e cidade<input name="address" maxlength="240" placeholder="Rua Exemplo, 123, Centro, Americana"></label></div><label>Pagamento ao receber<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Crédito</option><option>Débito</option></select></label><small id="fee"></small></section><button class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
+    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Pagamento ao receber<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Crédito</option><option>Débito</option></select></label><small id="fee"></small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
   $('menu').onclick=browse;
   $('cart').onclick=e=>{const d=e.target.dataset;if(d.edit!=null)customize(product(items[d.edit].productId),Number(d.edit));if(d.delete!=null){items.splice(Number(d.delete),1);items.length?checkout():browse()}};
-  const form=$('form'),f=form.elements;
-  for(const name of ['channel','address','cep','payment'])if(details[name])f[name].value=details[name];
-  form.oninput=()=>{
-    details=Object.fromEntries(new FormData(form));
-    const delivery=details.channel==='Delivery';
-    $('delivery').hidden=!delivery;$('pickup').hidden=delivery;f.address.required=f.cep.required=delivery;
-    f.address.disabled=f.cep.disabled=!delivery;
-    $('fee').textContent=delivery&&['Crédito','Débito'].includes(details.payment)?'Maquininha na entrega + R$ 2,00':'';
-  };
-  form.oninput();
-  form.onsubmit=e=>{e.preventDefault();submit('quote')};
+  const form=$('form');
+  for(const name of ['channel','payment'])if(details[name])form.elements[name].value=details[name];
+  bindDelivery(form);
   $('back').onclick=()=>submit('back');
 }
 function review(result){

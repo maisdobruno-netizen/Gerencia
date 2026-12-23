@@ -21,3 +21,18 @@ test('menu session restricts operator calls, serializes requests and expires',as
   await room.alarm();
   assert.equal((await call('read')).status,410);
 });
+
+test('new links remain readable after 30 minutes and expire at 24 hours even if the alarm is delayed',async t=>{
+  const start=Date.now();let now=start;
+  t.mock.method(Date,'now',()=>now);
+  const db=new Map();
+  const room=new MenuSession({storage:{get:k=>db.get(k),put:(k,v)=>db.set(k,v),setAlarm:t=>db.set('alarm',t),deleteAll:()=>db.clear()},blockConcurrencyWhile:fn=>fn()});
+  const call=op=>room.fetch(new Request('https://menu.internal/',{method:'POST',body:JSON.stringify({op,catalog:{items:[1]}})}));
+  const {expires}=await (await call('create')).json();
+  assert.equal(expires,start+86400000);
+  assert.equal(db.get('alarm'),expires);
+  for(now of [start+31*60000,expires-1])assert.equal((await call('read')).status,200);
+  now=expires;
+  assert.equal((await call('read')).status,410);
+  assert.equal((await call('send')).status,410);
+});
