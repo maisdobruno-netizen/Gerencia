@@ -54,3 +54,25 @@ test('missing postal fields only are editable and lookup failures allow manual c
   await input('13468060');assert.equal(fields.district.required,true);assert.equal(fields.street.disabled,true);
   await input('13455166');assert.equal(fields.street.required,true);assert.match(ui.postalInfo.textContent,/manualmente/);
 });
+
+test('published preview uses the same menu layout, including photos, search, pickup and totals, without sending orders',async()=>{
+  const ui={},calls=[],env=vm.createContext({
+    location:{hash:'#previa'},
+    fetch:async url=>{calls.push(url);return {text:async()=>readFileSync(new URL('./index.html',import.meta.url),'utf8')}},
+    document:{addEventListener(){},querySelector:()=>({}),getElementById:id=>ui[id]??={setAttribute(){},insertAdjacentHTML(){}}},
+    window:{scrollTo(){},addEventListener(){}}
+  });
+  await vm.runInContext(source,env);
+  assert.equal(ui.dishes.innerHTML.match(/class="illustration"/g).length,15);
+  assert.match(ui.categories.innerHTML,/Porções/);
+  ui.search.value='x burger';ui.search.oninput();
+  assert.match(ui.dishes.innerHTML,/X-Burger/);
+  assert.doesNotMatch(ui.dishes.innerHTML,/X-Bacon/);
+  ui.pickupMode.onclick();assert.match(ui.place.textContent,/Paineiras/);
+  ui.deliveryMode.onclick();assert.equal(ui.place.textContent,'Informe seu endereço');
+  assert.equal(vm.runInContext('catalog.products[0].removals.join(",")',env),'Pão,Carne,Queijo');
+  vm.runInContext('items=[{quantity:2,cents:3980}];updateBag()',env);
+  assert.match(ui.bag.innerHTML,/Ver sacola.*39,80/);
+  await env.submit('confirm');
+  assert.deepEqual(calls,['/']);
+});

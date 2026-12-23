@@ -1539,7 +1539,7 @@ test('menu request delivers both the text list and a private cart link, includin
     assert.match(app.run('chat.at(-2).t'),/Estas são as opções disponíveis:[\s\S]*• /);
     assert.match(app.run('chat.at(-2).t'),/• Lanches \(R\$\)\nClassic Burger -+ 26,90/);
     assert.match(app.run('chatBody(chat.at(-2))'),/class="menu-price"/);
-    assert.match(app.run('siteCard(chat.at(-1))'),/cardapio#.*Abrir cardápio digital/);
+    assert.match(app.run('siteCard(chat.at(-1))'),/cardapio[?]v=prensa-3#.*Abrir cardápio digital/);
     assert.doesNotMatch(app.run('chat.at(-1).t'),/minutos|horas|validade|expira/i);
     assert.equal(app.run('sent.length'),1);
     assert.equal(app.run('sent[0].body.catalog.items[0].quantity'),2);
@@ -1604,4 +1604,16 @@ test('dispatch keeps tracking without promising an arrival time',()=>{
   assert.equal(update.text,'O motoboy recolheu seu pedido e ele saiu para entrega.');
   assert.equal(update.trackingUrl,'https://example.org/track/13');
   assert.doesNotMatch(app.run('showSimulatedTracking.toString()'),/previsão|minutos/i);
+});
+
+test('WhatsApp price leaders adapt to product names and preserve the actual catalog prices',()=>{
+  const products=JSON.parse(html.split('const menuSeed=')[1].split(';let menu=')[0]).map(p=>({...p,priceCents:Math.round(p.price*100)}));
+  const lines=globalThis.prensaMenuText(products).split('\n');
+  const snacks=lines.filter(line=>line.startsWith('X-'));
+  assert.equal(snacks.length,9);
+  assert.equal(new Set(snacks.map(x=>x.length)).size,1);
+  assert.match(snacks[6],/^X-Franbacon -+ 42,90$/);
+  assert.match(snacks[0],/^X-Burger -+ 19,90$/);
+  assert.ok(lines.includes('• Bebidas (R$)'));
+  assert.match(globalThis.prensaMenuText([{...products[0],priceCents:989}],true),/X-Burger -+ 9,89/);
 });

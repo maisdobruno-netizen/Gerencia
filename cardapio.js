@@ -94,12 +94,13 @@ function browse(){
   };
   draw();
 }
+const searchable=s=>norm(s).replace(/[- ]+/g,' ').trim();
 const groupLabel=g=>g==='Acompanhamentos'?'Porções':g;
 function draw(){
   const groups=new Map();
   for(const p of catalog.products){
     const g=p.category||'Outros';
-    if(!norm([p.name,p.ingredients,p.description,g,groupLabel(g)].join(' ')).includes(norm(search.trim())))continue;
+    if(!searchable([p.name,p.ingredients,p.description,g,groupLabel(g)].join(' ')).includes(searchable(search)))continue;
     if(!groups.has(g))groups.set(g,[]);
     groups.get(g).push(p);
   }
@@ -112,6 +113,7 @@ function draw(){
   tabs.onclick=e=>{
     if(e.target.dataset.group==null)return;
     $('group'+e.target.dataset.group).scrollIntoView({block:'start'});
+    tabs.dataset.selectedAt=String(window.scrollY);
     markTab(e.target);
   };
   dishes.onclick=e=>{const btn=e.target.closest('[data-product]');if(btn)customize(product(Number(btn.dataset.product)))};
@@ -128,6 +130,8 @@ function markTab(next){
 function trackCategory(){
   const tabs=$('categories');
   if(!tabs||tabs.hidden)return;
+  if(Number(tabs.dataset.selectedAt)===window.scrollY)return;
+  delete tabs.dataset.selectedAt;
   const headings=$('dishes').querySelectorAll('h2');
   let index=0;
   headings.forEach((heading,i)=>{if(heading.getBoundingClientRect().top<=70)index=i});

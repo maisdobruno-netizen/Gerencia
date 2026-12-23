@@ -16,7 +16,7 @@ function siteCard(message){
   if(!message.siteKey)return '';
   const link=siteLinks.get(chat);
   if(!link||link.key!==message.siteKey||link.expires<Date.now()||confirmedChatOrderId!==null)return '<small>Link encerrado</small>';
-  return '<a class="pickup-route" href="/cardapio#'+link.key+'" target="_blank" rel="noopener noreferrer">Abrir cardápio digital</a>';
+  return '<a class="pickup-route" href="/cardapio?v=prensa-3#'+link.key+'" target="_blank" rel="noopener noreferrer">Abrir cardápio digital</a>';
 }
 function closeSite(session){
   const link=siteLinks.get(session);

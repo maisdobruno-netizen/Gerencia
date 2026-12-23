@@ -13,7 +13,7 @@ button:disabled{opacity:.55;cursor:default}
 a{text-decoration:none;display:block;text-align:center}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #476dc9;outline-offset:-3px}
 svg{width:23px;height:23px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
-.cover{display:flex;justify-content:flex-end;align-items:flex-start;gap:12px;background:#793313 url('/prensa-capa.webp') center 49% /cover;aspect-ratio:3.15;padding:calc(14px + env(safe-area-inset-top)) var(--pad) 0;max-height:258px}
+.cover{width:100%;display:flex;justify-content:flex-end;align-items:flex-start;gap:12px;background:#793313 url('/prensa-capa.webp') center 49% /cover;aspect-ratio:3.15;padding:calc(14px + env(safe-area-inset-top)) var(--pad) 0;max-height:258px}
 .cover button{display:grid;place-items:center;border:0;border-radius:50%;width:40px;height:40px;padding:0;box-shadow:0 1px 6px #31150426}
 #favorite[aria-pressed=true] svg{color:var(--red);fill:var(--red)}
 #goBack{margin-right:auto}
@@ -39,6 +39,7 @@ nav [aria-current=true]{color:var(--red);font-weight:750}
 nav [aria-current=true]:after{content:"";height:3px;background:currentColor;position:absolute;bottom:0;left:0;right:0;border-radius:3px}
 #dishes h2{scroll-margin-top:65px}
 .grid{display:grid;grid-template-columns:1fr;column-gap:40px}
+.dish>span:first-child{min-width:0;overflow-wrap:anywhere}
 .dish{gap:12px;padding:10px 2px;text-align:left;width:100%;border-bottom:1px solid var(--line);border-radius:0;justify-content:space-between;line-height:1.25}
 .dish b{font-size:clamp(17px,4.45vw,20px);font-weight:750;letter-spacing:-.35px}
 .dish strong{display:block;font-size:clamp(16px,4.1vw,18px);font-weight:700}
