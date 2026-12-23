@@ -210,8 +210,7 @@ function recordOrderUpdate(order,event){
     preparing:'Seu pedido está sendo preparado!',
     ready_for_pickup:'Seu pedido está pronto para retirada no Prensa Americana!\n📍 Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, CEP 13468-060.',
     courier_requested:'Já solicitamos a moto para a entrega do seu pedido. Estamos aguardando o motoboy.',
-    out_for_delivery:'O motoboy recolheu seu pedido e ele saiu para entrega.'+
-      (order.eta>0?' Previsão de chegada: aproximadamente '+order.eta+' minutos.':'')
+    out_for_delivery:'O motoboy recolheu seu pedido e ele saiu para entrega.'
   };
   if(!messages[event])return;
   if(event==='ready_for_pickup'&&order.channel!=='Balcão')return;

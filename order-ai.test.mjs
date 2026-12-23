@@ -426,7 +426,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch,browser={
   const box=createContext({
     document:deliveryTestDocument(elements),
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
-    crypto:webcrypto,AbortController,AbortSignal,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,
+    crypto:webcrypto,AbortController,AbortSignal,URL,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,
     setInterval:(fn,delay)=>{const id=Symbol();intervals.set(id,{fn,delay});return id;},clearInterval:id=>intervals.delete(id),
     fetch:async(path,opts)=>{
       if(String(path).startsWith('https://')&&externalFetch)return externalFetch(path,opts);
@@ -1592,4 +1592,13 @@ test('opening Atendimento offline with legacy phone orders starts blank and acce
   app.run('resetChat()');
   assert.doesNotMatch(app.run('screen.innerHTML'),/Como chegar lá/);
   assert.equal(app.run('orders.flatMap(o=>o.customerUpdates).length'),4);
+});
+
+test('dispatch keeps tracking without promising an arrival time',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:13,channel:'Delivery',stage:3,requested:true,items:[],machineTrackingUrl:'https://example.org/track/13'}];advance(13)");
+  const update=app.get('orders[0].customerUpdates.at(-1)');
+  assert.equal(update.text,'O motoboy recolheu seu pedido e ele saiu para entrega.');
+  assert.equal(update.trackingUrl,'https://example.org/track/13');
+  assert.doesNotMatch(app.run('showSimulatedTracking.toString()'),/previsão|minutos/i);
 });
