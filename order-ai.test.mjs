@@ -1519,7 +1519,8 @@ test('reset across two already-open tabs keeps #12 and #13 archived without dele
   for(const app of [first,second])app.run("chatCustomerPhones[0]='986021221'");
   second.run("orders.push({id:13,customerPhone:'986021221',stage:2,channel:'Balcão',customerUpdates:[{event:'preparing',at:3}]});localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
   const count='simulatedCustomerUpdates(chatCustomerIdentity()).length';
-  assert.equal(second.run(count),3);
+  assert.equal(first.run(count),2);
+  assert.equal(second.run(count),1); // Only #13 arrived after this tab opened.
   first.run("boardChatDraft='teste';resetChat()");
   assert.equal(first.run('boardChatDraft'),'');
   assert.equal(second.run(count),0);
@@ -1570,4 +1571,24 @@ test('Prensa sandwiches derive all removals from ingredients and preserve every 
   }
   app.run("menuSave(0,'ingredients','Pão, queijo e cebola')");
   assert.equal(app.run('menu[0].removals'),'Pão;Queijo;Cebola');
+});
+
+test('opening Atendimento offline with legacy phone orders starts blank and accepts new alerts',()=>{
+  const shared={stored:new Map(),cookie:''};
+  const phone='986021221';
+  shared.stored.set('gerencia-chat-customer-phones',JSON.stringify({0:phone}));
+  shared.stored.set('gerencia-demo-v1',JSON.stringify([12,13].map(id=>({
+    id,customerPhone:phone,channel:'Balcão',stage:id===12?3:2,items:[],total:30,
+    customerUpdates:[{event:'preparing',at:1,text:'Preparo anterior'},...(id===12?[{event:'ready_for_pickup',at:2,text:'Retirada anterior'}]:[])]
+  }))));
+  const app=simulatedApp({},false,undefined,shared);
+  app.run("aiStatus=null;aiToken='';tab='Atendimento';chatView()");
+  assert.doesNotMatch(app.run('screen.innerHTML'),/Preparo anterior|Retirada anterior|Como chegar lá/);
+  app.run("aiStatus={authenticated:true,available:true};aiToken='test';chatView()");
+  assert.doesNotMatch(app.run('screen.innerHTML'),/Preparo anterior|Retirada anterior/);
+  app.run("recordOrderUpdate(orders[1],'ready_for_pickup');chatView()");
+  assert.match(app.run('screen.innerHTML'),/Como chegar lá/);
+  app.run('resetChat()');
+  assert.doesNotMatch(app.run('screen.innerHTML'),/Como chegar lá/);
+  assert.equal(app.run('orders.flatMap(o=>o.customerUpdates).length'),4);
 });

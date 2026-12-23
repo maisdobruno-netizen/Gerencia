@@ -550,6 +550,14 @@ function finishChatOrder(){
 }
 const archivedUpdatesKey='gerencia-archived-chat-updates-v1';
 const archivedUpdates=new Set();
+// The conversation starts empty on reload. Keep prior order events in the
+// Kanban, without marking them read in other tabs that are still in use.
+const updatesBeforeOpen=new Set();
+for(const order of (typeof orders!=='undefined'&&Array.isArray(orders)?orders:[])){
+  for(const event of order.customerUpdates||[]){
+    updatesBeforeOpen.add(chatUpdateKey({...event,orderId:order.id}));
+  }
+}
 function readArchivedUpdates(){
   try{
     const saved=JSON.parse(localStorage.getItem(archivedUpdatesKey)||'[]');
@@ -569,7 +577,7 @@ function resetChat(){
   if(typeof closeSite==='function')closeSite(chat);
   const identity=chatCustomerIdentity();
   // A second tab may have advanced orders without refreshing this tab's Kanban.
-  const previous=[...simulatedCustomerUpdates(identity),...simulatedCustomerUpdates(identity,persistedOrderList())];
+  const previous=[...simulatedCustomerUpdates(identity,orders,true),...simulatedCustomerUpdates(identity,persistedOrderList(),true)];
   if(previous.length){
     for(const update of previous)archivedUpdates.add(chatUpdateKey(update));
     try{localStorage.setItem(archivedUpdatesKey,JSON.stringify([...archivedUpdates]))}
@@ -1167,13 +1175,16 @@ function quickReplyPanel(){
       <button class="primary">Salvar respostas</button></form></details>
     </details><button onclick="draftBoardMenu()">Enviar cardápio</button></div>`;
 }
-function simulatedCustomerUpdates(name,history=orders){
+function simulatedCustomerUpdates(name,history=orders,includeEarlier=false){
   readArchivedUpdates();
   return history.flatMap(order=>{
     const recipient=customerIdentity(order)||(!order.demoBatch&&order.channel==='Delivery'&&!order.customer?'Cliente teste':'');
     if(recipient!==name)return [];
     return (order.customerUpdates??[]).map(update=>({...update,orderId:order.id}));
-  }).filter(update=>!archivedUpdates.has(chatUpdateKey(update))).sort((first,second)=>first.at-second.at);
+  }).filter(update=>{
+    const key=chatUpdateKey(update);
+    return !archivedUpdates.has(key)&&(includeEarlier||!updatesBeforeOpen.has(key));
+  }).sort((first,second)=>first.at-second.at);
 }
 function chatView(savedDraft){
   const compact=tab==='Pedidos';
