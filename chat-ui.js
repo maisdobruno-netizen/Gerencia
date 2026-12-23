@@ -485,8 +485,22 @@ function finishChatOrder(){
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
 }
+const archivedUpdatesKey='gerencia-archived-chat-updates-v1';
+const archivedUpdates=new Set();
+try{
+  for(const id of JSON.parse(localStorage.getItem(archivedUpdatesKey)||'[]'))archivedUpdates.add(id);
+}catch{}
+function chatUpdateKey(update){
+  return JSON.stringify([update.orderId,update.event,update.at,update.couponCode]);
+}
 function resetChat(){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
+  const previous=simulatedCustomerUpdates(chatCustomerIdentity());
+  if(previous.length){
+    for(const update of previous)archivedUpdates.add(chatUpdateKey(update));
+    try{localStorage.setItem(archivedUpdatesKey,JSON.stringify([...archivedUpdates]))}
+    catch{alert('Os avisos antigos podem reaparecer ao recarregar a página.')}
+  }
   manualCategory='';manualSearch='';
   chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
 }
@@ -1054,7 +1068,7 @@ function simulatedCustomerUpdates(name){
     const recipient=customerIdentity(order)||(!order.demoBatch&&order.channel==='Delivery'&&!order.customer?'Cliente teste':'');
     if(recipient!==name)return [];
     return (order.customerUpdates??[]).map(update=>({...update,orderId:order.id}));
-  }).sort((first,second)=>first.at-second.at);
+  }).filter(update=>!archivedUpdates.has(chatUpdateKey(update))).sort((first,second)=>first.at-second.at);
 }
 function chatView(savedDraft){
   const compact=tab==='Pedidos';

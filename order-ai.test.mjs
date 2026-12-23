@@ -1428,3 +1428,20 @@ test('coverage accepts CEP then house number, full address or ambiguous results 
   assert.doesNotMatch(app.run('chat.at(-1).t'),/R\$|fora do raio/);
   assert.equal(app.run('checkedDeliveryArea'),null);
 });
+
+test('reset hides only existing alerts for this conversation, including after reload',()=>{
+  const browser={stored:new Map(),cookie:''};
+  const app=simulatedApp({},false,undefined,browser);
+  app.run("orders=[{id:12,customer:'Cliente teste',channel:'Balcão',stage:3,customerUpdates:[{event:'preparing',at:1,text:'Preparo'},{event:'ready_for_pickup',at:2,text:'Pronto'}]},{id:13,customer:'Ana',stage:2,customerUpdates:[{event:'preparing',at:1,text:'Preparo'}]}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));say('Cliente','oi')");
+  const visible='simulatedCustomerUpdates(chatCustomerIdentity()).length';
+  app.dialog(false);app.run('resetChat()');assert.equal(app.run(visible),2);
+  app.dialog(true);app.run('resetChat()');
+  assert.equal(app.run(visible),0);
+  assert.equal(app.run('chat.length'),0);
+  assert.equal(app.run("simulatedCustomerUpdates('Ana').length"),1);
+  assert.equal(app.run('orders[0].customerUpdates.length'),2);
+  const again=simulatedApp({},false,undefined,browser);
+  assert.equal(again.run(visible),0);
+  again.run("orders[0].customerUpdates.push({event:'birthday',at:3,text:'Parabéns'})");
+  assert.equal(again.run(visible),1);
+});
