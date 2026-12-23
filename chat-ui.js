@@ -594,6 +594,7 @@ function humanReply(){
   if(!human)return;
   const e=document.querySelector('#chatText'),t=e?.value.trim();if(!t)return;
   e.value='';say('Atendente',t);refreshChat();
+  if(t.startsWith('Cardápio do Prensa Americana\n')&&typeof offerSite==='function')return offerSite();
 }
 async function checkAi(token=aiToken){
   if(aiStatusBusy)return;
@@ -744,9 +745,15 @@ async function chatSend(message,source='text'){
     refreshChat();return;
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
-  if(!human&&typeof offerSite==='function'&&/^(?:(?:oi|ola) )?(?:(?:me )?(?:manda|envia|quero|tem|pode mandar|pode enviar) )?(?:o |ver o )?(?:cardapio|menu|site|link do cardapio|cardapio digital|pedir pelo site|continuar pelo site)(?: por favor)?$/.test(deliveryText(t))){
+  if(!human&&typeof offerSite==='function'&&/^(?:(?:oi|ola|bom dia|boa tarde|boa noite) )?(?:(?:me )?(?:manda|envia|quero|tem|pode mandar|pode enviar) )?(?:o |ver o )?(?:cardapio|menu|site|link do cardapio|cardapio digital|pedir pelo site|continuar pelo site)(?: por favor)?$/.test(deliveryText(t))){
     if(e)e.value='';
-    say('Cliente',t);return offerSite();
+    say('Cliente',t);
+    if(/\b(cardapio|menu)\b/.test(deliveryText(t))){
+      const products=activeCatalog();
+      if(!products.length){say('IA Prensa','O cardápio está indisponível no momento.');refreshChat();return}
+      say('IA Prensa','Estas são as opções disponíveis:\n'+products.map(p=>'• '+p.name).join('\n')+'\nO que você gostaria?');
+    }
+    return offerSite();
   }
   const pin=deliveryPin(t);
   const last=chat.at(-1);
@@ -803,6 +810,7 @@ async function chatSend(message,source='text'){
     if(result.reply&&!(result.next==='review'&&channel==='Delivery'))say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
     aiBusy=false;
     if(result.next==='review')await chatReview();
+    else if(!human&&typeof offerSite==='function'&&(result.intent==='menu'||result.reply?.startsWith('Estas são as opções disponíveis:')))await offerSite();
   }catch(err){
     if(epoch!==aiEpoch)return;
     aiError=err.name==='AbortError'?'A resposta demorou demais. Tente novamente.':err.message;
