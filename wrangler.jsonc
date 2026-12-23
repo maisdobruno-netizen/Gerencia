@@ -30,6 +30,10 @@
       {
         "name": "LOYALTY",
         "class_name": "LoyaltyQueue"
+      },
+      {
+        "name": "MENU_SESSION",
+        "class_name": "MenuSession"
       }
     ]
   },
@@ -56,6 +60,12 @@
       "tag": "loyalty-v1",
       "new_sqlite_classes": [
         "LoyaltyQueue"
+      ]
+    },
+    {
+      "tag": "menu-session-v1",
+      "new_sqlite_classes": [
+        "MenuSession"
       ]
     }
   ],

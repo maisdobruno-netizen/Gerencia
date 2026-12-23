@@ -1474,3 +1474,39 @@ test('Amizade checkout distinguishes Rua and Avenida, confirms the odd segment a
   assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 12,30/);
   assert.equal(app.run('orders.length'),0);
 });
+
+test('private menu continues the cart, rechecks prices and creates one order only after confirmation',async()=>{
+  const app=simulatedApp();
+  app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
+  app.run("basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}]);const web={draft:siteDraft(),key:crypto.randomUUID(),expires:Date.now()+60000};siteLinks.set(chat,web);const payload={items:[{...basket[0],cents:1}],channel:'Balcão',payment:'Pix'}");
+  const quote=await app.run("handleSiteJob(web,{action:'quote',at:Date.now(),data:payload})");
+  assert.equal(quote.summary.total,app.run('basket[0].cents'));
+  assert.equal(app.run('orders.length'),0);
+  app.run('payload.review=web.review');
+  const confirm="handleSiteJob(web,{action:'confirm',at:Date.now(),data:payload})";
+  assert.match((await app.run(confirm)).done,/confirmado/);
+  assert.ok((await app.run(confirm)).error);
+  assert.equal(app.run('orders.length'),1);
+  assert.equal(app.run('orders[0].items[0].quantity'),2);
+});
+test('private menu can return to chat and cannot overwrite subsequent changes',async()=>{
+  const app=simulatedApp();
+  app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
+  app.run("const web={draft:siteDraft()};siteLinks.set(chat,web);const data={items:[{productId:1,quantity:2,adds:[],removes:[]}]}");
+  const back="handleSiteJob(web,{action:'back',at:Date.now(),data})";
+  assert.match((await app.run(back)).done,/Carrinho atualizado/);
+  assert.equal(app.run('basket[0].quantity'),2);
+  assert.ok((await app.run(back)).error);
+  assert.equal(app.run('orders.length'),0);
+});
+test('site delivery stays attached to the original contact while another conversation is open',async()=>{
+  const app=simulatedApp();
+  app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
+  app.run("chatCustomerPhones[0]='987654321';const web={session:chat,index:0,identity:chatCustomerIdentity(),name:customer,phone:chatCustomerPhone(),draft:siteDraft()};siteLinks.set(chat,web);selectBoardContact(1);freightRates.fill(1150);fetchDeliveryArea=async()=>({status:'inside',distanceKm:3});const webData={items:[{productId:1,quantity:1,adds:[],removes:[]}],channel:'Delivery',payment:'Crédito',address:'Rua de Teste, 123',cep:'13465-000'}");
+  const quote=await app.run("handleSiteJob(web,{action:'quote',at:Date.now(),data:webData})");
+  assert.equal(quote.summary.freight,1150);assert.equal(quote.summary.fee,200);
+  app.run('webData.review=web.review');
+  const result=await app.run("handleSiteJob(web,{action:'confirm',at:Date.now(),data:webData})");
+  assert.match(result.done,/confirmado/);
+  assert.deepEqual(app.get('[contactIndex,confirmedChatOrderId,orders[0].customerPhone,contactSessions.get(0).confirmedChatOrderId]'),[1,null,'987654321',1]);
+});

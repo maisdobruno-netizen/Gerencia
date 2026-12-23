@@ -1,3 +1,5 @@
+import {menuRoute} from './menu-session.mjs';
+export {MenuSession} from './menu-session.mjs';
 export {LoyaltyQueue} from './loyalty-worker.mjs';
 export {SalonRoom} from './salon.mjs';
 import {AUDIO_MODEL,transcribeAudio,audioQuotaFetch} from './audio.mjs';
@@ -281,6 +283,7 @@ export default {
     const url=new URL(request.url);
     if(url.pathname==='/api/rota' && ['GET','HEAD'].includes(request.method)) return Response.redirect('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(originAddress),302);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if(url.pathname==='/api/menu-session')return menuRoute(request,env,authorized);
     if(url.pathname==='/api/loyalty'){
       if(request.method!=='POST'||!await authorized(request,env))return json({error:'unauthorized'},401);
       if(!env.LOYALTY)return json({error:'unavailable'},503);

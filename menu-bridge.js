@@ -1,0 +1,135 @@
+// The store remains the authority for prices, freight, coupons and confirmation.
+const siteLinks=new WeakMap();
+function siteDraft(){
+  return JSON.stringify([chatCustomerIdentity(),basket,channel,cep,address,payment,attachedReturnCoupon,confirmedChatOrderId]);
+}
+async function siteApi(key,op,fields={}){
+  const res=await fetch('/api/menu-session',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify({key,op,...fields}),signal:AbortSignal.timeout(9000)});
+  if(!res.ok)throw Error('Não foi possível conectar o cardápio. Continue pelo WhatsApp.');
+  return res.json();
+}
+function siteControl(){
+  if(confirmedChatOrderId!==null||!storeIsOpen())return '';
+  return '<button type="button" onclick="offerSite()" '+(aiBusy?'disabled':'')+'>Continuar pelo site</button>';
+}
+function siteCard(message){
+  if(!message.siteKey)return '';
+  const link=siteLinks.get(chat);
+  if(!link||link.key!==message.siteKey||link.expires<Date.now()||confirmedChatOrderId!==null)return '<small>Link encerrado</small>';
+  return '<a class="pickup-route" href="/cardapio#'+link.key+'" target="_blank" rel="noopener noreferrer">Abrir cardápio digital</a>';
+}
+function closeSite(session){
+  const link=siteLinks.get(session);
+  if(!link)return;
+  siteLinks.delete(session);clearInterval(link.timer);
+  if(!link.done)siteApi(link.key,'close').catch(()=>{});
+}
+async function offerSite(){
+  if(aiBusy||confirmedChatOrderId!==null||!storeIsOpen())return;
+  if(!aiToken){say('Sistema','Conecte o atendimento para gerar um link individual.');refreshChat();return}
+  const session=chat,key=crypto.randomUUID(),draft=siteDraft();
+  aiBusy=true;refreshChat();
+  try{
+    const products=activeCatalog().map(p=>({...p,photo:menu.find(row=>row.id===p.id)?.photo||''}));
+    const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress};
+    const {expires}=await siteApi(key,'create',{catalog});
+    if(session!==chat||siteDraft()!==draft)return;
+    closeSite(session);
+    const link={key,expires,draft,session,index:contactIndex,identity:chatCustomerIdentity(),phone:chatCustomerPhone(),name:customer};
+    siteLinks.set(session,link);
+    say('IA Prensa','Pode continuar por aqui ou abrir o cardápio com os itens que já escolheu. O link é individual e vale por 30 minutos.');
+    chat.at(-1).siteKey=key;
+    link.timer=setInterval(async()=>{
+      if(Date.now()>=expires){closeSite(session);return}
+      if(link.running||aiBusy)return;
+      link.running=true;
+      try{
+        if(!link.answer){
+          const {job}=await siteApi(key,'poll');
+          if(!job||aiBusy||siteLinks.get(session)!==link)return;
+          const value=await handleSiteJob(link,job);
+          link.answer={id:job.id,value};
+          if(value.done)link.done=true;
+        }
+        await siteApi(key,'answer',link.answer);
+        link.answer=null;
+        if(link.done)closeSite(session);
+      }catch{}finally{link.running=false}
+    },3500);
+  }catch(e){say('Sistema',e.message)}
+  finally{aiBusy=false;refreshChat()}
+}
+async function handleSiteJob(link,job){
+  const session=link.session||chat;
+  const active=session===chat;
+  const saved=active?null:contactSessions.get(link.index);
+  const identity=link.identity||chatCustomerIdentity();
+  const codeCoupon=active?attachedReturnCoupon:saved?.attachedReturnCoupon;
+  const stale=()=>{
+    if(siteLinks.get(session)!==link||!storeIsOpen()||active!==(chat===session))return true;
+    if(active)return siteDraft()!==link.draft||confirmedChatOrderId!==null;
+    if(saved?.chat!==session||saved.confirmedChatOrderId!==null||normalizeCustomerPhone(chatCustomerPhones[link.index])!==link.phone)return true;
+    return JSON.stringify([identity,saved.basket,saved.channel,saved.cep,saved.address,saved.payment,saved.attachedReturnCoupon,saved.confirmedChatOrderId])!==link.draft;
+  };
+  function updateOther(fields,text){
+    Object.assign(saved,{pending:false,pendingCancel:false,pendingFingerprint:'',pendingReviewId:'',question:'',checkout:false,...fields});
+    session.push({w:'Cliente',t:text,time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})});
+    demoContacts[link.index].unread=true;
+  }
+  const conflict={error:'A conversa mudou ou a loja fechou. Volte ao WhatsApp para conferir o pedido.'};
+  if(stale()||Date.now()-job.at>60000)return conflict;
+  const d=job.data||{};
+  aiBusy=true;
+  try{
+    const items=validateLocalCart(d.items);
+    if(!items.length)throw Error('Adicione pelo menos um produto.');
+    if(job.action==='back'){
+      const text='Atualizei meu carrinho pelo site: '+items.map(i=>i.quantity+'× '+i.name).join(', ')+'.';
+      if(active){basket=items;clearReview();question='';checkout=false;say('Cliente',text)}
+      else updateOther({basket:items},text);
+      return {done:'Carrinho atualizado. Volte à conversa para continuar.'};
+    }
+    if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
+    if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
+    const delivery=d.channel==='Delivery';
+    const dest=delivery?String(d.address||'').trim():'',code=delivery?String(d.cep||'').replace(/\D/g,''):'';
+    let area,freight=0;
+    if(delivery){
+      if(!validCep(code)||!dest||dest.length>240)throw Error('Preencha CEP e endereço com número.');
+      area=await fetchDeliveryArea(dest,code,true);
+      if(stale())return conflict;
+      if(area.status==='outside')return {error:'Fora da área de entrega. Venha nos visitar! '+storeAddress,visit:true};
+      if(area.suggestion)throw Error('O CEP corresponde a '+area.actual+'. Confira se é '+area.label+', CEP '+formatCep(area.suggestion)+'.');
+      freight=freightForResult(area);
+      if(freight==null)throw Error('Não consegui confirmar o frete. Confira o endereço ou continue pelo WhatsApp para marcar no mapa.');
+    }
+    const subtotal=items.reduce((s,i)=>s+i.cents,0);
+    const fee=paymentFeeCents(d.channel,d.payment);
+    const discount=returnCouponDiscount(codeCoupon,identity,d.channel,subtotal,freight);
+    const summary={items,channel:d.channel,payment:d.payment,address:dest,cep:code,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
+    if(job.action==='quote'){
+      link.quote=JSON.stringify(summary);link.review=crypto.randomUUID();
+      return {summary,review:link.review};
+    }
+    if(job.action!=='confirm'||!link.review||d.review!==link.review||link.quote!==JSON.stringify(summary)||stale())throw Error('O pedido mudou. Confira o resumo novamente.');
+    link.review=null;
+    if(!active){
+      const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
+      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:link.phone,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
+      updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},'Pedido #'+order.id+' confirmado pelo site.');
+      queuePrint(order);
+      if(tab==='Pedidos'&&typeof boardView==='function')boardView();
+      return {done:'Pedido #'+order.id+' confirmado! Acompanhe pelo WhatsApp.'};
+    }
+    basket=items;channel=d.channel;payment=d.payment;address=dest;cep=code;checkout=true;clearReview();
+    if(delivery)checkedDeliveryArea={key:deliveryKey(dest,code),result:area};
+    aiBusy=false;
+    chatReview();
+    if(!pending)throw Error('Não foi possível validar o pedido. Confira a conversa.');
+    say('Cliente','Confirmo o pedido pelo site.');
+    finishChatOrder();
+    if(confirmedChatOrderId===null)throw Error('Confira o pedido no WhatsApp.');
+    return {done:'Pedido #'+confirmedChatOrderId+' confirmado! Acompanhe pelo WhatsApp.'};
+  }catch(e){return {error:e instanceof TypeError?'Revise os itens e as opções.':e.message}}
+  finally{aiBusy=false;refreshChat()}
+}

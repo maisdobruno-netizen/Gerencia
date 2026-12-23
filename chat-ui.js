@@ -504,6 +504,22 @@ function renderReviewButtons(buttons) {
   return '<div class="review-actions">'+buttons.map(button=>'<button '+(button.reply.id.endsWith(':confirm')?'class="primary" ':'')+'data-review-id="'+esc(button.reply.id)+'" onclick="simulateReviewButton(this.dataset.reviewId)">'+esc(button.reply.title)+'</button>').join('')+'</div>';
 }
 
+function persistConfirmedOrder({basket,channel,address,cep,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon}){
+  const id=Math.max(0,...orders.map(o=>o.id))+1;
+  const online=payment==='Online';
+  const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
+  if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
+  if(order.stage===2)recordOrderUpdate(order,'preparing');
+  orders.push(order);
+  try{localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}
+  catch{
+    orders.pop();
+    if(coupon)delete coupon.redeemedOrderId;
+    throw Error('Não foi possível salvar o pedido. Tente confirmar novamente.');
+  }
+  return order;
+}
 function finishChatOrder(){
   if(confirmedChatOrderId!==null || !pending)return;
   if(!storeIsOpen()){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
@@ -520,19 +536,11 @@ function finishChatOrder(){
     if(attachedReturnCoupon)coupon=findReturnCoupon(attachedReturnCoupon,chatCustomerIdentity());
     basket=items;
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
-  const id=Math.max(0,...orders.map(o=>o.id))+1;
-  const online=payment==='Online';
-  const order={id,channel,...(typeof simulationKey==='function'&&!chatCustomerPhone()?{simContact:simulationKey()}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(chatCustomerPhone()?{customerPhone:chatCustomerPhone()}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?deliveryAreaResult(address,cep)?.point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
-  if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
-  if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
-  if(order.stage===2)recordOrderUpdate(order,'preparing');
-  orders.push(order);
-  try{localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}
-  catch{
-    orders.pop();
-    if(coupon)delete coupon.redeemedOrderId;
-    say('Sistema','Não foi possível salvar o pedido. Tente confirmar novamente.');refreshChat();return;
-  }
+  let order;
+  try{
+    order=persistConfirmedOrder({basket,channel,address,cep,payment,customer,phone:chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
+  }catch(error){say('Sistema',error.message);refreshChat();return}
+  const {id}=order,online=payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
   say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?'Enviado à produção.':'Aguardando aceite da equipe.'));
@@ -550,6 +558,7 @@ function chatUpdateKey(update){
 }
 function resetChat(){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
+  if(typeof closeSite==='function')closeSite(chat);
   const previous=simulatedCustomerUpdates(chatCustomerIdentity());
   if(previous.length){
     for(const update of previous)archivedUpdates.add(chatUpdateKey(update));
@@ -719,6 +728,10 @@ async function chatSend(message,source='text'){
     refreshChat();return;
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
+  if(!human&&typeof offerSite==='function'&&/^(?:(?:oi|ola) )?(?:(?:me )?(?:manda|envia|quero|tem|pode mandar|pode enviar) )?(?:o |ver o )?(?:cardapio|menu|site|link do cardapio|cardapio digital|pedir pelo site|continuar pelo site)(?: por favor)?$/.test(deliveryText(t))){
+    if(e)e.value='';
+    say('Cliente',t);return offerSite();
+  }
   const pin=deliveryPin(t);
   const last=chat.at(-1);
   if(!human&&last?.postal?.suggestion&&(/^(sim|isso|correto|confirmar cep|confirmo|pode ser|isso mesmo)$/.test(n)||n.replace('-','')===last.postal.suggestion)){
@@ -1149,7 +1162,7 @@ function chatView(savedDraft){
   const updates=simulatedCustomerUpdates(chatCustomerIdentity());
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():inquiryCard(message,index===chat.length-1);
-    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
+    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${esc(message.t)}</div>${typeof siteCard==="function"?siteCard(message):""}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>
@@ -1165,7 +1178,7 @@ function chatView(savedDraft){
       ${chatProfileControl()}
       ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
     </div>
-    <div class="board-chat-tools">
+    <div class="board-chat-tools">${typeof siteControl==="function"?siteControl():""}
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
     </div>
@@ -1189,7 +1202,7 @@ function chatView(savedDraft){
       <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
-      <button onclick="resetChat()"${locked}>Nova conversa de teste</button>
+      ${typeof siteControl==="function"?siteControl():""}<button onclick="resetChat()"${locked}>Nova conversa de teste</button>
       ${autoAcceptControl()}
     </article>
     <article>
