@@ -1549,3 +1549,25 @@ test('AI menu intent also includes the digital link without repeating the list',
   assert.equal(app.run("chat.filter(m=>m.t.includes('opções disponíveis')).length"),1);
   assert.match(app.run('siteCard(chat.at(-1))'),/Abrir cardápio digital/);
 });
+
+test('Prensa sandwiches derive all removals from ingredients and preserve every extra',()=>{
+  const app=simulatedApp();
+  app.stored.delete('gerencia-menu-prensa-v1');
+  app.run('{'+html.slice(html.indexOf('const menuSeed='),html.indexOf('const fields=')).replace('let menu=menuSeed.map','menu=menuSeed.map')+'}');
+  const expected=[
+    'Pão;Carne;Queijo','Pão;Carne;Queijo;Presunto;Alface;Tomate;Milho',
+    'Pão;Carne;Queijo;Presunto;Alface;Tomate;Ovo','Pão;Carne;Queijo;Presunto;Alface;Tomate;Bacon',
+    'Pão;Carne;Presunto;Queijo;Alface;Ovo;Tomate;Milho;Batata palha;Ketchup;Mostarda',
+    'Pão;Ovo;Queijo;Alface;Tomate;Milho','Pão;Frango grelhado;Queijo;Alface;Tomate;Milho;Bacon',
+    'Pão;Frango empanado;Queijo;Alface;Tomate;Milho','Pão;Salsicha;Queijo;Tomate;Batata palha;Ketchup;Mostarda;Maionese'
+  ];
+  const products=app.get('menu'),catalog=validateCatalog(app.get('activeCatalog()'));
+  const source=JSON.parse(html.split('const menuSeed=')[1].split(';let menu=')[0]);
+  for(const [i,p] of products.entries()){
+    assert.equal(p.additions,source[i].additions);
+    assert.equal(p.removals,expected[i]??source[i].removals);
+    assert.deepEqual(catalog[i].removals,p.removals.split(';').filter(Boolean));
+  }
+  app.run("menuSave(0,'ingredients','Pão, queijo e cebola')");
+  assert.equal(app.run('menu[0].removals'),'Pão;Queijo;Cebola');
+});

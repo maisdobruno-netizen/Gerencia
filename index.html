@@ -353,7 +353,23 @@ try {
   const savedMenu=JSON.parse(localStorage.getItem('gerencia-menu-prensa-v1')||'null');
   if(Array.isArray(savedMenu))menu=savedMenu;
 } catch {}
-const fields={name:'Nome',category:'Categoria',price:'Preço (R$)',description:'Descrição',ingredients:'Ingredientes',portion:'Peso / volume',minutes:'Preparo (min)',allergens:'Alergênicos',additions:'Adicionais (nome|preço;...)',removals:'Retiradas',ai:'Orientações para IA',photo:'URL da foto'};function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}function menuSave(i,k,v){menu[i][k]=k==='active'?v:k==='price'||k==='minutes'?Number(v):v;localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(menu))}let catalogCategory='Todos',catalogQuery='',catalogAvailability='all';
+function syncSandwichRemovals(product){
+  if(!/^lanches?$/i.test(String(product.category).trim()))return;
+  const names=new Map();
+  for(const part of String(product.ingredients||'').split(/[,;\n]|\s+e\s+/i)){
+    let label=part.trim().replace(/\.$/,'').replace(/^(?:duplo|dupla|dois|duas)\s+/i,'')
+      .replace(/^\d+\s*g\s+de\s+/i,'').replace(/\s+de\s+\d+\s*g$/i,'');
+    if(!label)continue;
+    const standard={'pão tipo francês redondo':'Pão','carne 100% angus':'Carne','queijos':'Queijo',
+      'salsichas grelhadas':'Salsicha','tomate picado':'Tomate'};
+    const key=label.toLowerCase();
+    label=Object.hasOwn(standard,key)?standard[key]:label[0].toUpperCase()+label.slice(1);
+    names.set(label.toLowerCase(),label);
+  }
+  product.removals=[...names.values()].join(';');
+}
+menu.forEach(syncSandwichRemovals);
+const fields={name:'Nome',category:'Categoria',price:'Preço (R$)',description:'Descrição',ingredients:'Ingredientes',portion:'Peso / volume',minutes:'Preparo (min)',allergens:'Alergênicos',additions:'Adicionais (nome|preço;...)',removals:'Retiradas',ai:'Orientações para IA',photo:'URL da foto'};function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}function menuSave(i,k,v){menu[i][k]=k==='active'?v:k==='price'||k==='minutes'?Number(v):v;syncSandwichRemovals(menu[i]);localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(menu))}let catalogCategory='Todos',catalogQuery='',catalogAvailability='all';
 function catalogKey(value){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
 function catalogGroups(){
   return [...new Set(menu.map(p=>p.category||'Sem categoria'))];
@@ -393,6 +409,7 @@ function menuView(){
 function openCatalogEditor(i){
   const p=menu[i],dialog=document.querySelector('#catalogEditor');if(!p||!dialog)return;
   const input=(k,label)=>{
+    if(k==='removals'&&/^lanches?$/i.test(p.category.trim()))return '<label class="catalog-field-wide">Retiradas automáticas pelos ingredientes<textarea readonly name="removals" rows="2">'+esc(p.removals)+'</textarea></label>';
     const numeric=k==='price'||k==='minutes',long=['description','ingredients','allergens','additions','removals','ai'].includes(k);
     return '<label class="'+(long?'catalog-field-wide':'')+'">'+esc(label)+(long?'<textarea name="'+k+'" rows="2">'+esc(p[k])+'</textarea>':'<input name="'+k+'" '+(numeric?'type="number" min="0" step="any" required':k==='name'||k==='category'?'required':'')+' value="'+esc(p[k])+'">')+'</label>';
   };
@@ -412,6 +429,7 @@ function saveCatalogEditor(i,form){
     }else updated[k]=value;
   }
   if(updated.photo&&!/^https:\/\//i.test(updated.photo)){alert('Use uma URL de foto HTTPS ou deixe vazia.');return}
+  syncSandwichRemovals(updated);
   updated.active=form.elements.active.checked;
   const next=menu.slice();next[i]=updated;
   try{localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(next))}catch{alert('Não foi possível salvar as alterações.');return}
