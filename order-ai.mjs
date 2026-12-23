@@ -1,3 +1,4 @@
+import './menu-text.js';
 const norm = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const clean = (v,n=300) => typeof v==='string'?v.trim().slice(0,n):'';
 const money = c => 'R$ '+(c/100).toFixed(2).replace('.',',');
@@ -487,7 +488,7 @@ export function createReply(r,c){
   const listed=focus.map(p=>p.name).join(', ');
   if(r.next==='human')return r.intent==='allergy'?'Vou pedir para a equipe confirmar os ingredientes e o risco de contato cruzado antes de continuar.':'Claro! Vou chamar um atendente para continuar com você.';
   if(r.next==='cancel')return 'Quer mesmo cancelar todo o pedido? Responda CANCELAR PEDIDO para confirmar, ou continue pedindo.';
-  if(r.intent==='menu')return 'Estas são as opções disponíveis:\n'+c.menu.map(p=>'• '+p.name).join('\n')+'\nO que você gostaria?';
+  if(r.intent==='menu')return globalThis.prensaMenuText(c.menu);
   if(r.intent==='price')return focus.length?focus.map(p=>p.name+' — '+money(p.priceCents)).join('\n'):'De qual produto você quer saber o preço?';
   if(r.intent==='info')return focus.length?focus.map(p=>p.name+': '+(p.ingredients||'Ingredientes não informados.')+(p.portion?' ('+p.portion+')':'')).join('\n'):'De qual produto você quer saber os ingredientes?';
   if(r.next==='clarify'){

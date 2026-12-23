@@ -448,6 +448,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch,browser={
   run(base);
   run(workflow);
   run(returnCoupons);
+  run(readFileSync(new URL('./menu-text.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./online-payments.js',import.meta.url),'utf8'));
   run(readFileSync(new URL('./customer-ui.js',import.meta.url),'utf8'));
@@ -1536,6 +1537,8 @@ test('menu request delivers both the text list and a private cart link, includin
     app.run("let sent=[];siteApi=async(key,op,body)=>{sent.push({key,op,body});return {expires:Date.now()+86400000}};basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}])");
     await app.say(phrase);
     assert.match(app.run('chat.at(-2).t'),/Estas são as opções disponíveis:[\s\S]*• /);
+    assert.match(app.run('chat.at(-2).t'),/• Lanches \(R\$\)\nClassic Burger -+ 26,90/);
+    assert.match(app.run('chatBody(chat.at(-2))'),/class="menu-price"/);
     assert.match(app.run('siteCard(chat.at(-1))'),/cardapio#.*Abrir cardápio digital/);
     assert.doesNotMatch(app.run('chat.at(-1).t'),/minutos|horas|validade|expira/i);
     assert.equal(app.run('sent.length'),1);

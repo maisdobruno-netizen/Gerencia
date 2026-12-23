@@ -28,3 +28,9 @@
   Cache-Control: no-cache
 /garcom-icon-*.png
   Cache-Control: no-cache
+/cardapio
+  Cache-Control: no-store
+/cardapio.html
+  Cache-Control: no-store
+/cardapio.css
+  Cache-Control: no-cache

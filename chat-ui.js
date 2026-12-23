@@ -759,7 +759,7 @@ async function chatSend(message,source='text'){
     if(/\b(cardapio|menu)\b/.test(deliveryText(t))){
       const products=activeCatalog();
       if(!products.length){say('IA Prensa','O cardápio está indisponível no momento.');refreshChat();return}
-      say('IA Prensa','Estas são as opções disponíveis:\n'+products.map(p=>'• '+p.name).join('\n')+'\nO que você gostaria?');
+      say('IA Prensa',prensaMenuText(products));
     }
     return offerSite();
   }
@@ -1154,10 +1154,19 @@ function fillBoardReply(value){
   const draft=document.querySelector('#chatText');
   if(draft){draft.value=value;draft.focus?.();}
 }
+function chatBody(message){
+  if(message.w==='Cliente'||! /^(Estas são as opções disponíveis:|Cardápio do Prensa Americana)\n/.test(message.t))return esc(message.t);
+  return message.t.split('\n').map(line=>{
+    if(line.startsWith('• '))return '<b>'+esc(line)+'</b>';
+    const match=line.match(/^(.+) (-{2,}) (\d+,\d\d)$/);
+    if(!match)return esc(line);
+    return '<span class="menu-price"><span>'+esc(match[1])+'</span><span aria-hidden="true">'+match[2]+'</span><b>'+match[3]+'</b></span>';
+  }).join('\n');
+}
 function draftBoardMenu(){
   const products=activeCatalog();
   if(!products.length){alert('O cardápio ainda não tem itens disponíveis.');return;}
-  fillBoardReply('Cardápio do Prensa Americana\n'+products.map(product=>product.name+' · '+money(product.priceCents/100)).join('\n'));
+  fillBoardReply(prensaMenuText(products,true));
 }
 function saveBoardReplies(form){
   const replies=quickReplies.map((_,index)=>form.elements['reply'+index].value.trim());
@@ -1198,7 +1207,7 @@ function chatView(savedDraft){
   const updates=simulatedCustomerUpdates(chatCustomerIdentity());
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():inquiryCard(message,index===chat.length-1);
-    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${esc(message.t)}</div>${typeof siteCard==="function"?siteCard(message):""}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
+    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${typeof siteCard==="function"?siteCard(message):""}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>
