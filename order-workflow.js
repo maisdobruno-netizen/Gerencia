@@ -207,12 +207,15 @@ function trackingUrl(value){
 }
 function recordOrderUpdate(order,event){
   const messages={
+    ready_for_pickup:'Seu pedido está pronto para retirada no Prensa Americana!',
     preparing:'Seu pedido está sendo preparado!',
     courier_requested:'Já solicitamos a moto para a entrega do seu pedido. Estamos aguardando o motoboy.',
     out_for_delivery:'O motoboy recolheu seu pedido e ele saiu para entrega.'+
       (order.eta>0?' Previsão de chegada: aproximadamente '+order.eta+' minutos.':'')
   };
-  if(!messages[event]||(event!=='preparing'&&order.channel!=='Delivery'))return;
+  if(!messages[event])return;
+  if(event==='ready_for_pickup'&&order.channel!=='Balcão')return;
+  if(['courier_requested','out_for_delivery'].includes(event)&&order.channel!=='Delivery')return;
   order.customerUpdates??=[];
   if(order.customerUpdates.some(update=>update.event===event))return;
   const update={event,text:messages[event],at:Date.now()};
