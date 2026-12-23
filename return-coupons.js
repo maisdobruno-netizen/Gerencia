@@ -1,8 +1,19 @@
+// Keep the established local key for 19 so earlier orders and coupons still match.
 function normalizeCustomerPhone(value){
   const input=String(value??'').trim();
-  if(!/^[0-9 .-]+$/.test(input))return '';
+  if(!/^[0-9 ().-]+$/.test(input))return '';
   const digits=input.replace(/\D/g,'');
-  return /^\d{8,9}$/.test(digits)?digits:'';
+  if(/^\d{8,9}$/.test(digits))return digits;
+  if(!/^[1-9]\d{9,10}$/.test(digits))return '';
+  return digits.startsWith('19')?digits.slice(2):digits;
+}
+function customerPhoneParts(value){
+  const key=normalizeCustomerPhone(value);
+  return key.length>9?{ddd:key.slice(0,2),number:key.slice(2)}:{ddd:'19',number:key};
+}
+function phoneWithDDD(ddd,value){
+  const local=String(value).trim().replace(/[ .-]/g,'');
+  return /^[1-9]\d$/.test(ddd)&&/^\d{8,9}$/.test(local)?normalizeCustomerPhone(ddd+local):'';
 }
 function customerIdentity(order){
   if(order?.demoBatch)return '';

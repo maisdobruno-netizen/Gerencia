@@ -68,6 +68,7 @@ function applySharedState(){
       Object.assign(local,{...source,id:internalId,salonOrderId:source.id,salonNumber:'M'+source.number,salonAccountId:source.accountId,
         table:String(source.table),customer:source.customerPhone?source.customer:(account?.customer||'Mesa '+(account?.tables.join(' + ')||source.table)),payment:'Na mesa',paymentStatus:paid>=total?'paid':'pending',
         tableClosedAt:account?.closedAt,items:source.items.map(item=>({...item,adds:item.adds.map(a=>({...a,name:a.name+(a.quantity>1?' ×'+a.quantity:'')}))}))});
+      if(local.crmPhoneOverride)local.customerPhone=local.crmPhoneOverride;
       if(source.stage===2&&previousStage!==2)queuePrint(local);
       for(const job of printJobs.filter(j=>j.orderId===internalId&&j.status==='Pendente')){job.table=local.table;job.salonNumber=local.salonNumber;}
     }

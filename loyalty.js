@@ -9,7 +9,7 @@ function loyaltyGroups(history){
   for(const o of history){
     if(o.demoBatch||o.cancelledAt||o.cancelled||o.stage!==5||o.channel==='Mesa'&&!o.tableClosedAt)continue;
     const k=customerIdentity(o);
-    if(!/^(tel:\d{8,9}|sim:[a-z0-9-]+)$/.test(k)||(!o.customerPhone&&!o.simContact))continue;
+    if(!/^(tel:\d{8,11}|sim:[a-z0-9-]+)$/.test(k)||(!o.customerPhone&&!o.simContact))continue;
     if(!groups.has(k))groups.set(k,[]);
     groups.get(k).push(o);
   }

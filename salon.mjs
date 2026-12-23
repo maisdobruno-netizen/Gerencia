@@ -10,8 +10,11 @@ const validTable=(s,table)=>{if(!integer(table,1,s.tableCount))fail('Selecione u
 const accountOrders=(s,id)=>s.orders.filter(o=>o.accountId===id);
 function salonCustomerPhone(value){
   if(value===undefined||value==='')return '';
-  if(typeof value!=='string'||! /^[0-9 .-]+$/.test(value)||!/^\d{8,9}$/.test(value.replace(/\D/g,'')))fail('Informe o telefone sem DDD.');
-  return value.replace(/\D/g,'');
+  if(typeof value!=='string'||! /^[0-9 ().-]+$/.test(value))fail('Confira o DDD e o telefone.');
+  const digits=value.replace(/\D/g,'');
+  if(/^\d{8,9}$/.test(digits))return digits;
+  if(!/^[1-9]\d{9,10}$/.test(digits))fail('Confira o DDD e o telefone.');
+  return digits.startsWith('19')?digits.slice(2):digits;
 }
 function newAccount(s,table,now){
   const account={id:crypto.randomUUID(),tables:[validTable(s,table)],people:1,customer:'',comanda:'',createdAt:now,paying:false};

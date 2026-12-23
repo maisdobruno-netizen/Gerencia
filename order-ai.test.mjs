@@ -1292,7 +1292,7 @@ test('Kanban examples add 15 local test orders across all lanes without changing
 test('customer registry normalizes local numbers, excludes demos and does not merge equal names',()=>{
   const app=simulatedApp();
   app.run("orders=[{id:1,customer:'Ana',customerPhone:'98765-4321',stage:5,channel:'Delivery',total:60,items:[{name:'X-Salada',quantity:2}]},{id:2,customer:'Ana',customerPhone:'987654322',stage:5,channel:'Delivery',total:80},{id:3,customer:'Ana',stage:5,total:100},{id:4,customer:'Ana',customerPhone:'987654321',stage:5,total:100,demoBatch:'test'}];saveCustomerProfile('98765-4321',{name:'Ana Silva'});saveCustomerProfile('987654321',{notes:'Preferência'});tab='Clientes';render()");
-  assert.equal(app.run("normalizeCustomerPhone('19 98765-4321')"),'');
+  assert.equal(app.run("normalizeCustomerPhone('19 98765-4321')"),'987654321');
   assert.equal(app.run("customerProfiles().length"),2);
   assert.equal(app.run("customerProfile('987654321').total"),6000);
   assert.equal(app.run("customerProfile('987654321').name"),'Ana Silva');
@@ -1375,4 +1375,21 @@ test('Robozeenho has conventional iOS icons, browser favicon and distinct web-ap
     assert.deepEqual(config.icons.map(icon=>icon.src.split('?')[0].slice(1)),expected);
     for(const icon of config.icons)assert.ok(allow.includes('!'+icon.src.split('?')[0].slice(1)));
   }
+});
+test('DDD defaults to 19, searches across areas and safely rekeys customer history',()=>{
+  const app=simulatedApp();
+  app.run("orders=[{id:1,customer:'Ana',customerPhone:'987654321',stage:5,channel:'Delivery',total:60}];saveCustomerProfile('987654321',{name:'Ana'});saveCustomerProfile('11987654321',{name:'Bia'})");
+  assert.equal(app.run("phoneWithDDD('19','98765-4321')"),'987654321');
+  assert.equal(app.run("phoneWithDDD('11','98765-4321')"),'11987654321');
+  assert.equal(app.run("phoneWithDDD('1','98765-4321')"),'');
+  assert.equal(app.run("customerPhoneLabel('33334444')"),'(19) 3333-4444');
+  assert.equal(app.run("customerPhoneLabel('1133334444')"),'(11) 3333-4444');
+  const both=app.run("crmQuery='98765-4321';crmRows()");
+  assert.match(both,/Ana/);assert.match(both,/Bia/);
+  assert.doesNotMatch(app.run("crmQuery='(19) 98765-4321';crmRows()"),/Bia/);
+  assert.throws(()=>app.run("changeCustomerDDD('987654321','11987654321')"),/Já existe/);
+  app.run("changeCustomerDDD('987654321','21987654321')");
+  assert.equal(app.run("customerProfile('21987654321').total"),6000);
+  assert.equal(app.run("customerProfile('987654321').total"),0);
+  assert.equal(app.run("customerProfiles().length"),2);
 });
