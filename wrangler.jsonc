@@ -26,6 +26,10 @@
       {
         "name": "SALON_ROOM",
         "class_name": "SalonRoom"
+      },
+      {
+        "name": "LOYALTY",
+        "class_name": "LoyaltyQueue"
       }
     ]
   },
@@ -46,6 +50,12 @@
       "tag": "salon-room-v1",
       "new_sqlite_classes": [
         "SalonRoom"
+      ]
+    },
+    {
+      "tag": "loyalty-v1",
+      "new_sqlite_classes": [
+        "LoyaltyQueue"
       ]
     }
   ],

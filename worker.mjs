@@ -1,3 +1,4 @@
+export {LoyaltyQueue} from './loyalty-worker.mjs';
 export {SalonRoom} from './salon.mjs';
 import {AUDIO_MODEL,transcribeAudio,audioQuotaFetch} from './audio.mjs';
 import { checkDeliveryArea, originAddress } from './delivery-area.mjs';
@@ -271,11 +272,24 @@ async function deliveryArea(request,env,url){
   catch{return json({error:'maps_unavailable'},502);}
 }
 export default {
-  async scheduled(event,env,ctx){ctx.waitUntil(getQuota(env).fetch('https://quota.internal/usage'));},
+  async scheduled(event,env,ctx){
+    if(env.LOYALTY&&new Date(event.scheduledTime).getUTCHours()===13){
+      ctx.waitUntil(env.LOYALTY.get(env.LOYALTY.idFromName('prensa')).fetch('https://crm.internal/tick'));
+    }
+    ctx.waitUntil(getQuota(env).fetch('https://quota.internal/usage'));},
   async fetch(request, env) {
     const url=new URL(request.url);
     if(url.pathname==='/api/rota' && ['GET','HEAD'].includes(request.method)) return Response.redirect('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(originAddress),302);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if(url.pathname==='/api/loyalty'){
+      if(request.method!=='POST'||!await authorized(request,env))return json({error:'unauthorized'},401);
+      if(!env.LOYALTY)return json({error:'unavailable'},503);
+      const body=await request.text();
+      if(body.length>700000)return json({error:'too_large'},413);
+      try{
+        return await env.LOYALTY.get(env.LOYALTY.idFromName('prensa')).fetch('https://crm.internal/sync',{method:'POST',body});
+      }catch{return json({error:'sync_failed'},503)}
+    }
     if(url.pathname.startsWith('/api/salon/')){
       const origin=request.headers.get('origin');
       const bearer=request.headers.has('authorization');

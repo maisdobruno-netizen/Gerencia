@@ -7,7 +7,7 @@ function normalizeCustomerPhone(value){
 function customerIdentity(order){
   if(order?.demoBatch)return '';
   const phone=normalizeCustomerPhone(order?.customerPhone);
-  return phone?'tel:'+phone:(order?.customer||'');
+  return phone?'tel:'+phone:(order?.simContact||order?.customer||'');
 }
 function matchesCustomer(order,key){return Boolean(key)&&customerIdentity(order)===key;}
 const dayMs=24*3600000;
@@ -53,7 +53,7 @@ function customerBadge(customerName) {
 }
 
 function orderCoupons(order) {
-  return [order.returnCoupon,order.reactivationCoupon].filter(Boolean);
+  return [order.returnCoupon,order.reactivationCoupon,...(order.birthdayCoupons||[])].filter(Boolean);
 }
 
 function couponScheduledFor(at) {
@@ -94,9 +94,10 @@ function persistedOrderList() {
   return orders;
 }
 
-function processReturnCoupons(now=Date.now()) {
+function processReturnCoupons(now=Date.now(),queued=[]) {
   const latest=persistedOrderList();
   const before=JSON.stringify(latest);
+  if(typeof processLoyalty==='function')processLoyalty(latest,now,queued);
   // Reconcile recent completed deliveries from versions that omitted first-purchase offers.
   for(const order of latest){
     if(!order.demoBatch&&order.stage===5&&order.channel==='Delivery'&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&now-order.completedAt<=returnOffer.validityMs){
@@ -156,6 +157,10 @@ function findReturnCoupon(code,customerName,now=Date.now()) {
 function returnCouponDiscount(code,customerName,orderChannel,subtotalCents,freightCents,now=Date.now()) {
   if(!code) return 0;
   const coupon=findReturnCoupon(code,customerName,now);
+  if(coupon.kind==='birthday'){
+    if(!['Delivery','Balcão'].includes(orderChannel))throw Error('Escolha retirada ou entrega.');
+    return Math.round(subtotalCents*coupon.percent/100);
+  }
   if(orderChannel!=='Delivery') throw Error('Este cupom vale para pedidos de entrega.');
   if(subtotalCents<coupon.minimumCents) throw Error('O cupom vale a partir de '+money(coupon.minimumCents/100)+' em produtos.');
   if(freightCents<=0) throw Error('Informe o frete cotado antes de aplicar o cupom.');
