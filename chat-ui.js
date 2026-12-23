@@ -93,7 +93,9 @@ try{
   if(Array.isArray(saved)&&saved.length===8)freightRates=saved.map(cents=>Number.isSafeInteger(cents)&&cents>=0&&cents<=1000000?cents:null);
 }catch{}
 function deliveryFreight(address,cep){
-  const result=deliveryAreaResult(address,cep);
+  return freightForResult(deliveryAreaResult(address,cep));
+}
+function freightForResult(result){
   if(result?.status!=='inside'||!Number.isFinite(result.distanceKm)||result.distanceKm<0||result.distanceKm>8)return null;
   const lastBand=Math.max(1,Math.ceil(result.distanceKm));
   const rate=freightRates[lastBand-1];
@@ -205,18 +207,16 @@ function deliveryAreaResult(address,cep){
 }
 let deliveryLookup=null;
 const deliveryText=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-async function fetchDeliveryArea(orderAddress,orderCep){
+async function fetchDeliveryArea(orderAddress,orderCep,inquiry=false,knownPostal=null){
   if(!storePoint)return {status:'store_pin_required'};
   const origin=storePoint;
   const key=deliveryKey(orderAddress,orderCep);
-  if(deliveryLookup?.key===key&&deliveryLookup.origin===origin)return deliveryLookup.promise;
+  if(!inquiry&&deliveryLookup?.key===key&&deliveryLookup.origin===origin)return deliveryLookup.promise;
   const promise=(async()=>{
     try{
       const cep=orderCep.replace(/\D/g,'');
       if(!validCep(cep))return {status:'address_not_found'};
-      const postalResponse=await fetch('https://viacep.com.br/ws/'+cep+'/json/',{signal:AbortSignal.timeout(7000)});
-      if(!postalResponse.ok)throw Error('CEP');
-      const postal=await postalResponse.json();
+      const postal=knownPostal||await coveragePostal(cep);
       const street=deliveryText(postal.logradouro);
       const entered=deliveryText(orderAddress);
       const number=entered.startsWith(street+' ')?entered.slice(street.length).trim().match(/^\d+[a-z]?\b/)?.[0]:null;
@@ -224,7 +224,7 @@ async function fetchDeliveryArea(orderAddress,orderCep){
       const params=new URLSearchParams({q:[postal.logradouro+' '+number,postal.localidade,postal.uf,'Brasil'].join(', '),limit:'15',lat:String(origin.lat),lon:String(origin.lng)});
       const response=await fetch('https://photon.komoot.io/api/?'+params,{signal:AbortSignal.timeout(8500)});
       if(!response.ok)throw Error('Geocoder');
-      const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await import('./delivery-area.mjs');
+      const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await loadCoverageMath();
       const data=await response.json();
       const matches=(data.features??[]).filter(({properties:p})=>p?.countrycode?.toUpperCase()==='BR'&&
         deliveryText(p.city)===deliveryText(postal.localidade)&&deliveryText(p.street??p.name)===street);
@@ -264,10 +264,11 @@ async function fetchDeliveryArea(orderAddress,orderCep){
           else result={status:'ambiguous_freight'};
         }
       }
-      if(storePoint===origin)checkedDeliveryArea={key,result};
+      if(!inquiry&&storePoint===origin)checkedDeliveryArea={key,result};
       return storePoint===origin?result:{status:'maps_unavailable'};
     }catch{return {status:'maps_unavailable'};}
   })();
+  if(inquiry)return promise;
   deliveryLookup={key,origin,promise};
   try{return await promise;}
   finally{if(deliveryLookup?.promise===promise)deliveryLookup=null;}
@@ -388,6 +389,7 @@ async function validateChatDelivery(){
   const result=deliveryAreaResult(address,cep)??await fetchDeliveryArea(address,cep);
   if(epoch!==aiEpoch||channel!=='Delivery'||deliveryKey(address,cep)!==key||confirmedChatOrderId!==null||pending)return;
   if(result.status==='inside'){chatReview();return;}
+  if(result.status==='outside'){inviteToStore();refreshChat();return;}
   const message=deliveryAreaMessage(result);
   if(chat.at(-1)?.t!==message)say('Sistema',message);
   refreshChat();
@@ -520,6 +522,99 @@ function aiPanel(){
   const waiting=aiStatus===null||aiStatusBusy;
   return '<div class="ai-state"><b>'+(waiting?'Verificando conexão…':aiStatus?.available?'IA disponível · acesso protegido':'IA ainda não ativada')+'</b><small>'+(aiStatus?.available?'Insira a chave de acesso do robozeenho.':'O Worker precisa estar publicado com a ligação AI e a chave secreta.')+'</small>'+(aiError?'<small style="color:#b91c1c">'+esc(aiError)+'</small>':'')+(aiStatus?.available?'<input type="password" id="aiAccessToken" placeholder="Chave de acesso" autocomplete="off"><button onclick="connectAi()" '+(waiting?'disabled':'')+'>Conectar IA</button>':'')+'<button onclick="checkAi()" '+(waiting?'disabled':'')+'>Verificar conexão</button></div>';
 }
+function deliveryInquiry(t){
+  const n=deliveryText(t);
+  if(/\b(entrega (no|na|em) (cartao|pix|dinheiro|credito|debito)|quero (um|uma|dois|duas|\d+)|me ve|pedido saiu)\b/.test(n))return false;
+  if(/\b(meu pedido|ja saiu|demora|tempo de entrega|prazo de entrega|quanto tempo|atrasou|nao chegou)\b/.test(n))return false;
+  return /^(?:(?:oi|ola|boa noite|boa tarde|bom dia) )?(?:(?:vcs|voces|vc|voce) )?(?:entrega|entregam|faz delivery|tem delivery|qual o frete|qual a taxa|frete)$/.test(n)&&n!=='entrega'||/\b(delivery (em|pra|para|no|na)|entregam|entrega(m)? (ai|aqui|em|na|no|pro|pra|para|ate|nesse|nessa)|faz(em)? (a |as )?(entregas?|delivery)|tem (entrega|delivery)|atende(m)? (aqui|em|na|no|o bairro|a regiao)|area de (entrega|atendimento)|raio de entrega|taxa de entrega|valor d[ao] (entrega|frete)|quanto (fica|custa|e|da|sai|voces cobram|cobram) (a |o |de |pra |para )?(entrega|entregar|frete|delivery)|frete (pra|para|pro|em)|entregaria(m)?)\b/.test(n)||
+    (/\b(frete|delivery|entrega)\b/.test(n)&&/\?$/.test(t)&&n.split(' ').length<=3);
+}
+function deliveryPin(t){
+  const m=t.match(/(?:^|geo:|[?&](?:q|query|ll|destination)=|!3d|localiza[çc][ãa]o:\s*)(-?\d{1,2}\.\d+)(?:\s*[,;]\s*|%2C|!4d)(-?\d{1,3}\.\d+)/i);
+  if(!m)return null;
+  const p={lat:Number(m[1]),lng:Number(m[2])};
+  return validDeliveryPoint(p)?p:null;
+}
+function inquiryCard(message,last){
+  if(message.card==='visit')return '<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>';
+  if(message.card!=='coverage'||!last||human||aiBusy)return '';
+  return '<button type="button" onclick="chooseDeliveryPin()">Enviar localização pelo mapa</button>';
+}
+function chooseDeliveryPin(){
+  const session=chat;
+  return openDeliveryMap({title:'Marque onde quer receber seu pedido',onSave:point=>{
+    if(session===chat&&!aiBusy&&!human)return chatSend(point.lat.toFixed(7)+','+point.lng.toFixed(7));
+  }});
+}
+function inviteToStore(){
+  say('IA Prensa','Esse endereço fica fora da nossa área de atendimento. Que tal vir nos visitar? ❤️ Você pode comer aqui no Prensa ou retirar seu pedido no balcão.\n📍 '+storeAddress,'visit');
+}
+function loadCoverageMath(){return import('./delivery-area.mjs')}
+async function pointCoverage(point){
+  const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await loadCoverageMath();
+  const distanceKm=deliveryDistanceKm(storePoint,point);
+  return {status:distanceKm<=DELIVERY_LIMIT_KM?'inside':'outside',distanceKm};
+}
+async function coveragePostal(code){
+  const res=await fetch('https://viacep.com.br/ws/'+code+'/json/',{signal:AbortSignal.timeout(7000)});
+  if(!res.ok)throw Error('CEP');
+  return res.json();
+}
+async function addressCoverage(raw,code){
+  const street=raw.match(/\b(?:rua|r\.|av\.?|avenida|alameda|travessa|estrada|rodovia|praça)\s+.+/i)?.[0];
+  const clean=(street||raw).replace(/\bcep\b/ig,'').replace(/\b\d{5}-?\d{3}\b/g,'').replace(/\b(?:número|numero|nº|n°)\s*/ig,' ').trim();
+  if(code){
+    let entered=clean;
+    if(!street){
+      const number=clean.match(/^\D*?(\d{1,6}[a-z]?)\b/i)?.[1];
+      if(!number)return null;
+      const postal=await coveragePostal(code);
+      if(!postal.logradouro)return null;
+      return fetchDeliveryArea(postal.logradouro+', '+number,code,true,postal);
+    }
+    entered=entered.replace(/^r\. /i,'Rua ').replace(/^av\.? /i,'Avenida ');
+    return fetchDeliveryArea(entered,code,true);
+  }
+  if(!street||!/\d/.test(clean))return null;
+  const params=new URLSearchParams({q:clean+', Brasil',limit:'15',lat:String(storePoint.lat),lon:String(storePoint.lng)});
+  const res=await fetch('https://photon.komoot.io/api/?'+params,{signal:AbortSignal.timeout(8500)});
+  if(!res.ok)throw Error();
+  const input=deliveryText(clean.replace(/^r\. /i,'Rua ').replace(/^av\.? /i,'Avenida '));
+  const exact=(await res.json()).features.filter(({properties:p})=>p?.countrycode?.toUpperCase()==='BR'&&p.type==='house'&&p.street&&p.city&&p.housenumber&&
+    (' '+input+' ').includes(' '+deliveryText(p.city)+' ')&&
+    (input+' ').startsWith(deliveryText(p.street+' '+p.housenumber)+' '));
+  if(exact.length!==1)return null;
+  const [lng,lat]=exact[0].geometry.coordinates;
+  return validDeliveryPoint({lat,lng})?pointCoverage({lat,lng}):null;
+}
+async function answerCoverage(t,pin){
+  const previous=chat.at(-1);
+  const code=t.match(/\b\d{5}-?\d{3}\b/)?.[0].replace('-','')||(!deliveryInquiry(t)&&previous?.coverageCep)||'';
+  const raw=previous?.coverageStreet&&/^(?:cep\s*)?\d{5}-?\d{3}$/i.test(t)?previous.coverageStreet:t;
+  const epoch=++aiEpoch;
+  say('Cliente',t);aiBusy=true;refreshChat();
+  try{
+    const result=pin?await pointCoverage(pin):await addressCoverage(raw,code);
+    if(epoch!==aiEpoch)return;
+    if(result?.status==='outside')return inviteToStore();
+    if(result?.status==='inside'){
+      const rate=freightForResult(result);
+      if(rate!=null){
+        say('IA Prensa','Sim, entregamos nesse endereço! 😊 '+(rate?'A taxa de entrega é de '+money(rate/100)+'.':'A entrega é grátis!'));
+        return;
+      }
+    }
+    const prompt=code&&!/\d/.test(raw.replace(/\b\d{5}-?\d{3}\b/g,''))?'Qual é o número do imóvel? Você também pode marcar sua localização no mapa.':
+      result||pin||/\d|https?:/.test(t)?'Não consegui confirmar o frete com precisão. Pode marcar o local no mapa ou enviar rua, número, bairro, cidade e CEP?':
+      'Posso conferir pra você! 😊 Me envie sua localização ou o endereço completo com rua, número, bairro, cidade e CEP. Assim consigo verificar se entregamos aí e quanto fica o frete.';
+    say('IA Prensa',prompt,'coverage');
+    if(validCep(code))chat.at(-1).coverageCep=code;
+    if(!code&&/\d/.test(raw))chat.at(-1).coverageStreet=raw;
+  }catch{
+    if(epoch===aiEpoch)say('IA Prensa','Não consegui consultar o endereço agora. Pode marcar o ponto no mapa ou chamar um atendente?','coverage');
+  }finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
+}
+
 async function chatSend(message,source='text'){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))return;
   const e=document.querySelector('#chatText');
@@ -552,6 +647,13 @@ async function chatSend(message,source='text'){
     refreshChat();return;
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
+  const pin=deliveryPin(t);
+  const waiting=chat.at(-1)?.card==='coverage';
+  const locationReply=waiting&&(/\b(rua|avenida|av|bairro|cep|localizacao|travessa|alameda|estrada|rodovia|praca|jardim|vila)\b|https?:|\b\d{5}-?\d{3}\b|^\d{1,6}$|^numero \d+|^r\. /i.test(n)||/^[a-z ]+,? \d+[,] /.test(n));
+  if(!human&&(pin||deliveryInquiry(t)||locationReply)){
+    if(e)e.value='';
+    return answerCoverage(t,pin);
+  }
   const couponMatch=n.match(/^(?:(?:(?:quero usar|usar|aplicar) )?cupom )?(frete-[0-9a-f]{8})$/);
   if(couponMatch){
     if(e)e.value='';
@@ -965,8 +1067,8 @@ function chatView(savedDraft){
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
   const updates=simulatedCustomerUpdates(chatCustomerIdentity());
   const messages=chat.map((message,index)=>{
-    const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():'';
-    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div>${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
+    const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():inquiryCard(message,index===chat.length-1);
+    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${esc(message.t)}</div>${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>

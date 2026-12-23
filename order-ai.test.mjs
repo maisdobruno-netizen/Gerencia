@@ -989,7 +989,7 @@ test('an out-of-area delivery cannot produce a customer confirmation in chat or 
   app.run("deliveryAreaResult=()=>({status:'outside',distanceKm:8.1});fetchDeliveryArea=async()=>({status:'outside',distanceKm:8.1});channel='Delivery';address='Rua Teste, 42';cep='13465000';payment='Pix';basket=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);");
   await app.run('chatReview()');
   assert.equal(app.run('pending'),false);
-  assert.match(app.run('chat.at(-1).t'),/fora do raio de entrega de 8 km/);
+  assert.match(app.run('chat.at(-1).t'),/fora da nossa área de atendimento/);
   await app.run("tab='PDV';posChannel='Delivery';posAddress=address;posCep=cep;posItems=basket;posFinish()");
   assert.equal(app.run('orders.length'),0);
   assert.match(app.run("document.querySelector('#posFreight').textContent"),/fora do raio de entrega de 8 km/);
@@ -1392,4 +1392,39 @@ test('DDD defaults to 19, searches across areas and safely rekeys customer histo
   assert.equal(app.run("customerProfile('21987654321').total"),6000);
   assert.equal(app.run("customerProfile('987654321').total"),0);
   assert.equal(app.run("customerProfiles().length"),2);
+});
+
+test('Santa Bárbara inquiry asks for an exact location and uses configured freight without changing the cart',async()=>{
+  const app=simulatedApp({},false);
+  app.run("basket=validateLocalCart([{productId:1,quantity:1,adds:[],removes:[]}]);freightRates[0]=1250;aiToken='';loadCoverageMath=async()=>({deliveryDistanceKm:"+deliveryDistanceKm.toString()+",DELIVERY_LIMIT_KM:8})");
+  await app.say('voces entregam em santa barbara?');
+  assert.match(app.run('chat.at(-1).t'),/localização.*endereço completo/);
+  assert.match(app.run('inquiryCard(chat.at(-1),true)'),/Enviar localização/);
+  await app.say('https://maps.google.com/?q=-22.754000,-47.339191');
+  assert.match(app.run('chat.at(-1).t'),/Sim, entregamos.*R\$ 12,50/);
+  assert.deepEqual(app.get('[basket.length,channel,question,checkout,orders.length]'),[1,'','',false,0]);
+  await app.say('vcs entregam aqui?');
+  await app.say('-22.90000,-47.339191');
+  assert.match(app.run('chat.at(-1).t'),/fora.*vir nos visitar.*\n📍 Rua das Paineiras, 225/);
+  assert.match(app.run('inquiryCard(chat.at(-1),true)'),/api\/rota.*Como chegar lá/);
+  assert.equal(app.run("deliveryInquiry('quanto tempo demora a entrega?')"),false);
+  assert.equal(app.run("deliveryInquiry('meu pedido já saiu para entrega?')"),false);
+});
+test('coverage accepts CEP then house number, full address or ambiguous results without guessing',async()=>{
+  let ambiguous=false;
+  const app=simulatedApp({},false,async path=>String(path).includes('viacep')?
+    Response.json({logradouro:'Rua Teste',localidade:'Americana',uf:'SP'}):
+    Response.json({features:ambiguous?[]:[{properties:{countrycode:'BR',city:'Americana',street:'Rua Teste',type:'house',housenumber:'45'},geometry:{coordinates:[-47.339191,-22.754]}}]}));
+  app.run("loadCoverageMath=async()=>({deliveryDistanceKm:"+deliveryDistanceKm.toString()+",DELIVERY_LIMIT_KM:8});freightRates[0]=1090");
+  await app.say('Qual a taxa de entrega?');await app.say('13468-060');
+  assert.match(app.run('chat.at(-1).t'),/número do imóvel/);
+  await app.say('45');
+  assert.match(app.run('chat.at(-1).t'),/10,90/);
+  await app.say('Entregam na Rua Teste, 45, Jardim, Americana?');
+  assert.match(app.run('chat.at(-1).t'),/10,90/);
+  ambiguous=true;
+  await app.say('Entregam na Rua Teste, 45, Jardim, Americana CEP 13468-060?');
+  assert.match(app.run('chat.at(-1).t'),/precisão/);
+  assert.doesNotMatch(app.run('chat.at(-1).t'),/R\$|fora do raio/);
+  assert.equal(app.run('checkedDeliveryArea'),null);
 });
