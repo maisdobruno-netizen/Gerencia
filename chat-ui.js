@@ -550,22 +550,38 @@ function finishChatOrder(){
 }
 const archivedUpdatesKey='gerencia-archived-chat-updates-v1';
 const archivedUpdates=new Set();
-try{
-  for(const id of JSON.parse(localStorage.getItem(archivedUpdatesKey)||'[]'))archivedUpdates.add(id);
-}catch{}
+function readArchivedUpdates(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(archivedUpdatesKey)||'[]');
+    if(Array.isArray(saved))for(const id of saved)archivedUpdates.add(id);
+  }catch{}
+}
+if(typeof window!=='undefined'&&window.addEventListener){
+  window.addEventListener('storage',event=>{
+    if(event.key===archivedUpdatesKey){readArchivedUpdates();refreshChat()}
+  });
+}
 function chatUpdateKey(update){
   return JSON.stringify([update.orderId,update.event,update.at,update.couponCode]);
 }
 function resetChat(){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!confirm('Iniciar nova conversa de teste? O rascunho atual será descartado.'))return;
   if(typeof closeSite==='function')closeSite(chat);
-  const previous=simulatedCustomerUpdates(chatCustomerIdentity());
+  const identity=chatCustomerIdentity();
+  // A second tab may have advanced orders without refreshing this tab's Kanban.
+  const previous=[...simulatedCustomerUpdates(identity),...simulatedCustomerUpdates(identity,persistedOrderList())];
   if(previous.length){
     for(const update of previous)archivedUpdates.add(chatUpdateKey(update));
     try{localStorage.setItem(archivedUpdatesKey,JSON.stringify([...archivedUpdates]))}
     catch{alert('Os avisos antigos podem reaparecer ao recarregar a página.')}
   }
-  manualCategory='';manualSearch='';
+  manualCategory='';manualSearch='';manualSelection=null;
+  const input=document.querySelector('#chatText');
+  if(input)input.value='';
+  if(typeof boardChatDraft!=='undefined')boardChatDraft='';
+  if(typeof boardCartOpen!=='undefined')boardCartOpen=false;
+  contactSessions.delete(contactIndex);
+  aiEpoch++;
   chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
@@ -1143,8 +1159,9 @@ function quickReplyPanel(){
       <button class="primary">Salvar respostas</button></form></details>
     </details><button onclick="draftBoardMenu()">Enviar cardápio</button></div>`;
 }
-function simulatedCustomerUpdates(name){
-  return orders.flatMap(order=>{
+function simulatedCustomerUpdates(name,history=orders){
+  readArchivedUpdates();
+  return history.flatMap(order=>{
     const recipient=customerIdentity(order)||(!order.demoBatch&&order.channel==='Delivery'&&!order.customer?'Cliente teste':'');
     if(recipient!==name)return [];
     return (order.customerUpdates??[]).map(update=>({...update,orderId:order.id}));

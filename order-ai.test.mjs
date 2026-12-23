@@ -1510,3 +1510,20 @@ test('site delivery stays attached to the original contact while another convers
   assert.match(result.done,/confirmado/);
   assert.deepEqual(app.get('[contactIndex,confirmedChatOrderId,orders[0].customerPhone,contactSessions.get(0).confirmedChatOrderId]'),[1,null,'987654321',1]);
 });
+
+test('reset across two already-open tabs keeps #12 and #13 archived without deleting orders or new notifications',()=>{
+  const shared={stored:new Map(),cookie:''};
+  const first=simulatedApp({},false,undefined,shared);
+  first.run("orders=[{id:12,customerPhone:'986021221',stage:3,channel:'Balcão',customerUpdates:[{event:'preparing',at:1},{event:'ready_for_pickup',at:2}]}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
+  const second=simulatedApp({},false,undefined,shared);
+  for(const app of [first,second])app.run("chatCustomerPhones[0]='986021221'");
+  second.run("orders.push({id:13,customerPhone:'986021221',stage:2,channel:'Balcão',customerUpdates:[{event:'preparing',at:3}]});localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
+  const count='simulatedCustomerUpdates(chatCustomerIdentity()).length';
+  assert.equal(second.run(count),3);
+  first.run("boardChatDraft='teste';resetChat()");
+  assert.equal(first.run('boardChatDraft'),'');
+  assert.equal(second.run(count),0);
+  assert.equal(first.run('persistedOrderList().length'),2);
+  second.run("recordOrderUpdate(orders[1],'ready_for_pickup')");
+  assert.equal(second.run(count),1);
+});
