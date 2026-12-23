@@ -207,6 +207,58 @@ function deliveryAreaResult(address,cep){
 }
 let deliveryLookup=null;
 const deliveryText=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+function streetKey(s){
+  return deliveryText(String(s||'').replace(/\s+-\s+(?:de |até |do |lado |a partir ).*$/i,'')).replace(/^av /,'avenida ').replace(/^r /,'rua ');
+}
+function postalRangeOk(row,n){
+  const detail=deliveryText(row.complemento);
+  if(/\bimpar\b/.test(detail)&&n%2===0||/\bpar\b/.test(detail)&&n%2!==0)return false;
+  const start=detail.match(/\b(?:de|do|partir de) (\d+)/);
+  const end=detail.match(/\b(?:a|ate) (\d+)/);
+  return (!start||n>=Number(start[1]))&&(!end||n<=Number(end[1]));
+}
+async function postalMismatch(raw,postal,code){
+  const match=raw.trim().match(/^(.+?)(?:,\s*|\s+)(?:(?:n[º°.]?|número|numero)\s*)?(\d{1,6})[a-z]?(?:\s*[,;-]|\s*$)/i);
+  if(!match||!postal.localidade||!postal.uf||!postal.logradouro)return {status:'address_not_found'};
+  const street=streetKey(match[1]),number=Number(match[2]);
+  const conflict={status:'postal_mismatch',code,actual:[postal.logradouro,postal.bairro,postal.localidade].filter(Boolean).join(', '),raw};
+  try{
+    const path=[postal.uf,postal.localidade,street].map(encodeURIComponent).join('/');
+    const res=await fetch('https://viacep.com.br/ws/'+path+'/json/',{signal:AbortSignal.timeout(6500)});
+    if(!res.ok)return conflict;
+    const rows=await res.json();
+    const candidates=rows.filter(r=>streetKey(r.logradouro)===street&&r.uf===postal.uf&&deliveryText(r.localidade)===deliveryText(postal.localidade)&&postalRangeOk(r,number)&&validCep(r.cep?.replace(/\D/g,'')));
+    if(candidates.length===1){
+      const row=candidates[0],suggestion=row.cep.replace(/\D/g,'');
+      if(suggestion!==code)Object.assign(conflict,{suggestion,label:[row.logradouro,match[2],row.bairro,row.localidade].filter(Boolean).join(', ')});
+    }
+  }catch{}
+  return conflict;
+}
+function explainPostalConflict(result,key){
+  const text='O CEP '+formatCep(result.code)+' corresponde a '+result.actual+'. ';
+  say('IA Prensa',text+(result.suggestion?'Você quis dizer '+result.label+', CEP '+formatCep(result.suggestion)+'?':'Pode conferir o CEP do endereço de entrega?'),'postal');
+  chat.at(-1).postal={...result,key};
+}
+async function confirmPostal(last,text){
+  const {suggestion,key,raw}=last.postal;
+  if(!key)return answerCoverage(raw.replace(/\b\d{5}-?\d{3}\b/g,'')+', CEP '+formatCep(suggestion),null);
+  if(key!==deliveryKey(address,cep)||channel!=='Delivery'||pending)return;
+  say('Cliente',text);cep=suggestion;clearReview();refreshChat();
+  return validateChatDelivery();
+}
+async function useCheckoutPin(pin,t){
+  const key=deliveryKey(address,cep),epoch=++aiEpoch,origin=storePoint;
+  say('Cliente',t);aiBusy=true;refreshChat();
+  try{
+    const result=await pointCoverage(pin);
+    if(epoch!==aiEpoch||key!==deliveryKey(address,cep)||origin!==storePoint)return;
+    checkedDeliveryArea={key,result:{...result,point:pin}};
+    aiBusy=false;
+    return await validateChatDelivery();
+  }catch{if(epoch===aiEpoch)say('IA Prensa','Não consegui calcular a distância. Pode enviar a localização novamente?','checkoutPin')}
+  finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
+}
 async function fetchDeliveryArea(orderAddress,orderCep,inquiry=false,knownPostal=null){
   if(!storePoint)return {status:'store_pin_required'};
   const origin=storePoint;
@@ -217,18 +269,19 @@ async function fetchDeliveryArea(orderAddress,orderCep,inquiry=false,knownPostal
       const cep=orderCep.replace(/\D/g,'');
       if(!validCep(cep))return {status:'address_not_found'};
       const postal=knownPostal||await coveragePostal(cep);
-      const street=deliveryText(postal.logradouro);
-      const entered=deliveryText(orderAddress);
+      const street=streetKey(postal.logradouro);
+      const entered=streetKey(orderAddress.replace(/\b(?:número|numero|n[º°])\s*/gi,' '));
       const number=entered.startsWith(street+' ')?entered.slice(street.length).trim().match(/^\d+[a-z]?\b/)?.[0]:null;
-      if(!street||!number||!postal.localidade)return {status:'address_not_found'};
+      if(!street||!postal.localidade)return {status:'address_not_found'};
+      if(!number||!postalRangeOk(postal,parseInt(number,10)))return postalMismatch(orderAddress,postal,cep);
       const params=new URLSearchParams({q:[postal.logradouro+' '+number,postal.localidade,postal.uf,'Brasil'].join(', '),limit:'15',lat:String(origin.lat),lon:String(origin.lng)});
       const response=await fetch('https://photon.komoot.io/api/?'+params,{signal:AbortSignal.timeout(8500)});
       if(!response.ok)throw Error('Geocoder');
       const {deliveryDistanceKm,DELIVERY_LIMIT_KM}=await loadCoverageMath();
       const data=await response.json();
       const matches=(data.features??[]).filter(({properties:p})=>p?.countrycode?.toUpperCase()==='BR'&&
-        deliveryText(p.city)===deliveryText(postal.localidade)&&deliveryText(p.street??p.name)===street);
-      const exact=matches.filter(({properties:p})=>p.type==='house'&&deliveryText(p.housenumber)===number&&
+        deliveryText(p.city).replace(/ /g,"")===deliveryText(postal.localidade).replace(/ /g,"")&&streetKey(p.street??p.name)===street);
+      const exact=matches.filter(({properties:p})=>deliveryText(p.housenumber)===number&&
         (!p.postcode||p.postcode.replace(/\D/g,'')===cep));
       let result={status:'address_not_found'};
       if(exact.length===1){
@@ -388,10 +441,12 @@ async function validateChatDelivery(){
   const epoch=aiEpoch;
   const result=deliveryAreaResult(address,cep)??await fetchDeliveryArea(address,cep);
   if(epoch!==aiEpoch||channel!=='Delivery'||deliveryKey(address,cep)!==key||confirmedChatOrderId!==null||pending)return;
-  if(result.status==='inside'){chatReview();return;}
+  if(result.status==='inside'){return chatReview();}
   if(result.status==='outside'){inviteToStore();refreshChat();return;}
-  const message=deliveryAreaMessage(result);
-  if(chat.at(-1)?.t!==message)say('Sistema',message);
+  if(result.status==='postal_mismatch'){explainPostalConflict(result,key);refreshChat();return;}
+  const message='Não consegui localizar o número com precisão. Marque o endereço no mapa para eu calcular o frete.';
+  say('IA Prensa',message,'checkoutPin');
+  chat.at(-1).checkoutKey=key;
   refreshChat();
 }
 function chatReview(){
@@ -551,7 +606,9 @@ function deliveryPin(t){
 }
 function inquiryCard(message,last){
   if(message.card==='visit')return '<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>';
-  if(message.card!=='coverage'||!last||human||aiBusy)return '';
+  if(!last||human||aiBusy)return '';
+  if(message.card==='postal'&&message.postal?.suggestion)return '<button type="button" onclick="chatSend(&quot;Confirmar CEP&quot;)">Confirmar CEP '+formatCep(message.postal.suggestion)+'</button>';
+  if(!['coverage','checkoutPin'].includes(message.card))return '';
   return '<button type="button" onclick="chooseDeliveryPin()">Enviar localização pelo mapa</button>';
 }
 function chooseDeliveryPin(){
@@ -610,6 +667,7 @@ async function answerCoverage(t,pin){
   try{
     const result=pin?await pointCoverage(pin):await addressCoverage(raw,code);
     if(epoch!==aiEpoch)return;
+    if(result?.status==='postal_mismatch')return explainPostalConflict(result,null);
     if(result?.status==='outside')return inviteToStore();
     if(result?.status==='inside'){
       const rate=freightForResult(result);
@@ -662,7 +720,16 @@ async function chatSend(message,source='text'){
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
   const pin=deliveryPin(t);
-  const waiting=chat.at(-1)?.card==='coverage';
+  const last=chat.at(-1);
+  if(!human&&last?.postal?.suggestion&&(/^(sim|isso|correto|confirmar cep|confirmo|pode ser|isso mesmo)$/.test(n)||n.replace('-','')===last.postal.suggestion)){
+    if(e)e.value='';
+    return confirmPostal(last,t);
+  }
+  if(!human&&pin&&last?.card==='checkoutPin'&&last.checkoutKey===deliveryKey(address,cep)){
+    if(e)e.value='';
+    return useCheckoutPin(pin,t);
+  }
+  const waiting=last?.card==='coverage';
   const locationReply=waiting&&(/\b(rua|avenida|av|bairro|cep|localizacao|travessa|alameda|estrada|rodovia|praca|jardim|vila)\b|https?:|\b\d{5}-?\d{3}\b|^\d{1,6}$|^numero \d+|^r\. /i.test(n)||/^[a-z ]+,? \d+[,] /.test(n));
   if(!human&&(pin||deliveryInquiry(t)||locationReply)){
     if(e)e.value='';

@@ -1445,3 +1445,32 @@ test('reset hides only existing alerts for this conversation, including after re
   again.run("orders[0].customerUpdates.push({event:'birthday',at:3,text:'Parabéns'})");
   assert.equal(again.run(visible),1);
 });
+
+test('Amizade checkout distinguishes Rua and Avenida, confirms the odd segment and quotes freight',async()=>{
+  const base={uf:'SP',localidade:"Santa Bárbara d'Oeste"};
+  const rua={...base,logradouro:'Rua da Amizade',bairro:'Jardim Vista Alegre',cep:'13458-588'};
+  const av={...base,logradouro:'Avenida da Amizade',bairro:'Jardim Cândido Bertini',complemento:'de 801 a 1151 - lado ímpar',cep:'13455-166'};
+  let mapped=false;
+  const app=simulatedApp({},false,async url=>{
+    if(url.includes('13458588'))return Response.json(rua);
+    if(url.includes('13455166'))return Response.json(av);
+    if(url.includes('viacep'))return Response.json([av,{...av,cep:'13455-123',complemento:'lado par'},{...av,cep:'13455-124',complemento:'de 1153 ao fim'}]);
+    return Response.json({features:mapped?[{properties:{countrycode:'BR',city:'Santa Bárbara DOeste',street:'Av. da Amizade',housenumber:'1097',postcode:av.cep},geometry:{coordinates:[-47.339191,-22.754]}}]:[]});
+  });
+  app.run("loadCoverageMath=async()=>({deliveryDistanceKm:"+deliveryDistanceKm.toString()+",DELIVERY_LIMIT_KM:8});channel='Delivery';address="+JSON.stringify("Avenida da Amizade, 1097, Santa Bárbara d'Oeste, São Paulo")+";cep='13458588';payment='Dinheiro';basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}]);freightRates[0]=1230");
+  await app.run('chatReview()');
+  assert.match(app.run('chat.at(-1).t'),/Rua da Amizade.*Avenida da Amizade.*13455-166/);
+  assert.equal(app.run('cep'),'13458588');
+  assert.equal(app.run('pending'),false);
+  await app.say('sim');
+  assert.equal(app.run('cep'),'13455166');
+  assert.equal(app.run('chat.at(-1).card'),'checkoutPin');
+  await app.say('-22.754000,-47.339191');
+  assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 12,30/);
+  assert.equal(app.run('pending'),true);
+  mapped=true;
+  app.run("clearReview();checkedDeliveryArea=null;cep='13458588'");
+  await app.run('chatReview()');await app.say('Confirmar CEP');
+  assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 12,30/);
+  assert.equal(app.run('orders.length'),0);
+});
