@@ -1,5 +1,5 @@
 export const DELIVERY_LIMIT_KM = 8;
-const originAddress = 'Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060';
+export const originAddress = 'Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060';
 const originCep = '13468060';
 
 export function deliveryDistanceKm(origin,destination){

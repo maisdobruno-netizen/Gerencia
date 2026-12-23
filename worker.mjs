@@ -1,6 +1,6 @@
 export {SalonRoom} from './salon.mjs';
 import {AUDIO_MODEL,transcribeAudio,audioQuotaFetch} from './audio.mjs';
-import { checkDeliveryArea } from './delivery-area.mjs';
+import { checkDeliveryArea, originAddress } from './delivery-area.mjs';
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
 import { pagBankStatus, paymentIdPattern, verifiedPagBankNotification } from './pagbank.mjs';
 export { PagBankCheckout } from './pagbank.mjs';
@@ -274,6 +274,7 @@ export default {
   async scheduled(event,env,ctx){ctx.waitUntil(getQuota(env).fetch('https://quota.internal/usage'));},
   async fetch(request, env) {
     const url=new URL(request.url);
+    if(url.pathname==='/api/rota' && ['GET','HEAD'].includes(request.method)) return Response.redirect('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(originAddress),302);
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if(url.pathname.startsWith('/api/salon/')){
       const origin=request.headers.get('origin');
