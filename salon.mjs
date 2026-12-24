@@ -157,6 +157,32 @@ export function executeSalon(s,command,now=Date.now()){
     account.people=command.people;account.customer=clean(command.customer,80);account.comanda=clean(command.comanda,40);return {};
   }
   if(type==='requestBill'){account.paying=true;return {};}
+  if(type==='billItemAdd'){
+    if(!account.paying)fail('Abra o fechamento da conta antes de ajustar o consumo.',409);
+    const item=salonCart([command.item],s.menu)[0];
+    const order=addOrder(s,account,[item],now,5);order.completedAt=now;order.checkoutAdjustment=true;
+    return {itemId:item.id,orderId:order.id};
+  }
+  if(type==='billItemUpdate'){
+    if(!account.paying)fail('Abra o fechamento da conta antes de ajustar o consumo.',409);
+    const current=bill(s,account.id).items.find(i=>i.id===command.itemId)||fail('Item não encontrado nesta conta.',404);
+    if(current.paidCents>0)fail('Itens com pagamento registrado não podem ser alterados.',409);
+    const order=s.orders.find(o=>o.id===current.orderId);
+    const index=order.items.findIndex(i=>i.id===current.id);
+    const revised=salonCart([command.item],s.menu)[0];revised.id=current.id;
+    order.itemChanges??=[];order.itemChanges.push({itemId:current.id,at:now,before:{productId:current.productId,name:current.name,quantity:current.quantity,adds:current.adds,removes:current.removes,notes:current.notes,cents:current.cents},after:{productId:revised.productId,name:revised.name,quantity:revised.quantity,adds:revised.adds,removes:revised.removes,notes:revised.notes,cents:revised.cents}});
+    order.items[index]=revised;order.total=order.items.filter(i=>!i.removedAt).reduce((sum,i)=>sum+i.cents,0)/100;
+    return {itemId:revised.id};
+  }
+  if(type==='billItemDelete'){
+    if(!account.paying)fail('Abra o fechamento da conta antes de ajustar o consumo.',409);
+    const current=bill(s,account.id).items.find(i=>i.id===command.itemId)||fail('Item não encontrado nesta conta.',404);
+    if(current.paidCents>0)fail('Itens com pagamento registrado não podem ser excluídos.',409);
+    const order=s.orders.find(o=>o.id===current.orderId),item=order.items.find(i=>i.id===current.id);
+    item.removedAt=now;item.removalReason='Ajuste no fechamento da mesa';
+    order.total=order.items.filter(i=>!i.removedAt).reduce((sum,i)=>sum+i.cents,0)/100;
+    return {itemId:item.id};
+  }
   if(type==='transfer'){
     const destination=validTable(s,command.table),target=accountAt(s,destination);
     if(account.tables.includes(destination))fail('Selecione outra mesa.');
