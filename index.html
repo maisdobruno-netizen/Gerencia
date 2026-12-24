@@ -205,6 +205,7 @@ body:has(.order-workspace:not(.nav-folded)) #nav button{white-space:normal;overf
 .catalog-workspace{max-width:1500px;margin:auto;min-width:0}
 .catalog-tools{background:white;border:1px solid #dce3ee;border-radius:14px;padding:14px;margin:0 0 18px;box-shadow:0 2px 8px #17274408}
 .catalog-search-row{display:flex;gap:10px;align-items:center}
+.catalog-counts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.catalog-counts small{margin-left:auto}.catalog-add{min-height:42px;padding:8px 14px;border:0;border-radius:9px;background:#bf4b0b;color:#fff;font-weight:800;cursor:pointer}.catalog-delete{min-height:40px;padding:7px 11px;border:1px solid #f2c9c4;border-radius:8px;background:#fff7f5;color:#a52a1d;font-weight:700;cursor:pointer}.catalog-delete-dialog{width:min(440px,calc(100vw - 32px));border:1px solid #e5e7eb;border-radius:16px;padding:0;box-shadow:0 18px 60px #10182840}.catalog-delete-dialog::backdrop{background:#10182888}.catalog-delete-content{padding:22px}.catalog-delete-content h2{margin:0 0 8px}.catalog-delete-content p{color:#5b6470;line-height:1.5}.catalog-delete-content>div{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.catalog-delete-content button{min-height:42px;padding:8px 14px;border:1px solid #dce3ee;border-radius:8px;background:#fff;cursor:pointer}.catalog-delete-content .catalog-danger{background:#aa2e20;color:#fff;border-color:#aa2e20}.catalog-form-feedback{min-height:1.25em;margin:10px 0 0;color:#a52a1d;font-weight:700}.catalog-form-feedback:not(.is-error){color:#24724d}
 .catalog-search{display:flex;align-items:center;gap:8px;flex:1;min-width:0;border:1px solid #dce3ee;border-radius:9px;background:#f5f7fa;padding:0 12px}
 .catalog-search span{font-size:25px;line-height:1;color:#5b708d}
 .catalog-search input{width:100%;border:0!important;background:transparent!important;min-height:44px;padding:8px 0!important;box-shadow:none}
@@ -433,7 +434,7 @@ function syncSandwichRemovals(product){
   product.removals=[...names.values()].join(';');
 }
 menu.forEach(syncSandwichRemovals);
-const fields={name:'Nome',category:'Categoria',price:'Preço (R$)',description:'Descrição',ingredients:'Ingredientes',portion:'Peso / volume',minutes:'Preparo (min)',allergens:'Alergênicos',additions:'Adicionais (nome|preço;...)',removals:'Retiradas',ai:'Orientações para IA',photo:'URL da foto'};function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}function menuSave(i,k,v){menu[i][k]=k==='active'?v:k==='price'||k==='minutes'?Number(v):v;syncSandwichRemovals(menu[i]);localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(menu))}let catalogCategory='Todos',catalogQuery='',catalogAvailability='all';
+const fields={name:'Nome',category:'Categoria',price:'Preço (R$)',description:'Descrição',ingredients:'Ingredientes',portion:'Peso / volume',minutes:'Preparo (min)',allergens:'Alergênicos',additions:'Adicionais (nome|preço;...)',removals:'Retiradas',ai:'Orientações para IA',photo:'Foto do produto · URL HTTPS'};function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}function menuSave(i,k,v){menu[i][k]=k==='active'?v:k==='price'||k==='minutes'?Number(v):v;syncSandwichRemovals(menu[i]);localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(menu))}let catalogCategory='Todos',catalogQuery='',catalogAvailability='all';
 function catalogKey(value){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
 function catalogGroups(){
   return [...new Set(menu.map(p=>p.category||'Sem categoria'))];
@@ -451,7 +452,7 @@ function catalogProducts(){
   return catalogGroups().filter(category=>entries.some(({p})=>(p.category||'Sem categoria')===category)).map(category=>{
     const group=entries.filter(({p})=>(p.category||'Sem categoria')===category);
     return '<section class="catalog-group"><div class="catalog-group-heading"><h3>'+esc(category)+'</h3><span>'+group.length+' '+(group.length===1?'produto':'produtos')+'</span></div><div class="catalog-product-grid">'+group.map(({p,i})=>
-      '<article class="catalog-product '+(p.active?'':'inactive')+'">'+catalogPhoto(p)+'<div class="catalog-product-info"><h4>'+esc(p.name)+'</h4><strong class="catalog-price">'+money(Number(p.price)||0)+'</strong><div class="catalog-product-actions"><button type="button" class="catalog-state" aria-pressed="'+Boolean(p.active)+'" aria-label="'+esc((p.active?'Pausar ':'Disponibilizar ')+p.name)+'" onclick="toggleCatalogProduct('+i+')"><span class="catalog-state-dot"></span>'+(p.active?'Disponível':'Pausado')+'</button><button class="catalog-edit" onclick="openCatalogEditor('+i+')">Editar ficha <span aria-hidden="true">›</span></button></div></div></article>'
+      '<article class="catalog-product '+(p.active?'':'inactive')+'">'+catalogPhoto(p)+'<div class="catalog-product-info"><h4>'+esc(p.name)+'</h4><strong class="catalog-price">'+money(Number(p.price)||0)+'</strong><div class="catalog-product-actions"><button type="button" class="catalog-state" aria-pressed="'+Boolean(p.active)+'" aria-label="'+esc((p.active?'Pausar ':'Disponibilizar ')+p.name)+'" onclick="toggleCatalogProduct('+i+')"><span class="catalog-state-dot"></span>'+(p.active?'Disponível':'Pausado')+'</button><button class="catalog-edit" onclick="openCatalogEditor('+i+')">Editar ficha <span aria-hidden="true">›</span></button><button type="button" class="catalog-delete" onclick="requestCatalogDelete('+i+')">Excluir</button></div></div></article>'
     ).join('')+'</div></section>';
   }).join('');
 }
@@ -468,7 +469,30 @@ function toggleCatalogProduct(i){
 }
 function menuView(){
   if(catalogCategory!=='Todos'&&!catalogGroups().includes(catalogCategory))catalogCategory='Todos';
-  screen.innerHTML=`<section class="catalog-workspace"><div class="catalog-tools"><div class="catalog-search-row"><label class="catalog-search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Buscar produtos" placeholder="Buscar produto ou ingrediente" value="${esc(catalogQuery)}" oninput="catalogQuery=this.value;refreshCatalog()"></label><select aria-label="Disponibilidade" onchange="catalogAvailability=this.value;refreshCatalog()"><option value="all" ${catalogAvailability==='all'?'selected':''}>Todos os status</option><option value="active" ${catalogAvailability==='active'?'selected':''}>Disponíveis</option><option value="paused" ${catalogAvailability==='paused'?'selected':''}>Pausados</option></select></div><div class="catalog-tabs" id="catalogTabs" role="group" aria-label="Categorias">${catalogTabs()}</div><div class="catalog-counts"><span id="catalogCounts">${menu.filter(p=>p.active).length} disponíveis de ${menu.length}</span><small>Cardápio de teste</small></div></div><div id="catalogResults">${catalogProducts()}</div></section><dialog id="catalogEditor" aria-labelledby="catalogEditorTitle"></dialog>`;
+  screen.innerHTML=`<section class="catalog-workspace"><div class="catalog-tools"><div class="catalog-search-row"><label class="catalog-search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Buscar produtos" placeholder="Buscar produto ou ingrediente" value="${esc(catalogQuery)}" oninput="catalogQuery=this.value;refreshCatalog()"></label><select aria-label="Disponibilidade" onchange="catalogAvailability=this.value;refreshCatalog()"><option value="all" ${catalogAvailability==='all'?'selected':''}>Todos os status</option><option value="active" ${catalogAvailability==='active'?'selected':''}>Disponíveis</option><option value="paused" ${catalogAvailability==='paused'?'selected':''}>Pausados</option></select></div><div class="catalog-tabs" id="catalogTabs" role="group" aria-label="Categorias">${catalogTabs()}</div><div class="catalog-counts"><span id="catalogCounts">${menu.filter(p=>p.active).length} disponíveis de ${menu.length}</span><button type="button" class="catalog-add" onclick="createCatalogProduct()">＋ Novo produto</button><small>Cardápio de teste</small></div></div><div id="catalogResults">${catalogProducts()}</div></section><dialog id="catalogEditor" aria-labelledby="catalogEditorTitle"></dialog><dialog id="catalogDeleteDialog" class="catalog-delete-dialog"><div class="catalog-delete-content"><h2>Excluir produto?</h2><p id="catalogDeleteText"></p><div><button type="button" onclick="document.querySelector('#catalogDeleteDialog').close()">Cancelar</button><button type="button" class="catalog-danger" onclick="confirmCatalogDelete()">Excluir produto</button></div></div></dialog>`;
+}
+function createCatalogProduct(){
+  const id=Math.max(Date.now(),...menu.map(p=>Number(p.id)||0))+1;
+  const draft={id,name:'',category:'Lanches',price:0,ingredients:'',portion:'',minutes:0,allergens:'',additions:'',removals:'',description:'',active:true,ai:'',photo:'',aliases:[],_draft:true};
+  menu=[...menu,draft];catalogCategory='Todos';catalogAvailability='all';catalogQuery='';menuView();openCatalogEditor(menu.length-1);
+}
+function closeCatalogEditor(i){
+  document.querySelector('#catalogEditor')?.close();
+  if(menu[i]?._draft){menu=menu.filter((_,index)=>index!==i);menuView()}
+}
+function requestCatalogDelete(i){
+  const p=menu[i],dialog=document.querySelector('#catalogDeleteDialog');if(!p||!dialog)return;
+  window.catalogDeleteIndex=i;
+  document.querySelector('#catalogDeleteText').textContent='“'+p.name+'” será removido do cardápio. O histórico de pedidos já registrados será preservado.';
+  dialog.showModal();
+}
+function confirmCatalogDelete(){
+  const i=window.catalogDeleteIndex,p=menu[i];if(!p)return;
+  const next=menu.filter((_,index)=>index!==i);
+  try{localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(next))}catch{
+    document.querySelector('#catalogDeleteText').textContent='Não foi possível salvar a exclusão neste navegador. Libere espaço e tente novamente.';return;
+  }
+  menu=next;document.querySelector('#catalogDeleteDialog')?.close();refreshCatalog();
 }
 function openCatalogEditor(i){
   const p=menu[i],dialog=document.querySelector('#catalogEditor');if(!p||!dialog)return;
@@ -477,27 +501,29 @@ function openCatalogEditor(i){
     const numeric=k==='price'||k==='minutes',long=['description','ingredients','allergens','additions','removals','ai'].includes(k);
     return '<label class="'+(long?'catalog-field-wide':'')+'">'+esc(label)+(long?'<textarea name="'+k+'" rows="2">'+esc(p[k])+'</textarea>':'<input name="'+k+'" '+(numeric?'type="number" min="0" step="any" required':k==='name'||k==='category'?'required':'')+' value="'+esc(p[k])+'">')+'</label>';
   };
-  dialog.innerHTML='<form onsubmit="event.preventDefault();saveCatalogEditor('+i+',this)"><div class="catalog-editor-head"><div><small>Ficha do produto</small><h2 id="catalogEditorTitle">'+esc(p.name)+'</h2></div><button type="button" onclick="document.querySelector(\'#catalogEditor\').close()" aria-label="Fechar ficha">✕</button></div><div class="catalog-editor-body"><div class="catalog-editor-preview">'+catalogPhoto(p)+'<label><input type="checkbox" name="active" '+(p.active?'checked':'')+'> Disponível para venda</label></div><div class="catalog-editor-fields">'+Object.entries(fields).map(([k,label])=>input(k,label)).join('')+'</div></div><div class="catalog-editor-footer"><button type="button" onclick="document.querySelector(\'#catalogEditor\').close()">Cancelar</button><button class="primary">Salvar alterações</button></div></form>';
+  dialog.innerHTML='<form onsubmit="event.preventDefault();saveCatalogEditor('+i+',this)"><div class="catalog-editor-head"><div><small>Ficha do produto</small><h2 id="catalogEditorTitle">'+esc(p.name||'Novo produto')+'</h2></div><button type="button" onclick="closeCatalogEditor('+i+')" aria-label="Fechar ficha">✕</button></div><div class="catalog-editor-body"><div class="catalog-editor-preview">'+catalogPhoto(p)+'<label><input type="checkbox" name="active" '+(p.active?'checked':'')+'> Disponível para venda</label></div><div class="catalog-editor-fields">'+Object.entries(fields).map(([k,label])=>input(k,label)).join('')+'</div><p class="catalog-form-feedback" role="status" aria-live="polite"></p></div><div class="catalog-editor-footer"><button type="button" onclick="closeCatalogEditor('+i+')">Cancelar</button><button class="primary">Salvar alterações</button></div></form>';
+  const photoInput=dialog.querySelector('[name="photo"]');
+  photoInput?.addEventListener('input',()=>{const preview=dialog.querySelector('.catalog-editor-preview .catalog-thumb');if(!preview)return;preview.innerHTML='<span class="catalog-photo-empty">Sem foto</span>';if(/^https:\/\//i.test(photoInput.value.trim())){const img=document.createElement('img');img.src=photoInput.value.trim();img.alt=p.name;img.onload=()=>preview.classList.add('has-photo');img.onerror=()=>preview.classList.remove('has-photo');preview.append(img)}});
   dialog.showModal();
 }
 function saveCatalogEditor(i,form){
   const p=menu[i];if(!p)return;
+  const feedback=form.querySelector('.catalog-form-feedback'),fail=message=>{feedback.textContent=message;feedback.classList.add('is-error')};
   const updated={...p};
   for(const k of Object.keys(fields)){
     const value=form.elements[k].value.trim();
-    if((k==='name'||k==='category')&&!value){alert('Preencha nome e categoria.');return}
+    if((k==='name'||k==='category')&&!value){fail('Preencha o nome e a categoria do produto.');return}
     if(k==='price'||k==='minutes'){
       const n=Number(value);
-      if(!value||!Number.isFinite(n)||n<0){alert('Confira preço e tempo de preparo.');return}
+      if(!value||!Number.isFinite(n)||n<0){fail('Confira o preço e o tempo de preparo.');return}
       updated[k]=n;
     }else updated[k]=value;
   }
-  if(updated.photo&&!/^https:\/\//i.test(updated.photo)){alert('Use uma URL de foto HTTPS ou deixe vazia.');return}
-  syncSandwichRemovals(updated);
-  updated.active=form.elements.active.checked;
+  if(updated.photo&&!/^https:\/\//i.test(updated.photo)){fail('Use uma URL HTTPS para a foto ou deixe o campo vazio.');return}
+  syncSandwichRemovals(updated);updated.active=form.elements.active.checked;delete updated._draft;
   const next=menu.slice();next[i]=updated;
-  try{localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(next))}catch{alert('Não foi possível salvar as alterações.');return}
-  menu=next;document.querySelector('#catalogEditor')?.close();menuView();
+  try{localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(next))}catch{fail('Não foi possível salvar. O armazenamento deste navegador pode estar cheio.');return}
+  menu=next;dialog.close();menuView();
 }
 
 let coupons=JSON.parse(localStorage.getItem('gerencia-coupons-v1')||'[]');function couponSave(){localStorage.setItem('gerencia-coupons-v1',JSON.stringify(coupons))}function couponCreate(){const v=Number(document.querySelector('#couponValue').value),d=document.querySelector('#couponDate').value,m=document.querySelector('#couponReason').value.trim();if(!Number.isFinite(v)||v<=0||!m||(d&&d<new Date().toLocaleDateString('sv-SE')))return alert('Confira valor, motivo e validade.');coupons.push({id:Date.now(),customer,customerKey:chatCustomerIdentity(),cents:Math.round(v*100),expiry:d||null,reason:m,status:'Disponível'});couponSave();say('Simulador','Disponibilizamos um crédito de '+money(v)+' para seu próximo pedido. '+(d?'Válido até '+d.split('-').reverse().join('/')+'.':'Sem vencimento.'));chatView()}function couponPanel(){return '<details><summary>+ Cupom Express</summary><label>Valor (R$)<input id="couponValue" type="number" min="0.01" step="0.01" value="10"></label><label>Validade (deixe em branco para não vencer)<input id="couponDate" type="date"></label><label>Motivo interno<input id="couponReason"></label><button onclick="couponCreate()">Conceder crédito</button>'+coupons.filter(c=>(c.customerKey||c.customer)===chatCustomerIdentity()).map(c=>'<p>'+money(c.cents/100)+' · '+esc(c.status)+' · '+esc(c.expiry||'Sem validade')+' '+(c.status==='Disponível'?'<button onclick="couponCancel('+c.id+')">Cancelar</button>':'')+'</p>').join('')+'</details>'}function couponCancel(id){const c=coupons.find(c=>c.id===id);if(c&&(c.customerKey||c.customer)===chatCustomerIdentity()&&c.status==='Disponível'){c.status='Cancelado';couponSave();chatView()}}</script><script src="/order-workflow.js?v=dispatch-1"></script><script src="/return-coupons.js?v=ddd-1"></script><script src="/menu-text.js?v=1"></script><script src="/chat-ui.js?v=store-hours-1"></script><script src="/menu-bridge.js?v=prensa-3"></script><script src="/customer-ui.js?v=ddd-1"></script><script src="/loyalty-rules.js?v=1"></script><script src="/loyalty.js?v=ddd-1"></script><script src="/audio-ui.js?v=voice-1"></script><script src="/online-payments.js?v=auto-accept-2"></script><script>
