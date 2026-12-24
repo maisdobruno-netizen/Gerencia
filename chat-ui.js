@@ -1134,6 +1134,7 @@ function filterBoardContacts(search){
   if(list)list.innerHTML=contactRows();
 }
 function selectBoardContact(index){
+  document.querySelector('.board-inbox')?.classList?.remove('show-contacts');
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
   contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
@@ -1148,6 +1149,9 @@ function selectBoardContact(index){
   chatView(boardChatDraft);
 }
 function fillBoardReply(value){
+  quickOpen=false;
+  const panel=document.querySelector('.board-quick>details');
+  if(panel)panel.open=false;
   const input=document.querySelector('#chatText');
   if(!input||aiBusy)return;
   if(!human)toggleHuman();
@@ -1195,11 +1199,36 @@ function simulatedCustomerUpdates(name,history=orders,includeEarlier=false){
     return !archivedUpdates.has(key)&&(includeEarlier||!updatesBeforeOpen.has(key));
   }).sort((first,second)=>first.at-second.at);
 }
+let boardExpanded=false;
+const boardReading=new WeakMap();
+function expandConversation(){
+  const panel=document.querySelector('#boardChat');
+  boardExpanded=!boardExpanded;
+  panel.classList.toggle('chat-wide',boardExpanded);
+  panel.querySelector('.expand-chat').textContent=boardExpanded?'Restaurar':'Ampliar';
+  panel.querySelector('.board-inbox').classList.remove('show-contacts');
+  const log=panel.querySelector('.chat-log');
+  if(!boardReading.has(chat))log.scrollTop=log.scrollHeight;
+}
+function restoreReading(log,session,button){
+  const remember=()=>{
+    const reading=log.scrollHeight-log.clientHeight-log.scrollTop>36;
+    if(reading)boardReading.set(session,log.scrollTop);
+    else boardReading.delete(session);
+    if(button)button.hidden=!reading;
+  };
+  log.scrollTop=boardReading.get(session)??log.scrollHeight;
+  log.onscroll=remember;
+  if(button)button.onclick=()=>{log.scrollTop=log.scrollHeight;remember()};
+  remember();
+}
 function chatView(savedDraft){
   const compact=tab==='Pedidos';
   const target=compact?document.querySelector('#boardChat'):screen;
   if(!target)return;
   const draft=savedDraft??document.querySelector('#chatText')?.value??'';
+  const audioOpen=compact&&(document.querySelector('.board-audio')?.open||(typeof voiceBusy==='function'&&voiceBusy()));
+  if(compact)target.classList?.toggle('chat-wide',boardExpanded);
   const toolsOpen=compact&&Boolean(document.querySelector('.board-chat-tools details')?.open);
   const productScroll=document.querySelector('#manualCatalogRows')?.scrollTop||0;
   const locked=(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))?' disabled':'';
@@ -1210,7 +1239,7 @@ function chatView(savedDraft){
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${typeof siteCard==="function"?siteCard(message):""}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
-    <div class="board-chat-title"><h2>WhatsApp</h2><button onclick="toggleBoardChat()">Recolher ›</button></div>
+    <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
       <h3>Contatos</h3><input type="search" aria-label="Buscar contato" placeholder="Buscar contato" value="${esc(contactSearch)}" oninput="filterBoardContacts(this.value)">
       <div role="group" aria-label="Filtrar conversas">
@@ -1228,17 +1257,19 @@ function chatView(savedDraft){
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
     </div>
     <div class="chat-log" aria-label="Mensagens da conversa">${messages}${aiBusy?'<div class="bubble">Digitando…</div>':''}</div>
-    ${quickReplyPanel()}
-    ${typeof audioCompose==='function'?audioCompose():''}
+    <button hidden class="to-end">↓ Ir ao fim</button>
+    <div class="board-actions">${quickReplyPanel()}
+    ${typeof audioCompose==='function'?'<details class="board-audio" '+(audioOpen?'open':'')+'><summary>Áudio</summary>'+audioCompose()+'</details>':''}
+    <details class="board-cart" ${boardCartOpen?'open':''} ontoggle="boardCartOpen=this.open">
+      <summary>${confirmedChatOrderId===null?'Carrinho':'Pedido #'+confirmedChatOrderId}</summary>
+      ${returnCouponPanel(chatCustomerIdentity())}${chatOrderPanel(locked)}
+    </details></div>
     <div class="board-chat-compose">
       <textarea id="chatText" aria-label="Mensagem de teste" placeholder="Escreva uma mensagem"${locked}>${esc(draft)}</textarea>
       ${human?'<button class="primary" onclick="humanReply()">Enviar como atendente</button>':''}
       <button ${human?'':'class="primary" '}onclick="chatSend()"${locked}>${human?'Simular mensagem do cliente':'Enviar como cliente'}</button>
     </div>
-    <details class="board-cart" ${boardCartOpen?'open':''} ontoggle="boardCartOpen=this.open">
-      <summary>${confirmedChatOrderId===null?'Carrinho':'Pedido #'+confirmedChatOrderId}</summary>
-      ${returnCouponPanel(chatCustomerIdentity())}${chatOrderPanel(locked)}
-    </details></div></div>`;
+</div></div>`;
   else target.innerHTML=`<div class="chat-title"><h2>Central de atendimento</h2><span>Ambiente de teste · WhatsApp desconectado</span></div>
   <div class="chat-grid">
     <article>
@@ -1263,7 +1294,8 @@ function chatView(savedDraft){
   const productList=document.querySelector('#manualCatalogRows');
   if(productList)productList.scrollTop=productScroll;
   const log=document.querySelector('.chat-log');
-  if(log)log.scrollTop=log.scrollHeight;
+  if(log&&compact)restoreReading(log,chat,document.querySelector('#boardChat .to-end'));
+  else if(log)log.scrollTop=log.scrollHeight;
   if(aiStatus===null&&!aiStatusBusy)checkAi();
 }
 
