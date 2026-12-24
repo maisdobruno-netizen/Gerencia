@@ -207,7 +207,7 @@ window.w={
   async removeBillItem(id){
     const item=currentBill().items.find(i=>i.id===id);if(!item)return;
     if(item.paidCents>0){ui.error='Este item já tem pagamento registrado e não pode ser excluído.';render();return;}
-    if(!confirm('Excluir '+item.quantity+' × '+item.name+' ('+money(item.cents)+') da conta?'))return;
+    if(!await window.roboConfirm('Excluir '+item.quantity+' × '+item.name+' ('+money(item.cents)+') da conta?'))return;
     await perform({type:'billItemDelete',accountId:ui.accountId,itemId:id},()=>{delete ui.selection[id];ui.amount=currencyInput(currentBill().balance);ui.notice='Item removido da conta.';});
   },
   removeItem(index){ui.cart.splice(index,1);render();},
@@ -241,13 +241,13 @@ window.w={
     const tendered=method==='Dinheiro'&&ui.tendered?parseMoney(ui.tendered):amount;
     if(tendered===null||tendered<amount){ui.error='Confira o dinheiro entregue pelo cliente.';render();return;}
     const closeOnFullPayment=amount===currentBill().balance&&ordersFor(currentAccount()).every(o=>o.stage===5);
-    if(!confirm('Registrar recebimento confirmado de '+money(amount)+' em '+method+'?'+(method==='Dinheiro'?' Troco: '+money(tendered-amount)+'.':'')+(closeOnFullPayment?' A conta será encerrada e a mesa liberada.':'')))return;
+    if(!await window.roboConfirm('Registrar recebimento confirmado de '+money(amount)+' em '+method+'?'+(method==='Dinheiro'?' Troco: '+money(tendered-amount)+'.':'')+(closeOnFullPayment?' A conta será encerrada e a mesa liberada.':'')))return;
     await perform({type:'pay',accountId:ui.accountId,method,amountCents:amount,selection,tenderedCents:tendered,closeOnFullPayment},result=>{ui.selection={};ui.tendered='';ui.split=Math.max(1,ui.split-1);ui.amount=currencyInput(Math.ceil(currentBill().balance/ui.split));ui.notice='Recebimento de '+money(result.amountCents)+' registrado.'+(result.changeCents?' Troco: '+money(result.changeCents):'');if(result.closed){ui.view='map';ui.notice+=' Mesa liberada.';}else if(currentBill().balance===0)ui.view='checkout';});
   },
   async closeAccount(){
     const account=currentAccount();if(!account||currentBill().balance!==0)return;
     const pending=ordersFor(account).filter(o=>o.stage!==5);
-    if(!confirm(pending.length?'Confirma que TODOS os '+pending.length+' pedido(s) desta conta já foram servidos? Se confirmar, a entrega será registrada e a mesa liberada.':'Encerrar a conta quitada e liberar a mesa?'))return;
+    if(!await window.roboConfirm(pending.length?'Confirma que TODOS os '+pending.length+' pedido(s) desta conta já foram servidos? Se confirmar, a entrega será registrada e a mesa liberada.':'Encerrar a conta quitada e liberar a mesa?'))return;
     await perform({type:'close',accountId:ui.accountId,confirmServed:pending.length>0},()=>{ui.view='map';ui.notice='Conta encerrada. Mesa liberada.';});
   },
   async retry(){const type=client.pending?.type;await performRetry(type);},
