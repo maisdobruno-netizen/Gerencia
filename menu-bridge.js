@@ -137,7 +137,7 @@ async function handleSiteJob(link,job){
     const fee=paymentFeeCents(d.channel,d.payment);
     const discount=returnCouponDiscount(codeCoupon,identity,d.channel,subtotal,freight);
     const notes=String(d.deliveryNotes||'').trim();
-    if(notes.length>300throw Error('A observação para o motoboy deve ter até 300 caracteres.');
+    if(notes.length>300)throw Error('A observação para o motoboy deve ter até 300 caracteres.');
     const summary={items,channel:d.channel,payment:d.payment,whatsapp,address:dest,cep:code,deliveryNotes:notes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
     if(job.action==='quote'){
       link.quote=JSON.stringify(summary);link.review=crypto.randomUUID();
