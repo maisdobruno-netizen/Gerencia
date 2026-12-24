@@ -43,6 +43,48 @@ function storeIsOpen(){
   return Boolean((start&&end&&now>=start&&(start>end||now<end))||
     (previousStart&&previousEnd&&previousStart>previousEnd&&now<previousEnd));
 }
+// Opening-hours questions are answered from the same settings as the store badge.
+function storeHoursInquiry(t){
+  const n=String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+  if(/\b(?:fechar|fecha|fechou|fechado) (?:o |meu |esse |este )?(?:pedido|carrinho|pagamento|conta|comanda)\b|\b(?:horario|hora|horas) (?:da |de |do )?(?:entrega|chegada|retirada|pedido)\b|\b(?:meu pedido|minha entrega|quanto tempo|prazo de entrega)\b/.test(n))return false;
+  if(/\b(?:atende|atendem|atendimento|entrega|entregam) (?:em|no|na|aqui|ai|nesse|nessa|pra|para|ate o bairro)\b/.test(n)&&!/\b(?:horas?|horarios?|abert[oa]s?|fechad[oa]s?)\b/.test(n))return false;
+  return /\b(?:horarios? (?:de funcionamento|de atendimento|da loja|de abertura|de fechamento)|(?:qual|quais|que) (?:e |sao |o |os |seu |seus |nosso |nossos )*(?:horarios?)|(?:a |ate |desde )?(?:que|qual|quantas) horas? (?:voces |vcs |a loja |o prensa )?(?:abre|abrem|fecha|fecham|fechou|funciona|funcionam|atende|atendem|encerra|encerram|comeca|começam|ta|esta|estao|fica|ficam)|ate (?:que|qual) horas?|(?:abrem?|fecham?|atendem?|funcionam?|encerram?) (?:a |ate )?(?:que|qual) horas?|(?:esta|estao|ta|tao|continua[m]?|ainda) (?:abert[oa]s?|fechad[oa]s?|atendendo|funcionando|trabalhando)|(?:ja|ainda) (?:abriu|abriram|fechou|fecharam|encerrou|encerraram|atende[m]?|funciona[m]?)|(?:abert[oa]s?|fechad[oa]s?|atendendo|funcionando|trabalhando) (?:ainda|agora|hoje|amanha)|(?:tem|ha) atendimento (?:hoje|agora|ainda)|(?:ainda )?(?:da pra|da para|posso|pode) (?:fazer (?:um |o )?pedido|pedir) (?:hoje|agora|ainda)|(?:abre[m]?|fecha[m]?|funciona[m]?|atende[m]?) (?:hoje|amanha|depois de amanha|no domingo|na segunda|na terca|na quarta|na quinta|na sexta|no sabado|domingo|segunda|terca|quarta|quinta|sexta|sabado)|(?:hoje|amanha|domingo|segunda|terca|quarta|quinta|sexta|sabado) (?:abre[m]?|fecha[m]?|funciona[m]?|atende[m]?)|(?:qual|que) (?:o )?horario|horario de funcionamento)\b/.test(n)||
+    /^(?:(?:oi|ola|boa noite|boa tarde|bom dia) )?(?:(?:vcs|voces|vc|a loja|o prensa) )?(?:(?:ja|ainda) )?(?:abert[oa]s?|fechad[oa]s?|abriu|abriram|fechou|fecharam|atendendo|funcionando|trabalhando|funciona[m]?|atende[m]?|horarios?)(?: (?:hoje|agora|ainda))?$/.test(n);
+}
+function storeHoursAnswer(t){
+  const n=String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const clock=Object.fromEntries(storeClock.formatToParts(new Date()).map(({type,value})=>[type,value]));
+  const today=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(clock.weekday),now=clock.hour+':'+clock.minute;
+  const hours=storeSettings.hours,configured=hours.some(([start,end])=>start&&end);
+  const names=['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
+  const requested=names.findIndex(name=>new RegExp('\\b'+name+'\\b').test(n));
+  const offset=/\bdepois de amanha\b/.test(n)?2:/\bamanha\b/.test(n)?1:0;
+  const day=requested>=0?requested:(today+offset)%7;
+  const future=offset>0||requested>=0&&requested!==today;
+  const label=requested>=0?storeDays[day]:offset===2?'Depois de amanhã':offset===1?'Amanhã':'Hoje';
+  const range=([start,end])=>start+' às '+end+(end<start?' do dia seguinte':'');
+  const status=storeIsOpen()?'Sim, estamos abertos no momento! 😊':'No momento estamos fechados.';
+  const [start,end]=hours[day];
+  const prev=hours[(today+6)%7];
+  const overnight=prev[0]&&prev[1]&&prev[0]>prev[1]&&now<prev[1];
+  const weekly=!future&&!/\b(?:hoje|agora|ainda|ja|abre[m]?|fecha[m]?|abert[oa]s?|fechad[oa]s?|atendendo)\b/.test(n)&&/\bhorarios?\b/.test(n)||/\b(?:semana|todos os dias|dias de funcionamento|horario de funcionamento)\b/.test(n)&&!future;
+  if(weekly){
+    if(!configured)return status+' Ainda não tenho os horários semanais cadastrados. Nossa equipe pode confirmar essa informação.';
+    return status+'\nNosso horário de funcionamento:\n'+hours.map((pair,i)=>storeDays[i]+': '+(pair[0]&&pair[1]?range(pair):'Fechado')).join('\n');
+  }
+  if(future){
+    return configured?(start&&end?label+', nosso horário previsto é das '+range([start,end])+'.':label+', a loja não tem atendimento previsto.')+' O horário pode mudar excepcionalmente.':'Ainda não tenho o horário de '+label.toLowerCase()+' cadastrado. Nossa equipe pode confirmar.';
+  }
+  if(storeIsOpen()){
+    if(overnight)return status+' O horário previsto de fechamento deste turno é às '+prev[1]+'.';
+    if(start&&end)return status+' Hoje, o horário cadastrado é das '+range([start,end])+'.';
+    return status+' Ainda não tenho o horário de fechamento cadastrado.';
+  }
+  if(!configured)return status+' Ainda não tenho o próximo horário de abertura cadastrado.';
+  if(start&&end&&now<start)return status+' A abertura prevista para hoje é às '+start+'.';
+  for(let i=1;i<=7;i++){const next=(today+i)%7;if(hours[next][0]&&hours[next][1])return status+' A próxima abertura prevista é '+(i===1?'amanhã':storeDays[next].toLowerCase())+' às '+hours[next][0]+'.';}
+  return status;
+}
 function saveStoreSettings(open,form){
   const message=form.elements.closedMessage.value.trim();
   const radius=8;
@@ -750,6 +792,13 @@ async function chatSend(message,source='text'){
   const e=document.querySelector('#chatText');
   const t=(typeof message==='string' ? message : e?.value)?.trim();
   if(!t)return;
+  if(!human&&(storeHoursInquiry(t)||chat.at(-1)?.storeHours&&/^(?:e\s+)?(?:hoje|amanh[ãa]|depois de amanh[ãa]|domingo|segunda(?:-feira)?|ter[çc]a(?:-feira)?|quarta(?:-feira)?|quinta(?:-feira)?|sexta(?:-feira)?|s[áa]bado)[?!. ]*$/i.test(t))){
+    if(e)e.value='';
+    say('Cliente',t);
+    say('IA Prensa',storeHoursAnswer(t));
+    chat.at(-1).storeHours=true;
+    refreshChat();return;
+  }
   if(source==='audio'&&pending){
     say('Cliente',t);say('Sistema','Áudio transcrito. Confira o resumo e use o botão Confirmar pedido ou Corrigir pedido.');refreshChat();return;
   }
