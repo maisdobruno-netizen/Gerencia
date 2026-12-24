@@ -183,6 +183,7 @@ const deliveryForm = `
     <div id="house" hidden>
       <label>Número<input name="houseNumber" inputmode="numeric" maxlength="8" pattern="[0-9]{1,7}[A-Za-z]?" placeholder="Ex. 225"></label>
       <label>Complemento (opcional)<input name="extra" autocomplete="address-line2" maxlength="50" placeholder="Bloco, apartamento, casa ou referência"></label>
+      <label>Observação para o motoboy (opcional)<textarea name="deliveryNotes" maxlength="300" rows="2" placeholder="Referência para encontrar o endereço"></textarea></label>
     </div>
   </div>`;
 let destination={};
@@ -200,10 +201,12 @@ function bindDelivery(form,onSave=()=>submit('quote')){
   let seq=0;
   f.cep.value=destination.code||'';
   for(const k of fields)f[k].value=destination[k]||'';
+  f.deliveryNotes.value=destination.deliveryNotes||'';
   function snapshot(){
     for(const k of fields)destination[k]=f[k].value.trim();
+    destination.deliveryNotes=f.deliveryNotes.value.trim();
     const {street,houseNumber,district,city,extra}=destination;
-    details={channel:f.channel.value,payment:f.payment.value};
+    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes};
     if(details.channel==='Delivery'){
       details.cep=destination.code;
       details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
@@ -289,7 +292,7 @@ function checkout(){
 }
 function review(result){
   const s=result.summary;
-  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p><p>'+esc(s.payment)+' ao receber</p>'+
+  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes)+'</p>':'')+'<p>'+esc(s.payment)+' ao receber</p>'+
     [['Produtos',s.subtotal],['Frete',s.freight],['Maquininha',s.fee],['Desconto',-s.discount]].filter(([k,v])=>v||k==='Frete'&&s.channel==='Delivery').map(([k,v])=>'<div class="row">'+k+'<span>'+money(v)+'</span></div>').join('')+
     '<div class="row total">Total <span>'+money(s.total)+'</span></div></section><button class="wide primary" id="confirm">Confirmar pedido</button><button class="wide" id="edit">Alterar pedido</button>');
   $('confirm').onclick=()=>submit('confirm',result.review);$('edit').onclick=checkout;
