@@ -1,4 +1,4 @@
-let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false;
+let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='';
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
 try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
@@ -250,7 +250,7 @@ const formatCep = value => validCep(value) ? value.slice(0,5)+'-'+value.slice(5)
 function missingDeliveryDetails(){return channel==='Delivery' && (!address.trim() || !validCep(cep));}
 function missingPaymentDetails(){return !payment||channel==='Delivery'&&payment==='Cartão';}
 function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)){
-  return JSON.stringify([items,channel,address,cep,payment,attachedReturnCoupon,quote]);
+  return JSON.stringify([items,channel,address,cep,deliveryNotes,payment,attachedReturnCoupon,quote]);
 }
 let checkedDeliveryArea=null;
 let storePoint={lat:-22.753889,lng:-47.339191};
@@ -537,7 +537,7 @@ function chatReview(){
   const summary=basket.map(x=>x.quantity+'× '+x.name+x.adds.map(a=>' + '+a.name).join('')+x.removes.map(a=>' SEM '+a).join('')+' — '+money(x.cents/100)).join('\n');
   const fee=paymentFeeCents(channel,payment);
   const paymentDetail=fee?'\nMaquininha na entrega: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?' (sem taxa de retorno)':'';
-  const deliverySummary='Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete: '+money(quote.freightCents/100);
+  const deliverySummary='Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete: '+money(quote.freightCents/100)+(deliveryNotes?'\nObservação para o motoboy: '+deliveryNotes:'');
   const couponSummary=quote.discountCents?'\nCupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
   const text='Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?deliverySummary:'Retirada no balcão')+couponSummary+'\nPagamento: '+paymentLabel(channel,payment)+paymentDetail+'\nTotal '+money(quote.total)+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\nPrazo estimado: '+orderWindowLabel(channel):'')+'\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
@@ -604,13 +604,13 @@ function finishChatOrder(){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   let order;
   try{
-    order=persistConfirmedOrder({basket,channel,address,cep,payment,customer,phone:chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
+    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
   }catch(error){say('Sistema',error.message);refreshChat();return}
   const {id}=order,online=payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
   say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?'Enviado à produção.':'Aguardando aceite da equipe.'));
-  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
+  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
 }
@@ -656,7 +656,7 @@ function resetChat(){
   if(typeof boardCartOpen!=='undefined')boardCartOpen=false;
   contactSessions.delete(contactIndex);
   aiEpoch++;
-  chat=[];basket=[];human=false;address='';cep='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
+  chat=[];basket=[];human=false;address='';cep='';deliveryNotes='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
   if(typeof cancelVoice==='function'&&voiceBusy())cancelVoice();
@@ -703,6 +703,10 @@ function deliveryPin(t){
   if(!m)return null;
   const p={lat:Number(m[1]),lng:Number(m[2])};
   return validDeliveryPoint(p)?p:null;
+}
+function chatQuestionActions(message){
+  if(message.w!=='IA Prensa'||!/[?¿]/.test(message.t||''))return '';
+  return '<a class="pickup-route" href="/cardapio?v=prensa-3" target="_blank" rel="noopener noreferrer">Ver cardápio</a>';
 }
 function inquiryCard(message,last){
   if(message.card==='visit')return '<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>';
@@ -873,7 +877,7 @@ async function chatSend(message,source='text'){
   // Preserve the order state while the request is running.
   const epoch=++aiEpoch;aiBusy=true;aiError='';refreshChat();
   try{
-    const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,cep,payment,question,checkout,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
+    const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,cep,deliveryNotes,payment,question,checkout,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),45000);
     let r;
     try{r=await fetch('/api/ai/chat',{method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify(payload),signal:controller.signal});}finally{clearTimeout(timer);}
@@ -885,7 +889,7 @@ async function chatSend(message,source='text'){
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
-    basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';payment=result.payment;question=result.question;checkout=!!result.checkout;
+    basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=result.payment;question=result.question;checkout=!!result.checkout;
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
     if(result.reply&&!(result.next==='review'&&channel==='Delivery'))say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
@@ -1066,11 +1070,31 @@ function saveManualItemForm(form){
 }
 function deliveryCard() {
   const needsAddress = !address.trim();
-  const cepInput = '<label>CEP<input name="cep" required inputmode="numeric" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" placeholder="00000-000" value="'+esc(formatCep(cep))+'"></label>';
-  const addressInputs = needsAddress
-    ? '<label>Rua ou avenida<input name="street" required maxlength="120"></label><label>Número<input name="number" required maxlength="12" placeholder="Ex.: 42 ou s/n"></label><label>Bairro<input name="district" required maxlength="80"></label><label>Complemento (opcional)<input name="extra" maxlength="60"></label>'
-    : '';
-  return '<details class="delivery-card"><summary>'+(needsAddress?'Preencher endereço':'Informar CEP')+'</summary><form onsubmit="event.preventDefault();sendDeliveryCard(this)">'+cepInput+addressInputs+'<button class="primary" type="submit">Enviar dados da entrega</button></form></details>';
+  const detailsFields=needsAddress
+    ? '<label>Rua ou avenida<input name="street" maxlength="120" readonly></label><label>Número<input name="number" required maxlength="12" placeholder="Ex.: 42 ou s/n"></label><label>Bairro<input name="district" maxlength="80" readonly></label><label>Cidade e UF<input name="city" maxlength="100" readonly></label><label>Complemento (opcional)<input name="extra" maxlength="60" placeholder="Bloco, apartamento ou referência"></label><label>Observação para o motoboy (opcional)<textarea name="deliveryNotes" maxlength="300" rows="2"></textarea></label>'
+    : '<label>Observação para o motoboy (opcional)<textarea name="deliveryNotes" maxlength="300" rows="2" placeholder="Referência para encontrar o endereço"></textarea></label>';
+  return '<details class="delivery-card"><summary>'+(needsAddress?'Preencher endereço':'Informar CEP')+'</summary><form onsubmit="event.preventDefault();sendDeliveryCard(this)"><label>CEP<input name="cep" required inputmode="numeric" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" placeholder="00000-000" value="'+esc(formatCep(cep))+'" oninput="lookupChatPostal(this.form)" onchange="lookupChatPostal(this.form)"></label>'+(needsAddress?'<small name="postalInfo" role="status" aria-live="polite">Informe o CEP para buscar rua, bairro e cidade.</small>'+detailsFields:detailsFields)+'<button class="primary" type="submit">Enviar dados da entrega</button></form></details>';
+}
+let chatPostalSequence=0;
+async function lookupChatPostal(form){
+  if(!form?.elements?.cep)return;
+  const digits=form.elements.cep.value.replace(/\D/g,'').slice(0,8);
+  if(digits.length!==8)return;
+  const ticket=++chatPostalSequence,info=form.querySelector('[name="postalInfo"]');
+  if(info)info.textContent='Buscando endereço pelo CEP…';
+  try{
+    const response=await fetch('https://viacep.com.br/ws/'+digits+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(ticket!==chatPostalSequence||!form.isConnected)return;
+    if(data.erro||!data.localidade)throw Error();
+    for(const [name,value] of [['street',data.logradouro||''],['district',data.bairro||''],['city',[data.localidade,data.uf].filter(Boolean).join(' - ')]])if(form.elements[name])form.elements[name].value=value;
+    if(info)info.textContent='Endereço localizado. Preencha número, complemento e observação para o motoboy.';
+  }catch{
+    if(ticket!==chatPostalSequence||!form.isConnected)return;
+    for(const name of ['street','district','city'])if(form.elements[name])form.elements[name].readOnly=false;
+    if(info)info.textContent='Não foi possível localizar o CEP. Preencha rua, bairro e cidade manualmente.';
+  }
 }
 async function sendDeliveryCard(form) {
   if (aiBusy || human || !checkout || channel!=='Delivery') return;
@@ -1081,14 +1105,14 @@ async function sendDeliveryCard(form) {
   if (!validCep(code)) {alert('Informe um CEP com 8 dígitos.');return;}
   let message = 'CEP '+formatCep(code);
   if (data.has('street')) {
-    const street = read('street'), number = read('number'), district = read('district'), extra = read('extra');
-    if (!street || !/^(?:\d{1,8}[a-z]?|s\s*\/\s*n)$/i.test(number) || !district) {
-      alert('Informe a rua, o número ou s/n, e o bairro.');return;
+    const street = read('street'), number = read('number'), district = read('district'), city=read('city'), extra = read('extra');
+    if (!street || !/^(?:\d{1,8}[a-z]?|s\s*\/\s*n)$/i.test(number) || !district || !city) {
+      alert('Informe número, e confira os dados de rua, bairro e cidade.');return;
     }
-    const parts = [street,number,district];
-    if (extra) parts.push(extra);
+    const parts = [street,number,district,city,extra].filter(Boolean);
     message = 'Endereço: '+parts.join(', ')+'; '+message;
   }
+  deliveryNotes=read('deliveryNotes');
   await chatSend(message);
 }
 function setManualCep(value) {
@@ -1309,7 +1333,7 @@ function chatView(savedDraft){
   const updates=simulatedCustomerUpdates(chatCustomerIdentity());
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():inquiryCard(message,index===chat.length-1);
-    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${typeof siteCard==="function"?siteCard(message):""}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
+    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
