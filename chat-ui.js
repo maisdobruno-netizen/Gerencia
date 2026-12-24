@@ -972,7 +972,7 @@ async function chatSend(message,source='text'){
       const reply=/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
         ?'Quer batata frita como acompanhamento?'
         :/forma de pagamento|forma de pagar/i.test(result.reply)&&/pix|dinheiro|credito|debito|maquininha/i.test(result.reply)
-          ?'Qual será a forma de pagamento?\\nPagamentos via maquininha acrescentam R$ 2,00.\\nDinheiro é isento da taxa de retorno.'
+          ?'Qual será a forma de pagamento?\nPagamentos via maquininha acrescentam R$ 2,00.\nDinheiro é isento da taxa de retorno.'
           :result.reply;
       say('IA Prensa',reply,['address','cep'].includes(result.next)?'delivery':'');
     }
