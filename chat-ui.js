@@ -705,15 +705,26 @@ function deliveryPin(t){
   return validDeliveryPoint(p)?p:null;
 }
 function chatQuestionActions(message,last){
-  if(!last||human||aiBusy||message.w!=='IA Prensa'||!/[?¿]/.test(message.t||''))return '';
+  if(!last||human||aiBusy||message.w!=='IA Prensa')return '';
   const text=deliveryText(message.t||'');
-  if(/\b(entrega|delivery)\b/.test(text)&&/\b(retirada|retirar|balcao)\b/.test(text)){
+  if(/\b(entrega|delivery)\b/.test(text)&&/\b(retirada|retirar|balcao)\b/.test(text)&&/[?¿]/.test(message.t||'')){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha como receber o pedido"><button type="button" class="pickup-route" onclick="chatSend(\'Entrega\')">Entrega</button><button type="button" class="pickup-route" onclick="chatSend(\'Retirada no balcão\')">Retirada</button></div>';
   }
-  if(/\b(pagamento|forma de pagar|forma de pagamento)\b/.test(text)&&/\b(pix|dinheiro|credito|debito|online|cartao)\b/.test(text)){
+  if(/\b(pagamento|forma de pagar|forma de pagamento)\b/.test(text)&&/\b(pix|dinheiro|credito|debito|online|cartao)\b/.test(text)&&/[?¿]/.test(message.t||'')){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha a forma de pagamento"><button type="button" class="pickup-route" onclick="chatSend(\'Pix\')">Pix</button><button type="button" class="pickup-route" onclick="chatSend(\'Dinheiro\')">Dinheiro</button><button type="button" class="pickup-route" onclick="chatSend(\'Débito\')">Cartão de débito</button><button type="button" class="pickup-route" onclick="chatSend(\'Crédito\')">Cartão de crédito</button><button type="button" class="pickup-route" onclick="chatSend(\'Online\')">Pagamento online</button></div>';
   }
+  if(/\b(cardapio|menu)\b/.test(text)&&/\b(posso mostrar|mostrar|quer ver|quer conhecer|nosso cardapio|menu digital)\b/.test(text)){
+    return '<button type="button" class="pickup-route" onclick="showMenuAndOpen()">Ver cardápio</button>';
+  }
   return '';
+}
+function showMenuAndOpen(){
+  if(aiBusy||human||!storeIsOpen())return;
+  const products=activeCatalog();
+  if(!products.length){say('IA Prensa','O cardápio está indisponível no momento.');refreshChat();return;}
+  say('IA Prensa',prensaMenuText(products));
+  refreshChat();
+  return offerSite(true);
 }
 function inquiryCard(message,last){
   if(message.card==='visit')return '<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>';
