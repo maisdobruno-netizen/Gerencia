@@ -149,8 +149,8 @@ function updateBag(){
 function customize(p,index=-1){
   const prev=items[index];let qty=prev?.quantity||1;
   modal.innerHTML='<div class="row productTitle"><h2 id="dialogTitle">'+esc(p.name)+'</h2><button id="close" aria-label="Fechar">×</button></div><div class="choices">'+photo(p)+'<p>'+esc(p.ingredients||p.description)+'</p><small>'+esc(p.allergens)+'</small>'+
-    (p.removals.length?'<h3>Retirar</h3>':'')+p.removals.map((r,i)=>'<label><input type="checkbox" data-remove="'+i+'" '+(prev?.removes.includes(r)?'checked':'')+'> Sem '+esc(r)+'</label>').join('')+
     (p.additions.length?'<h3>Adicionais</h3>':'')+p.additions.map((a,i)=>'<label class="row"><span><input type="checkbox" data-add="'+i+'" '+(prev?.adds.some(b=>b.name===a.name)?'checked':'')+'> '+esc(a.name)+'</span> + '+money(a.cents)+'</label>').join('')+
+    (p.removals.length?'<h3>Retirar</h3>':'')+p.removals.map((r,i)=>'<label><input type="checkbox" data-remove="'+i+'" '+(prev?.removes.includes(r)?'checked':'')+'> Sem '+esc(r)+'</label>').join('')+
     '</div><div class="addRow"><div class="row"><button id="less" aria-label="Diminuir quantidade">−</button><b id="qty"></b><button id="more" aria-label="Aumentar quantidade">+</button></div><button class="primary" id="save" aria-live="polite"></button></div>';
   function current(){
     const adds=[...modal.querySelectorAll('[data-add]:checked')].map(n=>p.additions[n.dataset.add]);
