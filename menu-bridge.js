@@ -33,7 +33,7 @@ async function offerSite(openImmediately=false){
   aiBusy=true;refreshChat();
   try{
     const products=activeCatalog().map(p=>({...p,photo:menu.find(row=>row.id===p.id)?.photo||''}));
-    const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress};
+    const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress,whatsapp:chatCustomerPhone()};
     const {expires}=await siteApi(key,'create',{catalog});
     if(session!==chat||siteDraft()!==draft){opened?.close();return;}
     closeSite(session);
@@ -97,6 +97,9 @@ async function handleSiteJob(link,job){
     }
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
     if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
+    const whatsapp=String(d.whatsapp||'').replace(/\\D/g,'');
+    if(!/^(?:55)?\\d{10,11}$/.test(whatsapp))throw Error('Informe um número de WhatsApp válido com DDD.');
+    if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
     const delivery=d.channel==='Delivery';
     const dest=delivery?String(d.address||'').trim():'',code=delivery?String(d.cep||'').replace(/\D/g,''):'';
     let area,freight=0;
@@ -112,7 +115,7 @@ async function handleSiteJob(link,job){
     const subtotal=items.reduce((s,i)=>s+i.cents,0);
     const fee=paymentFeeCents(d.channel,d.payment);
     const discount=returnCouponDiscount(codeCoupon,identity,d.channel,subtotal,freight);
-    const summary={items,channel:d.channel,payment:d.payment,address:dest,cep:code,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
+    const summary={items,channel:d.channel,payment:d.payment,whatsapp,address:dest,cep:code,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
     if(job.action==='quote'){
       link.quote=JSON.stringify(summary);link.review=crypto.randomUUID();
       return {summary,review:link.review};
@@ -121,8 +124,10 @@ async function handleSiteJob(link,job){
     link.review=null;
     if(!active){
       const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
-      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:link.phone,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
-      updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},'Pedido #'+order.id+' confirmado pelo site.');
+      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
+      updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},order.stage===2?'Pedido #'+order.id+' confirmado e enviado à produção.':'Pedido #'+order.id+' recebido. Aguardando aceite da equipe.');
+      chatCustomerPhones[link.index]=whatsapp;
+      try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
       queuePrint(order);
       if(tab==='Pedidos'&&typeof boardView==='function')boardView();
       return {done:'Pedido #'+order.id+' confirmado! Acompanhe pelo WhatsApp.'};
@@ -133,8 +138,11 @@ async function handleSiteJob(link,job){
     chatReview();
     if(!pending)throw Error('Não foi possível validar o pedido. Confira a conversa.');
     say('Cliente','Confirmo o pedido pelo site.');
-    finishChatOrder();
+    finishChatOrder(whatsapp);
     if(confirmedChatOrderId===null)throw Error('Confira o pedido no WhatsApp.');
+    chatCustomerPhones[link.index]=whatsapp;
+    try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
+    refreshChat();
     return {done:'Pedido #'+confirmedChatOrderId+' confirmado! Acompanhe pelo WhatsApp.'};
   }catch(e){return {error:e instanceof TypeError?'Revise os itens e as opções.':e.message}}
   finally{aiBusy=false;refreshChat()}
