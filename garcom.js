@@ -136,7 +136,7 @@ function checkoutView(){
   const details='<section class="card checkout-selection"><div class="checkout-section-head"><div><h2>Itens da comanda</h2><p>Confira e ajuste com o cliente antes de receber.</p></div>'+button('+ Adicionar item',action('addBillItem'),'checkout-add-button')+'</div><label class="checkout-select-all"><input type="checkbox" '+(allSelected?'checked ':'')+(unpaid.length?'':'disabled ')+'onchange="w.selectAll(this.checked)"><span><b>Selecionar todos em aberto</b><small>'+unpaid.length+' itens · '+money(b.balance)+'</small></span></label><div class="checkout-item-grid">'+cards+'</div></section>';
   const editor=ui.billEdit?'<div class="bill-edit-overlay"><div class="bill-edit-dialog"><div class="bill-edit-heading"><div><small>AJUSTAR CONSUMO</small><h2>'+(ui.billEdit.itemId?'Editar item':'Adicionar item')+'</h2></div>'+button('×',action('cancelBillEdit'),'bill-edit-close')+'</div>'+editView()+'</div></div>':'';
   if(b.balance===0){const pending=ordersFor(currentAccount()).filter(o=>o.stage!==5);return '<div class="checkout-shell">'+summary+details+'<section class="card checkout-payment"><div class="notice success">Conta quitada.</div>'+(pending.length?'<p>Confirme que todos os pedidos foram servidos antes de liberar a mesa.</p>':'')+button('Encerrar conta e liberar mesa',action('closeAccount'),'primary full')+button('Imprimir conferência',action('print'))+'</section>'+editor+'</div>';}
-  return '<div class="checkout-shell">'+summary+details+'<section class="card checkout-payment"><h2>Fechar conta</h2><p>Divisão e pagamento</p><label>Dividir por pessoas<select onchange="w.split(Number(this.value))">'+Array.from({length:99},(_,i)=>i+1).map(n=>'<option value="'+n+'" '+(ui.split===n?'selected':'')+'>'+n+' pessoa(s)</option>').join('')+'</select></label><div class="checkout-due"><small>'+ (selected?'ITENS SELECIONADOS':'VALOR SUGERIDO POR PESSOA')+'</small><b>'+money(selected||Math.ceil(b.balance/ui.split))+'</b><small>Saldo total · '+money(b.balance)+'</small></div><h3>Forma de pagamento</h3>'+paymentButtons()+'<label>Valor recebido (R$)<input inputmode="decimal" value="'+esc(selected?currencyInput(selected):ui.amount||currencyInput(b.balance))+'" oninput="w.set(\'amount\',this.value)"></label><label>Dinheiro entregue (R$)<input inputmode="decimal" value="'+esc(ui.tendered)+'" oninput="w.set(\'tendered\',this.value)" placeholder="Opcional para calcular o troco"></label>'+button('Registrar pagamento',action('payCard'),'primary full')+'<div class="checkout-balance"><small>Saldo após o pagamento</small><b>'+money(Math.max(0,b.balance-(selected||parseMoney(ui.amount)||0)))+'</b></div>'+button('Quitar saldo total · '+money(b.balance),action('payFull'),'full')+'</section>'+editor+'</div>';
+  return '<div class="checkout-shell">'+summary+details+'<section class="card checkout-payment"><h2>Fechar conta</h2><p>Divisão e pagamento</p><label>Dividir por pessoas<select onchange="w.split(Number(this.value))">'+Array.from({length:99},(_,i)=>i+1).map(n=>'<option value="'+n+'" '+(ui.split===n?'selected':'')+'>'+n+' pessoa(s)</option>').join('')+'</select></label><div class="checkout-due"><small>'+ (selected?'ITENS SELECIONADOS':'VALOR SUGERIDO POR PESSOA')+'</small><b>'+money(selected||Math.ceil(b.balance/ui.split))+'</b><small>Saldo total · '+money(b.balance)+'</small></div><h3>Forma de pagamento</h3>'+paymentButtons()+'<label>Valor recebido (R$)<input inputmode="decimal" value="'+esc(selected?currencyInput(selected):ui.amount||currencyInput(Math.ceil(b.balance/ui.split)))+'" oninput="w.set(\\'amount\\',this.value)"></label>'+(ui.method==='Dinheiro'?'<label>Dinheiro entregue<input inputmode="decimal" value="'+esc(ui.tendered)+'" oninput="w.set(\\'tendered\\',this.value)"></label>':'')+button('Registrar pagamento',action('pay',ui.method),'primary full')+'<div class="checkout-balance">Saldo após o pagamento <b>'+money(Math.max(0,b.balance-(selected||parseMoney(ui.amount)||0)))+'</b></div>'+button('Quitar saldo total · '+money(b.balance),action('set','amount',currencyInput(b.balance)))</section>'+editor+'</div>';
 }
 function itemsView(){
   if(!currentAccount())return closedView();const b=currentBill();
@@ -174,7 +174,37 @@ window.w={
   addition(index,delta){const p=state().menu.find(p=>p.id===ui.edit.productId),a=p?.additions[index];if(!a)return;const current=ui.edit.additions[a.name]||0;if(delta>0&&Object.values(ui.edit.additions).reduce((sum,n)=>sum+n,0)>=15){ui.error='Máximo de 15 adicionais por unidade.';render();return;}ui.edit.additions[a.name]=Math.max(0,current+delta);if(ui.edit.additions[a.name])ui.edit.removes=ui.edit.removes.filter(r=>r!==a.name);ui.error='';render();},
   removal(index,checked){const name=state().menu.find(p=>p.id===ui.edit.productId)?.removals[index];if(!name)return;ui.edit.removes=ui.edit.removes.filter(r=>r!==name);if(checked){ui.edit.removes.push(name);delete ui.edit.additions[name];}render();},
   note(value){ui.edit.notes=value;},
-  saveItem(){if(ui.cart.length&&ui.cartTable!==ui.table){ui.error='O rascunho pertence a outra mesa.';render();return;}ui.cartTable=ui.table;const p=state().menu.find(p=>p.id===ui.edit.productId);if(!p)return;const item={productId:p.id,name:p.name,quantity:ui.edit.quantity,adds:p.additions.filter(a=>ui.edit.additions[a.name]>0).map(a=>({name:a.name,quantity:ui.edit.additions[a.name],cents:a.cents*ui.edit.additions[a.name]})),removes:[...ui.edit.removes],notes:ui.edit.notes,cents:editPrice()};if(ui.editIndex>=0)ui.cart[ui.editIndex]=item;else ui.cart.push(item);ui.edit=null;ui.view='cart';ui.error='';render();},
+  async saveItem(){
+    if(ui.cart.length&&ui.cartTable!==ui.table){ui.error='O rascunho pertence a outra mesa.';render();return;}
+    const p=state().menu.find(p=>p.id===ui.edit?.productId);if(!p)return;
+    const item={productId:p.id,name:p.name,quantity:ui.edit.quantity,adds:p.additions.filter(a=>ui.edit.additions[a.name]>0).map(a=>({name:a.name,quantity:ui.edit.additions[a.name],cents:a.cents*ui.edit.additions[a.name]})),removes:[...ui.edit.removes],notes:ui.edit.notes,cents:editPrice()};
+    if(ui.billEdit){
+      const type=ui.billEdit.itemId?'billItemUpdate':'billItemAdd';
+      await perform({type,accountId:ui.accountId,itemId:ui.billEdit.itemId||undefined,item},()=>{ui.selection={};ui.amount=currencyInput(currentBill().balance);ui.billEdit=null;ui.edit=null;ui.notice=type==='billItemAdd'?'Item adicionado à conta.':'Item atualizado na conta.';});
+      return;
+    }
+    ui.cartTable=ui.table;if(ui.editIndex>=0)ui.cart[ui.editIndex]=item;else ui.cart.push(item);ui.edit=null;ui.view='cart';ui.error='';render();
+  },
+  addBillItem(){
+    if(!currentAccount()||!state().menu.length)return;
+    const product=state().menu[0];ui.billEdit={itemId:null};ui.edit={productId:product.id,name:product.name,quantity:1,additions:{},removes:[],notes:''};ui.editIndex=-1;ui.error='';render();
+  },
+  editBillItem(id){
+    const item=currentBill().items.find(i=>i.id===id);if(!item)return;
+    if(item.paidCents>0){ui.error='Este item já tem pagamento registrado e não pode ser alterado.';render();return;}
+    ui.billEdit={itemId:id};ui.edit={productId:item.productId,name:item.name,quantity:item.quantity,additions:Object.fromEntries((item.adds||[]).map(a=>[a.name,a.quantity||1])),removes:[...(item.removes||[])],notes:item.notes||''};ui.editIndex=-1;ui.error='';render();
+  },
+  billProduct(id){
+    const product=state().menu.find(p=>p.id===id);if(!product)return;
+    ui.edit.productId=id;ui.edit.name=product.name;ui.edit.additions={};ui.edit.removes=[];ui.edit.notes='';render();
+  },
+  cancelBillEdit(){ui.billEdit=null;ui.edit=null;ui.error='';render();},
+  async removeBillItem(id){
+    const item=currentBill().items.find(i=>i.id===id);if(!item)return;
+    if(item.paidCents>0){ui.error='Este item já tem pagamento registrado e não pode ser excluído.';render();return;}
+    if(!confirm('Excluir '+item.quantity+' × '+item.name+' ('+money(item.cents)+') da conta?'))return;
+    await perform({type:'billItemDelete',accountId:ui.accountId,itemId:id},()=>{delete ui.selection[id];ui.amount=currencyInput(currentBill().balance);ui.notice='Item removido da conta.';});
+  },
   removeItem(index){ui.cart.splice(index,1);render();},
   clearCart(){if(!ui.cart.length||confirm('Limpar os itens deste rascunho?'))ui.cart=[];render();},
   async sendOrder(){if(ui.customerPhone.trim()&&(!/^[1-9]\d$/.test(ui.ddd)||!/^\d{8,9}$/.test(ui.customerPhone.replace(/[ .-]/g,'')))){ui.error='Confira o DDD e o telefone.';render();return;}if(ui.cartTable!==ui.table){ui.error='Confira a mesa deste rascunho.';render();return;}if(!ui.cart.length){ui.error='Inclua pelo menos um item.';render();return;}if(!confirm('Enviar '+ui.cart.reduce((sum,i)=>sum+i.quantity,0)+' item(ns) para a mesa '+ui.table+'? Total '+money(cartTotal())+'.'))return;await perform({type:'createOrder',table:ui.table,accountId:ui.accountId||null,items:ui.cart,quotedCents:cartTotal(),customer:ui.customer,customerPhone:ui.customerPhone.trim()?ui.ddd+' '+ui.customerPhone.trim():'',comanda:ui.comanda},result=>{ui.cart=[];ui.notice='Pedido #M'+result.number+' gerado com sucesso!';openAccount(result.accountId);});},
