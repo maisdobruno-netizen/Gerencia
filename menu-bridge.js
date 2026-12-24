@@ -24,19 +24,22 @@ function closeSite(session){
   siteLinks.delete(session);clearInterval(link.timer);
   if(!link.done)siteApi(link.key,'close').catch(()=>{});
 }
-async function offerSite(){
+async function offerSite(openImmediately=false){
   if(aiBusy||confirmedChatOrderId!==null||!storeIsOpen())return;
-  if(!aiToken){say('Sistema','Conecte o atendimento para gerar um link individual.');refreshChat();return}
+  const opened=openImmediately?window.open('about:blank','_blank'):null;
+  if(opened)opened.opener=null;
+  if(!aiToken){opened?.close();say('Sistema','Conecte o atendimento para gerar um link individual.');refreshChat();return}
   const session=chat,key=crypto.randomUUID(),draft=siteDraft();
   aiBusy=true;refreshChat();
   try{
     const products=activeCatalog().map(p=>({...p,photo:menu.find(row=>row.id===p.id)?.photo||''}));
     const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress};
     const {expires}=await siteApi(key,'create',{catalog});
-    if(session!==chat||siteDraft()!==draft)return;
+    if(session!==chat||siteDraft()!==draft){opened?.close();return;}
     closeSite(session);
     const link={key,expires,draft,session,index:contactIndex,identity:chatCustomerIdentity(),phone:chatCustomerPhone(),name:customer};
     siteLinks.set(session,link);
+    if(opened)opened.location.href='/cardapio?v=prensa-3#'+key;
     say('IA Prensa',basket.length?'Você pode continuar por aqui ou abrir o cardápio com os itens que já escolheu.':'Você pode pedir por aqui ou pelo nosso cardápio digital.');
     chat.at(-1).siteKey=key;
     let activeUntil=Date.now()+5*60000,nextCheck=0;
@@ -59,7 +62,7 @@ async function offerSite(){
         if(link.done)closeSite(session);
       }catch{}finally{link.running=false}
     },3500);
-  }catch(e){say('Sistema',e.message)}
+  }catch(e){opened?.close();say('Sistema',e.message)}
   finally{aiBusy=false;refreshChat()}
 }
 async function handleSiteJob(link,job){
