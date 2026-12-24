@@ -95,7 +95,16 @@ function productFor(name,names) {
 
 // A new order is applied only after the whole utterance has been matched.
 function compactOrder(c) {
-  if (c.question || /[?]/.test(c.message)) return null;
+  if (c.question) {
+    if (c.question !== 'quantity') return null;
+    const quantity = quantityOf(wording(c.message));
+    const priorQuestion = c.history.at(-1)?.text || '';
+    const candidates = c.menu.filter(product => norm(priorQuestion).includes(norm(product.name)));
+    if (!isInt(quantity,1,99) || candidates.length !== 1) return null;
+    const product = candidates[0];
+    return respond(c,decision('change',{ops:[{type:'add',productId:product.id,quantity,adds:[],removes:[]}],focusIds:[product.id],resolved:true}));
+  }
+  if (/[?]/.test(c.message)) return null;
   let text = wording(c.message).replace(/[.!]+$/,'');
   const prefix = text.match(/^(?:oi[, ]+|ola[, ]+)?(?:eu )?(?:quero|gostaria de|me ve|me manda|manda|vou querer|pode mandar)(?:\s+mais)?\s+/);
   if (prefix) text = text.slice(prefix[0].length);
@@ -105,11 +114,11 @@ function compactOrder(c) {
   const maxWords = Math.max(1,...Array.from(names.keys(),name=>name.split(' ').length));
   const ops = [];
   let ambiguousProduct = null;
+  let missingQuantityProduct = null;
   let index = 0;
   while (index < tokens.length) {
     const quantity = quantityOf(tokens[index]);
     if (quantity !== undefined) index++;
-    else if (!prefix && (!ops.length || !['e',','].includes(tokens[index-1]))) return null;
     if (quantity !== undefined && !isInt(quantity,1,99)) return null;
 
     let size = Math.min(maxWords,tokens.length-index);
@@ -122,6 +131,7 @@ function compactOrder(c) {
 
     const [product] = products;
     const units = quantity ?? 1;
+    if (quantity === undefined) missingQuantityProduct ??= product;
     index += size;
     const modifier = readRemoval(tokens,index,product,units);
     if (modifier?.invalid) return null;
@@ -129,14 +139,20 @@ function compactOrder(c) {
       ambiguousProduct ??= product;
     }
     const removedUnits = modifier?.quantity ?? 0;
-    if (units>removedUnits) ops.push({type:'add',productId:product.id,quantity:units-removedUnits,adds:[],removes:[]});
-    if (modifier) {
+    if (quantity !== undefined && units>removedUnits) ops.push({type:'add',productId:product.id,quantity:units-removedUnits,adds:[],removes:[]});
+    if (modifier && quantity !== undefined) {
       ops.push({type:'add',productId:product.id,quantity:removedUnits,adds:[],removes:[modifier.option]});
       index = modifier.end;
     }
     if (tokens[index] === ',') index++;
     if (tokens[index] === 'e') index++;
     if (index === tokens.length && ['e',','].includes(tokens[index-1])) return null;
+  }
+  if (missingQuantityProduct) {
+    const product = missingQuantityProduct;
+    const extra = ops.length ? 'Anotei os itens com quantidade definida. ' : '';
+    return respond(c,decision('clarify',{ops,question:'quantity',focusIds:[product.id]}),
+      extra+'Quantas unidades de '+product.name+' você gostaria de incluir?');
   }
   if (ambiguousProduct) {
     return respond(c,decision('clarify',{question:'quantity',focusIds:[ambiguousProduct.id]}),
