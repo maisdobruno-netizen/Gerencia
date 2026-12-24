@@ -140,8 +140,8 @@ function compactOrder(c) {
     }
     const removedUnits = modifier?.quantity ?? 0;
     if (quantity !== undefined && units>removedUnits) ops.push({type:'add',productId:product.id,quantity:units-removedUnits,adds:[],removes:[]});
-    if (modifier && quantity !== undefined) {
-      ops.push({type:'add',productId:product.id,quantity:removedUnits,adds:[],removes:[modifier.option]});
+    if (modifier) {
+      if (quantity !== undefined) ops.push({type:'add',productId:product.id,quantity:removedUnits,adds:[],removes:[modifier.option]});
       index = modifier.end;
     }
     if (tokens[index] === ',') index++;
