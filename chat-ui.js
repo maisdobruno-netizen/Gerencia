@@ -1078,9 +1078,8 @@ function deliveryCard() {
 let chatPostalSequence=0;
 async function lookupChatPostal(form){
   if(!form?.elements?.cep)return;
-  const digits=form.elements.cep.value.replace(/\D/g,'').slice(0,8);
-  if(digits.length!==8)return;
-  const ticket=++chatPostalSequence,info=form.querySelector('[name="postalInfo"]');
+  const ticket=++chatPostalSequence,digits=form.elements.cep.value.replace(/\D/g,'').slice(0,8),info=form.querySelector('[name="postalInfo"]');
+  if(digits.length!==8){if(info)info.textContent='Informe os oito dígitos do CEP para buscar o endereço.';return;}
   if(info)info.textContent='Buscando endereço pelo CEP…';
   try{
     const response=await fetch('https://viacep.com.br/ws/'+digits+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
@@ -1088,7 +1087,7 @@ async function lookupChatPostal(form){
     const data=await response.json();
     if(ticket!==chatPostalSequence||!form.isConnected)return;
     if(data.erro||!data.localidade)throw Error();
-    for(const [name,value] of [['street',data.logradouro||''],['district',data.bairro||''],['city',[data.localidade,data.uf].filter(Boolean).join(' - ')]])if(form.elements[name])form.elements[name].value=value;
+    for(const [name,value] of [['street',data.logradouro||''],['district',data.bairro||''],['city',[data.localidade,data.uf].filter(Boolean).join(' - ')]])if(form.elements[name]){form.elements[name].value=value;form.elements[name].readOnly=Boolean(value);}
     if(info)info.textContent='Endereço localizado. Preencha número, complemento e observação para o motoboy.';
   }catch{
     if(ticket!==chatPostalSequence||!form.isConnected)return;
