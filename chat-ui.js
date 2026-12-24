@@ -534,12 +534,16 @@ function chatReview(){
   let quote;
   try{basket=validateLocalCart(basket);quote=chatQuote(basket,true);pendingFingerprint=fingerprint(basket,quote);}catch(e){alert(e.message);return;}
   checkout=true;pending=true;pendingCancel=false;pendingReviewId=crypto.randomUUID();
-  const summary=basket.map(x=>x.quantity+'× '+x.name+x.adds.map(a=>' + '+a.name).join('')+x.removes.map(a=>' SEM '+a).join('')+' — '+money(x.cents/100)).join('\n');
+  const itemLabels=basket.map(item=>item.quantity+'× '+item.name+item.adds.map(add=>' + '+add.name).join('')+item.removes.map(remove=>' SEM '+remove).join(''));
+  const labelWidth=Math.max(18,...itemLabels.map(label=>label.length))+2;
+  const itemLines=itemLabels.map((label,index)=>label.padEnd(labelWidth,' ')+money(basket[index].cents/100)).join('\\n');
   const fee=paymentFeeCents(channel,payment);
-  const paymentDetail=fee?'\nMaquininha na entrega: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?' (sem taxa de retorno)':'';
-  const deliverySummary='Entrega: '+address+'\nCEP: '+formatCep(cep)+'\nFrete: '+money(quote.freightCents/100)+(deliveryNotes?'\nObservação para o motoboy: '+deliveryNotes:'');
-  const couponSummary=quote.discountCents?'\nCupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
-  const text='Confira seu pedido:\n'+summary+'\n'+(channel==='Delivery'?deliverySummary:'Retirada no balcão')+couponSummary+'\nPagamento: '+paymentLabel(channel,payment)+paymentDetail+'\nTotal '+money(quote.total)+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\nPrazo estimado: '+orderWindowLabel(channel):'')+'\nApós a confirmação, apenas bebidas podem ser alteradas.';
+  const paymentDetail=fee?'\\n💳 Taxa da maquininha: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?'\\n💵 Sem taxa de retorno para pagamento em dinheiro':'';
+  const deliverySummary=channel==='Delivery'
+    ?'\\n\\n📍 *Endereço de entrega*\\n'+address+'\\nCEP: '+formatCep(cep)+'\\n🚚 Frete: '+money(quote.freightCents/100)+(deliveryNotes?'\\n📝 Observação para o motoboy: '+deliveryNotes:'')
+    :'\\n\\n📦 *Retirada no balcão*';
+  const couponSummary=quote.discountCents?'\\n🎟️ Cupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
+  const text='🧾 *RESUMO DO PEDIDO*\\n\\n```\\n'+itemLines+'\\n```'+deliverySummary+couponSummary+'\\n\\n💳 *Pagamento:* '+paymentLabel(channel,payment)+paymentDetail+'\\n\\n💰 *TOTAL: '+money(quote.total)+'*'+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\\n\\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
     say(human?'Atendente':'IA Prensa',message.text?.body??message.interactive.body.text,'review',message.interactive?.action.buttons);
   }
