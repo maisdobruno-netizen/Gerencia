@@ -838,7 +838,7 @@ async function chatSend(message,source='text'){
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
   const lastMessage=chat.at(-1);
-  const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)$/.test(n);
+  const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)\\b/.test(n);
   if(!human&&lastMessage?.w==='IA Prensa'&&/forma de pagamento|forma de pagar/.test(deliveryText(lastMessage.t))&&paymentChoice&&basket.length&&channel){
     if(e)e.value='';
     say('Cliente',t);
