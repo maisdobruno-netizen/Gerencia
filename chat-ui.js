@@ -871,13 +871,12 @@ async function chatSend(message,source='text'){
     say('Cliente',t);
     const options=activeCatalog().filter(item=>/fritas|batata.*frita|frita.*batata/.test(deliveryText(item.name))).slice(0,2);
     if(options.length){
-      say('IA Prensa','Temos estas duas opções de batata frita:',undefined);
+      say('IA Prensa','Temos estas duas opções de batata frita:');
       chat.at(-1).accompanimentChoices=options.map(item=>({id:item.id,name:item.name,priceCents:item.priceCents}));
     }else say('IA Prensa','Não encontrei as opções de batata frita no cardápio agora. Um atendente pode ajudar.');
     refreshChat();return;
   }
-  const lastMessage=chat.at(-1);
-  const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)\\b/.test(n);
+  const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)\b/.test(n);
   if(!human&&lastMessage?.w==='IA Prensa'&&/forma de pagamento|forma de pagar/.test(deliveryText(lastMessage.t))&&paymentChoice&&basket.length&&channel){
     if(e)e.value='';
     say('Cliente',t);
