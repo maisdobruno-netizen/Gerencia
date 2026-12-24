@@ -67,13 +67,13 @@ async function offerSite(openImmediately=false){
 }
 function siteOrderMessage(summary,orderId,whatsapp){
   const moneyCents=value=>money((value||0)/100);
-  const phone=String(whatsapp||'').replace(/\\D/g,'');
+  const phone=String(whatsapp||'').replace(/\D/g,'');
   const phoneLabel=phone.length===11?'('+phone.slice(0,2)+') '+phone.slice(2,7)+'-'+phone.slice(7):phone.length===10?'('+phone.slice(0,2)+') '+phone.slice(2,6)+'-'+phone.slice(6):phone;
   const lines=summary.items.map(item=>{
     const options=[...(item.adds||[]).map(add=>'+ '+add.name),...(item.removes||[]).map(remove=>'Sem '+remove)];
-    return '• '+item.quantity+'× '+item.name+' — '+moneyCents(item.cents)+(options.length?'\\n  '+options.join(', '):'');
-  }).join('\\n');
-  const parts=['📲 Pedido via cardápio digital · #'+orderId,'','🧾 Pedido',''+lines,''];
+    return '• '+item.quantity+'× '+item.name+' — '+moneyCents(item.cents)+(options.length?'\n  '+options.join(', '):'');
+  }).join('\n');
+  const parts=['📲 Pedido via cardápio digital'+(orderId?' · #'+orderId:''),'','🧾 Pedido',''+lines,''];
   if(summary.channel==='Delivery'){
     parts.push('🛵 Entrega','📍 '+summary.address,'📮 CEP '+formatCep(summary.cep));
     if(summary.deliveryNotes)parts.push('📝 Motoboy: '+summary.deliveryNotes);
@@ -84,7 +84,7 @@ function siteOrderMessage(summary,orderId,whatsapp){
   if(summary.fee)parts.push('💳 Taxa da maquininha: '+moneyCents(summary.fee));
   if(summary.discount)parts.push('🎟️ Desconto: −'+moneyCents(summary.discount));
   parts.push('💰 Total: '+moneyCents(summary.total));
-  return parts.join('\\n');
+  return parts.join('\n');
 }
 async function handleSiteJob(link,job){
   const session=link.session||chat;
@@ -136,9 +136,9 @@ async function handleSiteJob(link,job){
     const subtotal=items.reduce((s,i)=>s+i.cents,0);
     const fee=paymentFeeCents(d.channel,d.payment);
     const discount=returnCouponDiscount(codeCoupon,identity,d.channel,subtotal,freight);
-    const deliveryNotes=String(d.deliveryNotes||'').trim();
-    if(deliveryNotes.length>300)throw Error('A observação para o motoboy deve ter até 300 caracteres.');
-    const summary={items,channel:d.channel,payment:d.payment,whatsapp,address:dest,cep:code,deliveryNotes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
+    const notes=String(d.deliveryNotes||'').trim();
+    if(notes.length>300throw Error('A observação para o motoboy deve ter até 300 caracteres.');
+    const summary={items,channel:d.channel,payment:d.payment,whatsapp,address:dest,cep:code,deliveryNotes:notes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
     if(job.action==='quote'){
       link.quote=JSON.stringify(summary);link.review=crypto.randomUUID();
       return {summary,review:link.review};
@@ -147,7 +147,7 @@ async function handleSiteJob(link,job){
     link.review=null;
     if(!active){
       const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
-      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,deliveryNotes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
+      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
       updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},siteOrderMessage(summary,order.id,whatsapp),'IA Prensa');
       updateOther({},order.stage===2?'✅ Pedido confirmado e já está em preparo.':'✅ Pedido recebido. Aguardando o aceite da equipe.','IA Prensa');
       chatCustomerPhones[link.index]=whatsapp;
@@ -156,7 +156,7 @@ async function handleSiteJob(link,job){
       if(tab==='Pedidos'&&typeof boardView==='function')boardView();
       return {done:'Pedido #'+order.id+' confirmado! Acompanhe pelo WhatsApp.'};
     }
-    basket=items;channel=d.channel;payment=d.payment;address=dest;cep=code;deliveryNotes;checkout=true;clearReview();
+    basket=items;channel=d.channel;payment=d.payment;address=dest;cep=code;deliveryNotes=notes;checkout=true;clearReview();
     if(delivery)checkedDeliveryArea={key:deliveryKey(dest,code),result:area};
     aiBusy=false;
     chatReview();
