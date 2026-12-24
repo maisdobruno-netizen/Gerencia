@@ -269,9 +269,11 @@ function bindDelivery(form,onSave=()=>submit('quote')){
   f.cep.onchange=refresh;
   form.onsubmit=e=>{
     e.preventDefault();snapshot();
-    const digits=details.whatsapp;
-    if(!/^(?:55)?\\d{10,11}$/.test(digits)){f.whatsapp.setCustomValidity('Informe um WhatsApp válido com DDD.');f.whatsapp.reportValidity();return}
-    f.whatsapp.setCustomValidity('');
+    if(f.whatsapp){
+      const digits=details.whatsapp;
+      if(!/^(?:55)?\\d{10,11}$/.test(digits)){f.whatsapp.setCustomValidity('Informe um WhatsApp válido com DDD.');f.whatsapp.reportValidity();return}
+      f.whatsapp.setCustomValidity('');
+    }
     if(details.channel==='Delivery'&&(destination.status!=='ready'||!destination.street||!destination.district||!destination.city||!destination.houseNumber))return;
     onSave();
   };
@@ -307,6 +309,7 @@ async function sendJob(action,data){
   let result=await api('send',{action,id,data});
   for(let n=0;result.waiting&&n<24;n++){await new Promise(r=>setTimeout(r,1800));result=await api('result',{id})}
   if(result.waiting)throw Error('A loja ainda não respondeu. Confira a conversa antes de tentar novamente.');
+  if(result.error)throw Error(result.error);
   return result;
 }
 async function submit(action,reviewId){
