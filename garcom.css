@@ -338,3 +338,23 @@ body.waiter-app.embedded.settlement .checkout-tile.paid .checkout-item-actions{o
   body.waiter-app.embedded.settlement .checkout-tile-name{font-size:15px}
   body.waiter-app.embedded.settlement .checkout-tile>b{font-size:15px}
 }
+
+
+/* Evita colisão da quantidade com a descrição opcional do item. */
+body.waiter-app.embedded.settlement .checkout-tile:not(.has-modifiers){
+  grid-template-areas:"name price" "meta divide" "manage manage";
+  grid-template-rows:auto auto auto;
+}
+body.waiter-app.embedded.settlement .checkout-tile.has-modifiers{
+  grid-template-areas:"name price" "meta divide" "mods mods" "manage manage";
+  grid-template-rows:auto auto auto auto;
+}
+body.waiter-app.embedded.settlement .checkout-tile>small:not(.checkout-item-modifiers){
+  grid-area:meta!important;grid-column:1!important;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;font-size:13px!important;
+}
+body.waiter-app.embedded.settlement .checkout-tile>small.checkout-item-modifiers{
+  grid-area:mods!important;grid-column:1/-1!important;min-width:0;
+  margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-decoration:none!important;
+}
