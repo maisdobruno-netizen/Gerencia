@@ -926,26 +926,64 @@ function orderPerformance(now=Date.now(),days=performancePeriod){
     channels:['Delivery','Mesa','Balcão'].map(channel=>eligible.filter(order=>order.channel===channel).length)};
 }
 function reportsView(){
-  const all=orders.filter(o=>o.stage===5&&Number.isFinite(o.completedAt));
+  const all=orders.filter(o=>!o.demoBatch&&o.stage===5&&Number.isFinite(o.completedAt));
   const now=new Date(),iso=d=>{const x=new Date(d);return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10)};
-  const startOf=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
-  const saved=window.reportFilters||{start:iso(new Date(startOf(now)-6*86400000)),end:iso(now),compare:true};window.reportFilters=saved;
-  const stamp=(s,end)=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],end?23:0,end?59:0,end?59:0).getTime()};
-  const start=stamp(saved.start,false),end=stamp(saved.end,true),span=end-start+1;
-  const current=all.filter(o=>o.completedAt>=start&&o.completedAt<=end),previous=all.filter(o=>o.completedAt>=start-span&&o.completedAt<start);
-  const cents=o=>Math.round((Number(o.total)||0)*100),sum=a=>a.reduce((s,o)=>s+cents(o),0),freight=a=>a.reduce((s,o)=>s+(Number(o.freightCents)||0),0),avg=a=>a.length?Math.round(sum(a)/a.length):0;
-  const fmt=n=>money(n/100),delta=(a,b)=>saved.compare?(b?((a-b)/b*100>=0?'▲ ':'▼ ')+Math.abs((a-b)/b*100).toFixed(1)+'% período anterior':'Sem base anterior'):'';
-  const products=new Map(),channels=new Map(),payments=new Map();
-  current.forEach(o=>{const ch=o.channel==='Balcão'?'Retirada':o.channel;channels.set(ch,(channels.get(ch)||0)+cents(o));payments.set(o.payment||'Não informado',(payments.get(o.payment||'Não informado')||0)+cents(o));(o.items||[]).forEach(i=>{const v=products.get(i.name)||{qty:0,cents:0};v.qty+=Number(i.quantity)||1;v.cents+=Number(i.cents)||0;products.set(i.name,v)})});
+  const dayStart=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const saved=window.reportFilters||{start:iso(new Date(dayStart(now)-6*86400000)),end:iso(now),compare:true,compareStart:'',compareEnd:''};window.reportFilters=saved;
+  const stamp=(s,end)=>{const a=String(s||'').split('-').map(Number);return new Date(a[0],a[1]-1,a[2],end?23:0,end?59:0,end?59:0).getTime()};
+  const start=stamp(saved.start,false),end=stamp(saved.end,true);
+  const previousStart=saved.compareStart?stamp(saved.compareStart,false):start-(end-start+1);
+  const previousEnd=saved.compareEnd?stamp(saved.compareEnd,true):start-1;
+  const current=all.filter(o=>o.completedAt>=start&&o.completedAt<=end),previous=all.filter(o=>o.completedAt>=previousStart&&o.completedAt<=previousEnd);
+  const cents=o=>Math.round((Number(o.total)||0)*100),sum=a=>a.reduce((s,o)=>s+cents(o),0),avg=a=>a.length?Math.round(sum(a)/a.length):0;
+  const feeBreakdown=a=>a.reduce((v,o)=>{v.freight+=Math.max(0,(Number(o.freightCents)||0)-(Number(o.freightDiscountCents)||0));v.machine+=Number(o.paymentFeeCents)||0;return v},{freight:0,machine:0});
+  const fees=feeBreakdown(current),feeTotal=fees.freight+fees.machine;
+  const fmt=n=>money(n/100),delta=(a,b)=>saved.compare?(b?((a-b)/b*100>=0?'▲ ':'▼ ')+Math.abs((a-b)/b*100).toFixed(1)+'% comparação':'Sem base na comparação'):'';
+  const products=new Map(),adds=new Map(),channels=new Map(),payments=new Map(),customers=new Map();
+  current.forEach(o=>{
+    const ch=o.channel==='Balcão'?'Retirada':o.channel;channels.set(ch,(channels.get(ch)||0)+cents(o));
+    payments.set(o.payment||'Não informado',(payments.get(o.payment||'Não informado')||0)+cents(o));
+    for(const item of o.items||[]){
+      const qty=Number(item.quantity)||1, name=String(item.name||'Item sem nome');
+      const p=products.get(name)||{qty:0,cents:0};p.qty+=qty;p.cents+=Number(item.cents)||0;products.set(name,p);
+      for(const addition of item.adds||[]){const an=String(addition.name||'Adicional');const q=Number(addition.quantity)||qty;const x=adds.get(an)||{qty:0,cents:0};x.qty+=q;x.cents+=(Number(addition.cents)||0)*(Number(addition.quantity)||qty);adds.set(an,x)}
+    }
+    const key=customerIdentity(o)||String(o.customer||'Cliente não identificado');
+    const c=customers.get(key)||{name:o.customer||'Cliente',phone:o.customerPhone||'',orders:0,cents:0,last:0,place:'Local não informado'};
+    c.orders++;c.cents+=cents(o);if((o.completedAt||0)>=c.last){c.last=o.completedAt;c.place=o.channel==='Delivery'?[o.address,o.cep].filter(Boolean).join(' · ')||'Endereço não informado':o.channel||'Local não informado';if(o.customerPhone)c.phone=o.customerPhone;if(o.customer)c.name=o.customer}customers.set(key,c);
+  });
   const bars=m=>{const r=Array.from(m).sort((a,b)=>b[1]-a[1]),max=Math.max(1,...r.map(x=>x[1]));return r.map(x=>'<div class="report-bar"><span>'+esc(x[0])+'</span><div><i style="width:'+Math.max(3,x[1]/max*100)+'%"></i></div><b>'+fmt(x[1])+'</b></div>').join('')||'<p>Sem registros no período.</p>'};
   const mean=(a,b)=>{const v=current.map(o=>{const x=a(o),y=b(o);return Number.isFinite(x)&&Number.isFinite(y)&&y>=x?(y-x)/60000:null}).filter(Number.isFinite);return v.length?Math.round(v.reduce((x,y)=>x+y,0)/v.length)+' min · '+v.length+' pedidos':'Sem horários suficientes'};
   const event=(o,n)=>o.customerUpdates&&o.customerUpdates.find(u=>u.event===n)?.at;
-  const top=Array.from(products).sort((a,b)=>b[1].qty-a[1].qty).slice(0,10);
-  screen.innerHTML='<div class="report-head"><div><small>PRÊNSA AMERICANA · OPERAÇÃO</small><h2>Dashboard de resultados</h2><p>Indicadores dos pedidos concluídos no período.</p></div><div class="report-controls"><label>De<input type="date" value="'+esc(saved.start)+'" onchange="reportFilters.start=this.value;reportsView()"></label><label>Até<input type="date" value="'+esc(saved.end)+'" onchange="reportFilters.end=this.value;reportsView()"></label><label><input type="checkbox" '+(saved.compare?'checked':'')+' onchange="reportFilters.compare=this.checked;reportsView()"> Comparar período anterior</label><button onclick="reportFilters.start=reportFilters.end='+JSON.stringify(iso(now))+';reportsView()">Hoje</button><button onclick="reportFilters.start='+JSON.stringify(iso(new Date(startOf(now)-6*86400000)))+';reportFilters.end='+JSON.stringify(iso(now))+';reportsView()">7 dias</button><button onclick="reportFilters.start='+JSON.stringify(iso(new Date(now.getFullYear(),now.getMonth(),1)))+';reportFilters.end='+JSON.stringify(iso(now))+';reportsView()">Este mês</button></div></div>'+
-  '<div class="report-kpis"><article><small>Vendas concluídas</small><strong>'+fmt(sum(current))+'</strong><em>'+delta(sum(current),sum(previous))+'</em></article><article><small>Pedidos</small><strong>'+current.length+'</strong><em>'+delta(current.length,previous.length)+'</em></article><article><small>Ticket médio</small><strong>'+fmt(avg(current))+'</strong><em>'+delta(avg(current),avg(previous))+'</em></article><article><small>Fretes registrados</small><strong>'+fmt(freight(current))+'</strong><em>'+delta(freight(current),freight(previous))+'</em></article></div>'+
-  '<div class="report-grid"><article class="report-panel"><h3>Faturamento por canal</h3>'+bars(channels)+'</article><article class="report-panel"><h3>Faturamento por pagamento</h3>'+bars(payments)+'</article><article class="report-panel"><h3>Mais vendidos</h3><div class="report-table"><div class="report-row"><b>Item</b><b>Qtd.</b><b>Faturamento</b></div>'+top.map(x=>'<div class="report-row"><span>'+esc(x[0])+'</span><b>'+x[1].qty+'</b><b>'+fmt(x[1].cents)+'</b></div>').join('')+'</div></article>'+
-  '<article class="report-panel"><h3>Tempos médios</h3><div class="report-time"><span>Pedido → início do preparo</span><b>'+mean(o=>o.createdAt,o=>event(o,'preparing'))+'</b></div><div class="report-time"><span>Preparo → pronto/saída</span><b>'+mean(o=>event(o,'preparing'),o=>event(o,'out_for_delivery')||event(o,'ready_for_pickup'))+'</b></div><div class="report-time"><span>Pedido → conclusão</span><b>'+mean(o=>o.createdAt,o=>o.completedAt)+'</b></div><p>Pedidos sem horários registrados ficam fora do cálculo.</p></article></div><small>Cancelados e pagamentos pendentes não entram em vendas concluídas. Dados locais desta demonstração.</small>';
+  const productRows=m=>Array.from(m).sort((a,b)=>b[1].qty-a[1].qty).slice(0,20).map(x=>'<div class="report-row"><span>'+esc(x[0])+'</span><b>'+x[1].qty+'</b><b>'+fmt(x[1].cents)+'</b></div>').join('')||'<p>Sem registros no período.</p>';
+  const topCustomers=Array.from(customers.values()).sort((a,b)=>b.cents-a.cents).slice(0,10);
+  const recovered=current.filter(o=>o.couponCode&&findReportCoupon(o.couponCode,o));
+  const recoveredKeys=new Set(recovered.map(o=>customerIdentity(o)||o.customer||String(o.id)));
+  const recoveredValue=sum(recovered),knownCampaign=current.filter(o=>o.campaignId||o.campaignSource);
+  const preset=(name,from,to)=>'<button type="button" onclick="reportPreset('+JSON.stringify(name)+')">'+name+'</button>';
+  screen.innerHTML='<div class="report-head"><div><small>PRÊNSA AMERICANA · OPERAÇÃO</small><h2>Dashboard de resultados</h2><p>Vendas, produtos, clientes e eficiência operacional.</p></div><div class="report-controls"><div class="report-presets">'+preset('Hoje')+preset('Ontem')+preset('Últimos 7 dias')+preset('Últimos 15 dias')+preset('Este mês')+preset('Mês passado')+'</div><label>De<input type="date" value="'+esc(saved.start)+'" onchange="reportSetDate(\'start\',this.value)"></label><label>Até<input type="date" value="'+esc(saved.end)+'" onchange="reportSetDate(\'end\',this.value)"></label><label class="report-check"><input type="checkbox" '+(saved.compare?'checked':'')+' onchange="reportFilters.compare=this.checked;reportsView()"> Comparar datas</label></div></div>'+
+  (saved.compare?'<div class="report-compare"><b>Comparar com</b><label>De<input type="date" value="'+esc(saved.compareStart||iso(new Date(start-(end-start+1))))+'" onchange="reportFilters.compareStart=this.value;reportsView()"></label><label>Até<input type="date" value="'+esc(saved.compareEnd||iso(new Date(start-1)))+'" onchange="reportFilters.compareEnd=this.value;reportsView()"></label><button onclick="reportSetPrevious()">Período anterior equivalente</button></div>':'')+
+  '<div class="report-kpis"><article><small>Vendas concluídas</small><strong>'+fmt(sum(current))+'</strong><em>'+delta(sum(current),sum(previous))+'</em></article><article><small>Pedidos</small><strong>'+current.length+'</strong><em>'+delta(current.length,previous.length)+'</em></article><article><small>Ticket médio</small><strong>'+fmt(avg(current))+'</strong><em>'+delta(avg(current),avg(previous))+'</em></article><article><small>Taxas recebidas · frete + maquininha</small><strong>'+fmt(feeTotal)+'</strong><em>Frete '+fmt(fees.freight)+' · Maquininha '+fmt(fees.machine)+'</em></article></div>'+
+  '<div class="report-grid"><article class="report-panel"><h3>Faturamento por canal</h3>'+bars(channels)+'</article><article class="report-panel"><h3>Faturamento por pagamento</h3>'+bars(payments)+'</article><article class="report-panel"><h3>Itens vendidos · quantidade e faturamento</h3><div class="report-table"><div class="report-row"><b>Produto</b><b>Qtd.</b><b>Faturamento</b></div>'+productRows(products)+'</div></article><article class="report-panel"><h3>Adicionais vendidos</h3><div class="report-table"><div class="report-row"><b>Adicional</b><b>Qtd.</b><b>Faturamento</b></div>'+productRows(adds)+'</div></article>'+
+  '<article class="report-panel"><h3>Melhores clientes</h3><div class="report-table"><div class="report-row report-customer-head"><b>Cliente</b><b>Pedidos · total</b><b>Local recente</b></div>'+ (topCustomers.map(c=>'<div class="report-row report-customer"><span><b>'+esc(c.name)+'</b><small>'+esc(c.phone||'Telefone não informado')+'</small></span><b>'+c.orders+' · '+fmt(c.cents)+'</b><span>'+esc(c.place)+'</span></div>').join('')||'<p>Sem clientes identificados.</p>')+'</div></article>'+
+  '<article class="report-panel"><h3>Recuperação de clientes</h3><div class="report-recovery-kpis"><div><small>Clientes que voltaram usando cupom</small><b>'+recoveredKeys.size+'</b></div><div><small>Pedidos atribuídos a cupom</small><b>'+recovered.length+'</b></div><div><small>Faturamento desses pedidos</small><b>'+fmt(recoveredValue)+'</b></div></div><p>Campanhas registradas no período: '+knownCampaign.length+'. Atribuição de clientes vindos de mensagens de campanha depende de registrar a campanha no pedido; esse vínculo ainda não existe nos dados atuais.</p></article>'+
+  '<article class="report-panel"><h3>Tempos médios</h3><div class="report-time"><span>Pedido → início do preparo</span><b>'+mean(o=>o.createdAt,o=>event(o,'preparing'))+'</b></div><div class="report-time"><span>Preparo → pronto/saída</span><b>'+mean(o=>event(o,'preparing'),o=>event(o,'out_for_delivery')||event(o,'ready_for_pickup'))+'</b></div><div class="report-time"><span>Pedido → conclusão</span><b>'+mean(o=>o.createdAt,o=>o.completedAt)+'</b></div><p>Pedidos sem horários registrados ficam fora do cálculo.</p></article></div><small>Cancelados e pagamentos pendentes não entram nas vendas. Dados desta demonstração local.</small>';
+  function findReportCoupon(code,order){return orders.some(source=>[source.returnCoupon,source.reactivationCoupon,...(source.birthdayCoupons||[])].some(c=>c&&c.code===code&&c.sentAt&&(!c.redeemedOrderId||c.redeemedOrderId===order.id)))}
 }
+function reportPreset(name){
+  const now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate()),fmt=d=>{const x=new Date(d.getTime()-d.getTimezoneOffset()*60000);return x.toISOString().slice(0,10)};
+  let start,end=today;
+  if(name==='Hoje')start=today;
+  else if(name==='Ontem'){start=new Date(today-86400000);end=start}
+  else if(name==='Últimos 7 dias')start=new Date(today-6*86400000);
+  else if(name==='Últimos 15 dias')start=new Date(today-14*86400000);
+  else if(name==='Este mês')start=new Date(now.getFullYear(),now.getMonth(),1);
+  else if(name==='Mês passado'){start=new Date(now.getFullYear(),now.getMonth()-1,1);end=new Date(now.getFullYear(),now.getMonth(),0)}
+  reportFilters.start=fmt(start);reportFilters.end=fmt(end);reportFilters.compareStart='';reportFilters.compareEnd='';reportsView();
+}
+function reportSetDate(which,value){reportFilters[which]=value;reportFilters.compareStart='';reportFilters.compareEnd='';reportsView()}
+function reportSetPrevious(){const [y,m,d]=reportFilters.start.split('-').map(Number),a=new Date(y,m-1,d),[ey,em,ed]=reportFilters.end.split('-').map(Number),z=new Date(ey,em-1,ed),span=Math.round((z-a)/86400000)+1,b=new Date(a.getTime()-86400000),c=new Date(b.getTime()-(span-1)*86400000);reportFilters.compareStart=new Date(c.getTime()-c.getTimezoneOffset()*60000).toISOString().slice(0,10);reportFilters.compareEnd=new Date(b.getTime()-b.getTimezoneOffset()*60000).toISOString().slice(0,10);reportsView()}
+
 function performanceView(){reportsView();}
 let salonTables=[];
 let salonTableCount=6,salonCountConfigured=false;
