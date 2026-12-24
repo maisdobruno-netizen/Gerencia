@@ -75,11 +75,10 @@ function refreshStoreBadge(){
   if(cashBadge){const cash=readCash(),cashOpen=cashIsOpen(),pending=cash?.status==='open'&&!cashOpen;cashBadge.textContent=cashOpen?'Caixa aberto':pending?'Caixa pendente':'Caixa fechado';cashBadge.className=cashOpen?'cash-open':'cash-closed';}
 }
 function cashDailySummary(c){
-  if(!c)return '';
-  const sales=cashSales(c),revenueCents=sales.reduce((sum,order)=>sum+Math.round(Number(order.total||0)*100),0),channels=new Map();
+  const day=c?.status==='open'?c.businessDate:localBusinessDate(),sales=orders.filter(order=>Number.isFinite(order.completedAt)&&localBusinessDate(order.createdAt||order.completedAt)===day&&!awaitingOnlinePayment(order)),revenueCents=sales.reduce((sum,order)=>sum+Math.round(Number(order.total||0)*100),0),channels=new Map();
   for(const order of sales){const raw=String(order.channel||'Outros'),key=/^delivery$/i.test(raw)?'Delivery':/^mesa$/i.test(raw)?'Salão · mesas':/^balc[aã]o$/i.test(raw)?'Balcão':/^retirada$/i.test(raw)?'Retirada':'Outros';const row=channels.get(key)||{count:0,cents:0};row.count++;row.cents+=Math.round(Number(order.total||0)*100);channels.set(key,row)}
-  const cashCents=c.status==='closed'&&Number.isFinite(c.closingCents)?c.closingCents:cashExpectedCents(c),cashLabel=c.status==='closed'?'Dinheiro contado no fechamento':'Saldo atual em dinheiro';
-  return `<section class="cash-day-summary"><div class="cash-day-total"><span>Faturamento confirmado hoje</span><b>${money(revenueCents/100)}</b></div><div class="cash-day-cash"><span>${cashLabel}</span><b>${money(cashCents/100)}</b></div><h3>Vendas por canal</h3><div class="cash-channel-grid">${[...channels].sort((a,b)=>b[1].cents-a[1].cents).map(([name,row])=>`<div><span>${esc(name)} · ${row.count} ${row.count===1?'pedido':'pedidos'}</span><b>${money(row.cents/100)}</b></div>`).join('')||'<p>Nenhum pedido finalizado hoje.</p>'}</div></section>`;
+  const hasSession=Boolean(c&&c.businessDate===day),cashCents=hasSession?(c.status==='closed'&&Number.isFinite(c.closingCents)?c.closingCents:cashExpectedCents(c)):null,cashLabel=hasSession&&c.status==='closed'?'Dinheiro contado no fechamento':hasSession?'Saldo atual em dinheiro':'Caixa ainda não aberto';
+  return `<section class="cash-day-summary"><div class="cash-day-total"><span>Faturamento confirmado · ${esc(day.split('-').reverse().join('/'))}</span><b>${money(revenueCents/100)}</b></div><div class="cash-day-cash"><span>${cashLabel}</span><b>${cashCents===null?'—':money(cashCents/100)}</b></div><h3>Vendas por canal</h3><div class="cash-channel-grid">${[...channels].sort((a,b)=>b[1].cents-a[1].cents).map(([name,row])=>`<div><span>${esc(name)} · ${row.count} ${row.count===1?'pedido':'pedidos'}</span><b>${money(row.cents/100)}</b></div>`).join('')||'<p>Nenhum pedido finalizado hoje.</p>'}</div></section>`;
 }
 function cashHeaderPanel(){
   const c=readCash(),today=localBusinessDate(),active=cashIsOpen(),pending=c?.status==='open'&&!active,closedToday=c?.status==='closed'&&c.businessDate===today;
@@ -93,7 +92,7 @@ function cashHeaderPanel(){
   }else if(closedToday){
     body=`<p>Caixa de hoje fechado por <b>${esc(c.operator)}</b>.</p>${cashDailySummary(c)}<p>Diferença do fechamento · <b>${money(c.differenceCents/100)}</b></p><small>Um novo turno poderá ser aberto amanhã.</small>`;
   }else{
-    body=`<p>Abra o caixa no início do dia. A abertura registra o operador e o fundo inicial.</p><form class="cash-header-open" onsubmit="event.preventDefault();openCash(this)"><label>Operador<input name="operator" maxlength="80" autocomplete="name" required></label><label>Fundo inicial (R$)<input name="opening" type="number" min="0" step="0.01" value="0" required></label><button class="primary">Abrir caixa</button></form>`;
+    body=`${cashDailySummary(null)}<p>Abra o caixa no início do dia. A abertura registra o operador e o fundo inicial.</p><form class="cash-header-open" onsubmit="event.preventDefault();openCash(this)"><label>Operador<input name="operator" maxlength="80" autocomplete="name" required></label><label>Fundo inicial (R$)<input name="opening" type="number" min="0" step="0.01" value="0" required></label><button class="primary">Abrir caixa</button></form>`;
   }
   return `<details class="cash-header"><summary id="cashStatus"></summary><section class="cash-dropdown">${body}<button class="cash-full-link" type="button" onclick="tab='Caixa';render()">Ver fechamento completo</button></section></details>`;
 }
