@@ -1335,7 +1335,10 @@ function fillBoardReply(value){
   if(draft){draft.value=value;draft.focus?.();}
 }
 function chatBody(message){
-  if(message.w==='Cliente'||! /^(Estas são as opções disponíveis:|Cardápio do Prensa Americana)\n/.test(message.t))return esc(message.t);
+  if(message.w==='Cliente')return esc(message.t);
+  const blocks=String(message.t||'').split('```');
+  if(blocks.length>=3)return blocks.map((part,index)=>index%2?'<pre style="white-space:pre;overflow-x:auto;font-family:monospace;margin:8px 0">'+esc(part)+'</pre>':esc(part)).join('');
+  if(!/^(Estas são as opções disponíveis:|Cardápio do Prensa Americana)\n/.test(message.t))return esc(message.t);
   return message.t.split('\n').map(line=>{
     if(line.startsWith('• '))return '<b>'+esc(line)+'</b>';
     const match=line.match(/^(.+) (-{2,}) (\d+,\d\d)$/);
