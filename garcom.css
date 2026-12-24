@@ -144,3 +144,34 @@ body.waiter-app .map-accounts .account-tile {border:1px solid var(--tile-line);b
   .waiter-header .header-identity{gap:6px;}
 }
 @media(prefers-reduced-motion:reduce){body.waiter-app .map-tables .table-tile{transition:none}}
+
+/* Embedded, single-screen table settlement */
+html:has(body.waiter-app.embedded.settlement),body.waiter-app.embedded.settlement{height:100%;min-height:0;overflow:hidden}
+body.waiter-app.embedded.settlement #app{height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+body.waiter-app.embedded.settlement .waiter-header{display:none}
+body.waiter-app.embedded.settlement .wrap{width:100%;max-width:none;height:100dvh;min-height:0;padding:10px 12px;overflow:hidden;display:flex;flex-direction:column}
+body.waiter-app.embedded.settlement .checkout-main{flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.9fr);grid-template-rows:auto minmax(0,1fr);gap:10px}
+body.waiter-app.embedded.settlement .checkout-main>.card{min-width:0;min-height:0;padding:12px;border-radius:12px}
+body.waiter-app.embedded.settlement .checkout-main>.card:nth-child(1){grid-column:1/-1}
+body.waiter-app.embedded.settlement .checkout-main>.card:nth-child(2){grid-column:1;grid-row:2}
+body.waiter-app.embedded.settlement .checkout-main>.card:nth-child(3){grid-column:2;grid-row:2;display:flex;flex-direction:column;justify-content:center}
+body.waiter-app.embedded.settlement .checkout-main>.card:nth-child(n+4){display:none}
+body.waiter-app.embedded.settlement .checkout-main h3{font-size:14px;margin-bottom:5px}
+body.waiter-app.embedded.settlement .bill-values{display:flex;gap:18px;align-items:center;font-size:12px}
+body.waiter-app.embedded.settlement .bill-values b{font-size:13px}
+body.waiter-app.embedded.settlement .checkout-main p{font-size:11px;line-height:1.2;margin:4px 0}
+body.waiter-app.embedded.settlement .checkout-item{padding:4px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;font-size:11px;line-height:1.15}
+body.waiter-app.embedded.settlement .checkout-item .remove{padding:2px 0;gap:6px;font-size:11px}
+body.waiter-app.embedded.settlement .checkout-item .remove input{width:16px;height:16px}
+body.waiter-app.embedded.settlement .checkout-item ul{grid-column:1/-1;margin:0;padding-left:22px;font-size:10px;line-height:1.15}
+body.waiter-app.embedded.settlement .checkout-item .row{grid-column:1/-1;gap:6px;align-items:center;font-size:10px}
+body.waiter-app.embedded.settlement .checkout-item .fraction{max-width:85px;padding:4px;min-height:28px}
+body.waiter-app.embedded.settlement .checkout-main label{font-size:11px;gap:4px}
+body.waiter-app.embedded.settlement input:not([type=checkbox]),body.waiter-app.embedded.settlement select,body.waiter-app.embedded.settlement button{min-height:34px;padding:6px 9px;font-size:12px}
+body.waiter-app.embedded.settlement .payments{gap:6px}
+body.waiter-app.embedded.settlement .checkout-main .amounts{gap:8px}
+body.waiter-app.embedded.settlement .checkout-main .balance{font-size:12px;padding:8px}
+body.waiter-app.embedded.settlement .checkout-main .payment-list{margin:3px 0;padding:6px;font-size:11px}
+body.waiter-app.embedded.settlement .consumption-summary{display:flex;gap:8px 16px;flex-wrap:wrap;font-size:11px}
+body.waiter-app.embedded.settlement .consumption-summary>div{display:flex;gap:6px;align-items:center}
+@media(max-width:700px){body.waiter-app.embedded.settlement .wrap{padding:5px}body.waiter-app.embedded.settlement .checkout-main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}body.waiter-app.embedded.settlement .checkout-main>.card{padding:7px}body.waiter-app.embedded.settlement .checkout-main .payments{grid-template-columns:1fr}body.waiter-app.embedded.settlement .checkout-main .amounts{grid-template-columns:1fr}}
