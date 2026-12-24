@@ -358,3 +358,18 @@ body.waiter-app.embedded.settlement .checkout-tile>small.checkout-item-modifiers
   margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-decoration:none!important;
 }
+
+
+body.waiter-app.embedded.settlement .checkout-tile>small.checkout-item-quantity{
+  display:flex!important;align-items:center;gap:7px;flex-wrap:wrap;
+}
+.checkout-split-badge{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 7px;
+  border:1px solid #efcfbd;border-radius:999px;background:#fff3e9;
+  color:#9c421c;font-size:11px;font-weight:800;line-height:1.35;
+  white-space:nowrap;text-decoration:none;
+}
+.checkout-split-icon{
+  display:inline-block;width:14px;height:14px;flex:none;border:1.5px solid #c44c0b;
+  border-radius:50%;background:linear-gradient(90deg,#c44c0b 0 50%,#fff 50% 100%);
+}
