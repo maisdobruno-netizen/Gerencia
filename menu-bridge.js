@@ -97,8 +97,8 @@ async function handleSiteJob(link,job){
     }
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
     if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
-    const whatsapp=String(d.whatsapp||'').replace(/\\D/g,'');
-    if(!/^(?:55)?\\d{10,11}$/.test(whatsapp))throw Error('Informe um número de WhatsApp válido com DDD.');
+    const whatsapp=String(d.whatsapp||'').replace(/\D/g,'');
+    if(!/^(?:55)?\d{10,11}$/.test(whatsapp))throw Error('Informe um número de WhatsApp válido com DDD.');
     if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
     const delivery=d.channel==='Delivery';
     const dest=delivery?String(d.address||'').trim():'',code=delivery?String(d.cep||'').replace(/\D/g,''):'';
