@@ -87,7 +87,7 @@ function applySharedState(){
 }
 salonView=function(){
   if(shared.connected&&shared.state?.initialized){
-    screen.innerHTML=sharedConnectionPanel()+'<iframe id="sharedSalonFrame" src="/garcom.html?embed=1&v=salao-sync-1" title="Pedidos e contas do salão" style="width:100%;height:78vh;min-height:600px;border:1px solid #dce4f0;border-radius:16px;background:#f1f5fa"></iframe>';
+    screen.innerHTML='<iframe id="sharedSalonFrame" src="/garcom.html?embed=1&v=checkout-items-2" title="Fechamento e pedidos do salão" style="display:block;width:100%;height:calc(100vh - 160px);min-height:680px;border:0;border-radius:14px;background:#f1f5fa"></iframe>';
   }else if(sharedEnabled){screen.innerHTML=sharedConnectionPanel()+'<p>Conecte o salão para consultar e atualizar as mesas compartilhadas.</p>';}else{legacySalonView();screen.insertAdjacentHTML('afterbegin',sharedConnectionPanel());}
 };
 window.addEventListener('message',event=>{
