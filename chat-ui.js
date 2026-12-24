@@ -837,6 +837,33 @@ async function chatSend(message,source='text'){
     refreshChat();return;
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
+  const lastMessage=chat.at(-1);
+  const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)$/.test(n);
+  if(!human&&lastMessage?.w==='IA Prensa'&&/forma de pagamento|forma de pagar/.test(deliveryText(lastMessage.t))&&paymentChoice&&basket.length&&channel){
+    if(e)e.value='';
+    say('Cliente',t);
+    payment=n==='pix'?'Pix':n.includes('dinheiro')?'Dinheiro':n.includes('debito')?'Débito':n.includes('credito')?'Crédito':'Online';
+    clearReview();
+    if(channel==='Delivery'&&!deliveryAreaResult(address,cep)){
+      aiBusy=true;refreshChat();
+      try{await fetchDeliveryArea(address,cep)}catch{}
+      finally{aiBusy=false}
+    }
+    if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
+      say('IA Prensa','Ainda preciso validar o endereço e o frete para informar o total correto. Toque em “Enviar localização pelo mapa” ou confira o endereço.','checkoutPin');
+      chat.at(-1).checkoutKey=deliveryKey(address,cep);
+      refreshChat();return;
+    }
+    if(channel==='Delivery'&&deliveryFreight(address,cep)===null){
+      say('IA Prensa','A faixa de frete desse endereço ainda não tem valor cadastrado. Nossa equipe precisa confirmar o total.');
+      refreshChat();return;
+    }
+    const quote=chatQuote(),fee=paymentFeeCents(channel,payment);
+    say('IA Prensa',payment==='Dinheiro'
+      ?'O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+(fee?' (inclui '+money(fee/100)+' da maquininha)':'')+'. Vai precisar de troco? Se sim, para qual valor?'
+      :'O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+'.');
+    refreshChat();return;
+  }
   if(!human&&typeof offerSite==='function'&&/^(?:(?:oi|ola|bom dia|boa tarde|boa noite) )?(?:(?:me )?(?:manda|envia|quero|tem|pode mandar|pode enviar) )?(?:o |ver o )?(?:cardapio|menu|site|link do cardapio|cardapio digital|pedir pelo site|continuar pelo site)(?: por favor)?$/.test(deliveryText(t))){
     if(e)e.value='';
     say('Cliente',t);
