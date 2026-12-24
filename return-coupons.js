@@ -22,7 +22,7 @@ function customerIdentity(order){
 }
 function matchesCustomer(order,key){return Boolean(key)&&customerIdentity(order)===key;}
 const dayMs=24*3600000;
-const returnOffer={freightCapCents:800,minimumCents:6000,delayMs:3600000,validityMs:7*dayMs};
+const returnOffer={freightCapCents:800,minimumCents:6000,delayMs:18*3600000,validityMs:7*dayMs};
 const inactivityMinimum=14*dayMs;
 const couponDateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
 let returnCouponTimer;
