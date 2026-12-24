@@ -707,6 +707,12 @@ function deliveryPin(t){
 function chatQuestionActions(message,last){
   if(!last||human||aiBusy||message.w!=='IA Prensa')return '';
   const text=deliveryText(message.t||'');
+  if(Array.isArray(message.accompanimentChoices)&&message.accompanimentChoices.length){
+    return '<div class="chat-choice-actions" role="group" aria-label="Escolha o acompanhamento">'+message.accompanimentChoices.map(item=>'<button type="button" class="pickup-route" onclick="addChatAccompaniment('+Number(item.id)+')">'+esc(item.name)+' · '+money(item.priceCents/100)+'</button>').join('')+'</div>';
+  }
+  if(/quer batata frita como acompanhamento/.test(text)){
+    return '<div class="chat-choice-actions" role="group" aria-label="Deseja batata frita como acompanhamento?"><button type="button" class="pickup-route" onclick="chatSend(\'Sim\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\'Não\')">Não</button></div>';
+  }
   if(/\b(entrega|delivery)\b/.test(text)&&/\b(retirada|retirar|balcao)\b/.test(text)&&/[?¿]/.test(message.t||'')){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha como receber o pedido"><button type="button" class="pickup-route" onclick="chatSend(\'Entrega\')">Entrega</button><button type="button" class="pickup-route" onclick="chatSend(\'Retirada no balcão\')">Retirada</button></div>';
   }
@@ -717,6 +723,17 @@ function chatQuestionActions(message,last){
     return '<button type="button" class="pickup-route" onclick="showMenuAndOpen()">Ver cardápio</button>';
   }
   return '';
+}
+function addChatAccompaniment(productId){
+  const product=activeCatalog().find(item=>item.id===Number(productId));
+  if(!product||aiBusy||human)return;
+  try{
+    basket=appendManualItem(basket,{productId:product.id,quantity:1,adds:[],removes:[]});
+    clearReview();
+    say('Cliente',product.name);
+    say('IA Prensa','Adicionei '+product.name+' ao pedido. Quer mais alguma coisa?');
+    refreshChat();
+  }catch(error){say('Sistema',error.message);refreshChat();}
 }
 function showMenuAndOpen(){
   if(aiBusy||human||!storeIsOpen())return;
@@ -849,6 +866,17 @@ async function chatSend(message,source='text'){
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
   const lastMessage=chat.at(-1);
+  if(!human&&lastMessage?.w==='IA Prensa'&&/quer batata frita como acompanhamento/.test(deliveryText(lastMessage.t))&&/^(sim|quero|pode ser|claro)$/.test(n)){
+    if(e)e.value='';
+    say('Cliente',t);
+    const options=activeCatalog().filter(item=>/fritas|batata.*frita|frita.*batata/.test(deliveryText(item.name))).slice(0,2);
+    if(options.length){
+      say('IA Prensa','Temos estas duas opções de batata frita:',undefined);
+      chat.at(-1).accompanimentChoices=options.map(item=>({id:item.id,name:item.name,priceCents:item.priceCents}));
+    }else say('IA Prensa','Não encontrei as opções de batata frita no cardápio agora. Um atendente pode ajudar.');
+    refreshChat();return;
+  }
+  const lastMessage=chat.at(-1);
   const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)\\b/.test(n);
   if(!human&&lastMessage?.w==='IA Prensa'&&/forma de pagamento|forma de pagar/.test(deliveryText(lastMessage.t))&&paymentChoice&&basket.length&&channel){
     if(e)e.value='';
@@ -937,7 +965,11 @@ async function chatSend(message,source='text'){
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=result.payment;question=result.question;checkout=!!result.checkout;
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
-    if(result.reply&&!(result.next==='review'&&channel==='Delivery'))say('IA Prensa',result.reply,['address','cep'].includes(result.next)?'delivery':'');
+    if(result.reply&&!(result.next==='review'&&channel==='Delivery')){
+      const reply=/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
+        ?'Quer batata frita como acompanhamento?':result.reply;
+      say('IA Prensa',reply,['address','cep'].includes(result.next)?'delivery':'');
+    }
     aiBusy=false;
     if(result.next==='review')await chatReview();
     else if(!human&&typeof offerSite==='function'&&(result.intent==='menu'||result.reply?.startsWith('Estas são as opções disponíveis:')))await offerSite();
