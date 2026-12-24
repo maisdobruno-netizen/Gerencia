@@ -590,7 +590,7 @@ function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment
   }
   return order;
 }
-function finishChatOrder(phoneOverride){
+function finishChatOrder(phoneOverride,siteOrder=false){
   if(confirmedChatOrderId!==null || !pending)return;
   if(!storeIsOpen()){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
   if(channel==='Delivery'&&(deliveryAreaResult(address,cep)?.status!=='inside'||deliveryFreight(address,cep)===null)){
@@ -613,7 +613,7 @@ function finishChatOrder(phoneOverride){
   const {id}=order,online=payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
-  say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?'Enviado à produção.':'Aguardando aceite da equipe.'));
+  say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
   basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
