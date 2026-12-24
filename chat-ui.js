@@ -71,9 +71,27 @@ function refreshStoreBadge(){
     detail.textContent=(storeMode()==='auto'?'Horário automático':storeMode()==='open'?'Aberta manualmente':'Fechada manualmente')+(today[0]?' · Hoje '+today[0]+'–'+today[1]:'');
   }
   badge.className=open?'store-open':'store-closed';
+  const cashBadge=document.querySelector('#cashStatus');
+  if(cashBadge){const cash=readCash(),cashOpen=cashIsOpen(),pending=cash?.status==='open'&&!cashOpen;cashBadge.textContent=cashOpen?'Caixa aberto':pending?'Caixa pendente':'Caixa fechado';cashBadge.className=cashOpen?'cash-open':'cash-closed';}
+}
+function cashHeaderPanel(){
+  const c=readCash(),today=localBusinessDate(),active=cashIsOpen(),pending=c?.status==='open'&&!active,closedToday=c?.status==='closed'&&c.businessDate===today;
+  let body='';
+  if(active){
+    const sales=cashSales(c),cashSalesCents=cashReceivedCents(c),expected=cashExpectedCents(c);
+    body=`<p class="cash-header-date">Turno de ${esc(c.businessDate.split('-').reverse().join('/'))} · ${esc(c.operator)}</p><div class="cash-header-metrics"><span>Pedidos finalizados<b>${sales.length}</b></span><span>Vendas em dinheiro<b>${money(cashSalesCents/100)}</b></span><span>Saldo esperado<b>${money(expected/100)}</b></span></div><form class="cash-header-entry" onsubmit="event.preventDefault();cashEntry(this)"><b>Registrar movimentação</b><div><select name="type" aria-label="Tipo de movimentação"><option value="in">Entrada de dinheiro</option><option value="out">Retirada de dinheiro</option></select><input name="amount" type="number" min="0.01" step="0.01" placeholder="Valor (R$)" aria-label="Valor em reais" required></div><input name="reason" maxlength="120" placeholder="Motivo obrigatório" aria-label="Motivo da movimentação" required><button type="submit">Registrar</button></form><details class="cash-header-close"><summary>Fechar caixa</summary><form onsubmit="event.preventDefault();closeCash(this)"><label>Dinheiro contado (R$)<input name="counted" type="number" min="0" step="0.01" required></label><button class="primary">Confirmar fechamento</button></form></details>`;
+  }else if(pending){
+    const sales=cashSales(c),expected=cashExpectedCents(c);
+    body=`<p class="cash-alert"><b>Fechamento pendente</b><br>O caixa de ${esc(c.businessDate.split('-').reverse().join('/'))} precisa ser fechado antes de iniciar o turno de hoje.</p><p>Operador · <b>${esc(c.operator)}</b></p><p>Pedidos finalizados · <b>${sales.length}</b> · Saldo esperado em dinheiro · <b>${money(expected/100)}</b></p><form class="cash-header-close-form" onsubmit="event.preventDefault();closeCash(this)"><label>Dinheiro contado (R$)<input name="counted" type="number" min="0" step="0.01" required></label><button class="primary">Fechar caixa pendente</button></form>`;
+  }else if(closedToday){
+    body=`<p>Caixa de hoje fechado por <b>${esc(c.operator)}</b>.</p><p>Valor contado · <b>${money(c.closingCents/100)}</b> · Diferença · <b>${money(c.differenceCents/100)}</b></p><small>Um novo turno poderá ser aberto amanhã.</small>`;
+  }else{
+    body=`<p>Abra o caixa no início do dia. A abertura registra o operador e o fundo inicial.</p><form class="cash-header-open" onsubmit="event.preventDefault();openCash(this)"><label>Operador<input name="operator" maxlength="80" autocomplete="name" required></label><label>Fundo inicial (R$)<input name="opening" type="number" min="0" step="0.01" value="0" required></label><button class="primary">Abrir caixa</button></form>`;
+  }
+  return `<details class="cash-header"><summary id="cashStatus"></summary><section class="cash-dropdown">${body}<button class="cash-full-link" type="button" onclick="tab='Caixa';render()">Ver fechamento completo</button></section></details>`;
 }
 function storeSettingsPanel(){
-  return `<details class="store-settings"><summary id="storeStatus"></summary>
+  return `<div class="header-controls"><details class="store-settings"><summary id="storeStatus"></summary>
     <form onsubmit="event.preventDefault();saveStoreSettings(storeSettings.open,this)">
       <label>Mensagem quando a loja estiver fechada<textarea name="closedMessage" maxlength="1000" required>${esc(storeSettings.message)}</textarea></label>
       <fieldset><legend>Horário de funcionamento</legend>
@@ -85,7 +103,7 @@ function storeSettingsPanel(){
         <small>Distância em linha reta a partir do ponto da loja.</small>
       </fieldset>
       <button type="submit" class="primary">Salvar e aplicar</button>
-    </form></details><small id="storeModeLabel" class="store-mode-label"></small>`;
+    </form></details>${cashHeaderPanel()}</div><small id="storeModeLabel" class="store-mode-label"></small>`;
 }
 let freightRates=[1090,1090,1290,1390,1590,1690,2500,2900];
 try{
