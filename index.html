@@ -376,7 +376,7 @@ function showSimulatedTracking(id){
 function card(o,kds=false){
   const route=o.channel==='Delivery'&&o.machineRouteId?' · Rota '+esc(o.machineRouteId):'';
   const late=priority(o)===1&&(kds||o.stage===2)?'late':'';
-  const lateBadge=kds&&late?'<div class="kds-late-badge" role="status"><span class="kds-late-icon" aria-hidden="true">!</span><span><strong>PEDIDO EM ATRASO</strong><small data-kds-late-deadline="'+o.deadline+'">'+kanbanCountdown(o.deadline)+'</small></span></div>':'';
+  const lateBadge=kds&&late?'<div class="kds-late-badge" role="status"><span class="kds-late-icon" aria-hidden="true">!</span><span><strong>PEDIDO EM ATRASO</strong><small data-kds-late-deadline="'+o.deadline+'">'+lateDuration(o.deadline)+'</small></span></div>':'';
   if(kds)return '<article class="kds-card '+late+'" style="--kds-length:'+String(o.salonNumber||o.id).length+'"><div class="number">#'+esc(o.salonNumber||o.id)+'</div>'+lateBadge+'<small>'+esc(o.channel)+(o.table?' · Mesa '+esc(o.table):'')+route+'</small><p>'+stages[o.stage]+'</p>'+ (o.items||[]).map(item=>'<p><b>'+item.quantity+'× '+esc(item.name)+'</b>'+item.adds.map(a=>'<br>+ '+esc(a.name)).join('')+item.removes.map(r=>'<br><b class="manual-removal">SEM '+esc(r)+'</b>').join('')+(item.notes?'<br><b>OBS: '+esc(item.notes)+'</b>':'')+'</p>').join('')+'<button onclick="advance('+o.id+')">Concluir preparo</button></article>';
   const canAdvance=o.stage<5&&!awaitingOnlinePayment(o);
   const next=['Confirmar','Aceitar pedido','Concluir preparo',
