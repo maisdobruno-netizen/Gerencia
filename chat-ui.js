@@ -570,10 +570,10 @@ function renderReviewButtons(buttons) {
   return '<div class="review-actions">'+buttons.map(button=>'<button '+(button.reply.id.endsWith(':confirm')?'class="primary" ':'')+'data-review-id="'+esc(button.reply.id)+'" onclick="simulateReviewButton(this.dataset.reviewId)">'+esc(button.reply.title)+'</button>').join('')+'</div>';
 }
 
-function persistConfirmedOrder({basket,channel,address,cep,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon}){
+function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon}){
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
-  const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',deliveryPoint:channel==='Delivery'?point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'preparing'});
   if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
