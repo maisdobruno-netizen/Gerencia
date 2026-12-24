@@ -206,7 +206,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     for(const k of fields)destination[k]=f[k].value.trim();
     destination.deliveryNotes=f.deliveryNotes.value.trim();
     const {street,houseNumber,district,city,extra}=destination;
-    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes};
+    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?f.whatsapp.value.replace(/\\D/g,''):details.whatsapp||''};
     if(details.channel==='Delivery'){
       details.cep=destination.code;
       details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
@@ -269,6 +269,9 @@ function bindDelivery(form,onSave=()=>submit('quote')){
   f.cep.onchange=refresh;
   form.onsubmit=e=>{
     e.preventDefault();snapshot();
+    const digits=details.whatsapp;
+    if(!/^(?:55)?\\d{10,11}$/.test(digits)){f.whatsapp.setCustomValidity('Informe um WhatsApp válido com DDD.');f.whatsapp.reportValidity();return}
+    f.whatsapp.setCustomValidity('');
     if(details.channel==='Delivery'&&(destination.status!=='ready'||!destination.street||!destination.district||!destination.city||!destination.houseNumber))return;
     onSave();
   };
@@ -277,11 +280,12 @@ function bindDelivery(form,onSave=()=>submit('quote')){
 }
 function checkout(){
   page('<button id="menu">‹ Cardápio</button><section id="cart"><h2>Sua sacola</h2>'+lines(items,true)+'<div class="row total">Produtos <span>'+money(subtotal())+'</span></div></section>'+
-    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Pagamento ao receber<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Crédito</option><option>Débito</option></select></label><small id="fee"></small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
+    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Pagamento ao receber<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Crédito</option><option>Débito</option></select></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Enviar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
   $('menu').onclick=browse;
   $('cart').onclick=e=>{const d=e.target.dataset;if(d.edit!=null)customize(product(items[d.edit].productId),Number(d.edit));if(d.delete!=null){items.splice(Number(d.delete),1);items.length?checkout():browse()}};
   const form=$('form');
   for(const name of ['channel','payment'])if(details[name])form.elements[name].value=details[name];
+  form.elements.whatsapp.value=details.whatsapp||catalog.whatsapp||'';
   bindDelivery(form);
   if(preview){
     $('back').hidden=true;
@@ -298,15 +302,23 @@ function review(result){
   $('confirm').onclick=()=>submit('confirm',result.review);$('edit').onclick=checkout;
 }
 function done(text){page('<section><h2>'+esc(text)+'</h2><p>Você pode fechar esta página.</p></section>')}
+async function sendJob(action,data){
+  const id=crypto.randomUUID();
+  let result=await api('send',{action,id,data});
+  for(let n=0;result.waiting&&n<24;n++){await new Promise(r=>setTimeout(r,1800));result=await api('result',{id})}
+  if(result.waiting)throw Error('A loja ainda não respondeu. Confira a conversa antes de tentar novamente.');
+  return result;
+}
 async function submit(action,reviewId){
   if(busy||preview)return;
-  busy=true;view.inert=true;notice.textContent='Consultando o Prensa…';window.scrollTo(0,0);
+  busy=true;view.inert=true;notice.textContent='Enviando o pedido ao Prensa…';window.scrollTo(0,0);
   try{
-    const id=crypto.randomUUID();
-    let result=await api('send',{action,id,data:{...details,items,review:reviewId}});
-    for(let n=0;result.waiting&&n<24;n++){await new Promise(r=>setTimeout(r,1800));result=await api('result',{id})}
-    if(result.waiting)throw Error('A loja ainda não respondeu. Confira a conversa antes de tentar novamente.');
-    if(result.done)done(result.done);else review(result);
+    let result=await sendJob(action,{...details,items,review:reviewId});
+    if(action==='quote'&&result.review){
+      notice.textContent='Pedido enviado. Aguardando o aceite da equipe…';
+      result=await sendJob('confirm',{...details,items,review:result.review});
+    }
+    if(result.done)done(result.done);else if(result.error)throw Error(result.error);else throw Error('Não foi possível concluir o pedido. Volte à conversa do WhatsApp.');
   }catch(e){notice.textContent=e.message;if(e.message.includes('Fora da área')){const a=document.createElement('a');a.href='/api/rota';a.target='_blank';a.rel='noopener';a.textContent='Como chegar lá';notice.append(a)}}
   finally{busy=false;view.inert=false}
 }
