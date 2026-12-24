@@ -590,7 +590,7 @@ function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment
   }
   return order;
 }
-function finishChatOrder(){
+function finishChatOrder(phoneOverride){
   if(confirmedChatOrderId!==null || !pending)return;
   if(!storeIsOpen()){clearReview();say('Resposta automática',storeSettings.message);refreshChat();return;}
   if(channel==='Delivery'&&(deliveryAreaResult(address,cep)?.status!=='inside'||deliveryFreight(address,cep)===null)){
@@ -608,7 +608,7 @@ function finishChatOrder(){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   let order;
   try{
-    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
+    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
   }catch(error){say('Sistema',error.message);refreshChat();return}
   const {id}=order,online=payment==='Online';
   confirmedChatOrderId=id;
