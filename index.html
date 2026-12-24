@@ -926,7 +926,7 @@ function orderPerformance(now=Date.now(),days=performancePeriod){
     channels:['Delivery','Mesa','Balcão'].map(channel=>eligible.filter(order=>order.channel===channel).length)};
 }
 function reportsView(){
-  const all=orders.filter(o=>!o.demoBatch&&o.stage===5&&Number.isFinite(o.completedAt));
+  const all=orders.filter(o=>o.stage===5&&Number.isFinite(o.completedAt));
   const now=new Date(),iso=d=>{const x=new Date(d);return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10)};
   const dayStart=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
   const saved=window.reportFilters||{start:iso(new Date(dayStart(now)-6*86400000)),end:iso(now),compare:true,compareStart:'',compareEnd:''};window.reportFilters=saved;
@@ -968,7 +968,7 @@ function reportsView(){
   '<article class="report-panel"><h3>Melhores clientes</h3><div class="report-table"><div class="report-row report-customer-head"><b>Cliente</b><b>Pedidos · total</b><b>Local recente</b></div>'+ (topCustomers.map(c=>'<div class="report-row report-customer"><span><b>'+esc(c.name)+'</b><small>'+esc(c.phone||'Telefone não informado')+'</small></span><b>'+c.orders+' · '+fmt(c.cents)+'</b><span>'+esc(c.place)+'</span></div>').join('')||'<p>Sem clientes identificados.</p>')+'</div></article>'+
   '<article class="report-panel"><h3>Recuperação de clientes</h3><div class="report-recovery-kpis"><div><small>Clientes que voltaram usando cupom</small><b>'+recoveredKeys.size+'</b></div><div><small>Pedidos atribuídos a cupom</small><b>'+recovered.length+'</b></div><div><small>Faturamento desses pedidos</small><b>'+fmt(recoveredValue)+'</b></div></div><p>Campanhas registradas no período: '+knownCampaign.length+'. Atribuição de clientes vindos de mensagens de campanha depende de registrar a campanha no pedido; esse vínculo ainda não existe nos dados atuais.</p></article>'+
   '<article class="report-panel"><h3>Tempos médios</h3><div class="report-time"><span>Pedido → início do preparo</span><b>'+mean(o=>o.createdAt,o=>event(o,'preparing'))+'</b></div><div class="report-time"><span>Preparo → pronto/saída</span><b>'+mean(o=>event(o,'preparing'),o=>event(o,'out_for_delivery')||event(o,'ready_for_pickup'))+'</b></div><div class="report-time"><span>Pedido → conclusão</span><b>'+mean(o=>o.createdAt,o=>o.completedAt)+'</b></div><p>Pedidos sem horários registrados ficam fora do cálculo.</p></article></div><small>Cancelados e pagamentos pendentes não entram nas vendas. Dados desta demonstração local.</small>';
-  function findReportCoupon(code,order){return orders.some(source=>[source.returnCoupon,source.reactivationCoupon,...(source.birthdayCoupons||[])].some(c=>c&&c.code===code&&c.sentAt&&(!c.redeemedOrderId||c.redeemedOrderId===order.id)))}
+  function findReportCoupon(code,order){return orders.some(source=>[source.returnCoupon,source.reactivationCoupon].some(c=>c&&c.code===code&&c.sentAt&&(!c.redeemedOrderId||c.redeemedOrderId===order.id)))}
 }
 function reportPreset(name){
   const now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate()),fmt=d=>{const x=new Date(d.getTime()-d.getTimezoneOffset()*60000);return x.toISOString().slice(0,10)};
