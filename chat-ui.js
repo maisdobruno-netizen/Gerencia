@@ -706,7 +706,7 @@ function deliveryPin(t){
 }
 function chatQuestionActions(message){
   if(message.w!=='IA Prensa'||!/[?¿]/.test(message.t||''))return '';
-  return '<a class="pickup-route" href="/cardapio?v=prensa-3" target="_blank" rel="noopener noreferrer">Ver cardápio</a>';
+  return '<button type="button" class="pickup-route" onclick="offerSite(true)">Ver cardápio</button>';
 }
 function inquiryCard(message,last){
   if(message.card==='visit')return '<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>';
