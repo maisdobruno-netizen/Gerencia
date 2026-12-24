@@ -209,3 +209,8 @@ dialog.robo-alert::backdrop{background:rgba(23,30,38,.48);backdrop-filter:blur(2
   .robo-alert-copy h2{font-size:19px}
   .robo-alert-copy p{font-size:15px}
 }
+
+.robo-alert-actions{grid-column:2;display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+.robo-alert-actions button{min-width:110px}
+.robo-alert-actions .robo-alert-proceed{background:#c44c0b!important;border-color:#c44c0b!important;color:#fff!important;font-weight:750}
+.robo-alert-actions .robo-alert-cancel{background:#fff!important;color:#39434d!important}
