@@ -48,8 +48,28 @@ function openCustomerProfile(phone='',orderId=null,fromChat=false){
   const key=p?.phone||'',parts=customerPhoneParts(key);
   const name=p?.name||order?.customer||'';
   crmDialog('<header class="crm-dialog-head"><h2>'+esc(p?.name||'Identificar cliente')+'</h2><button onclick="document.querySelector(\'#customerProfileDialog\').close()">Fechar</button></header>'+
-    '<form data-original="'+key+'" onsubmit="event.preventDefault();submitCustomerProfile(this,'+(orderId===null?'null':Number(orderId))+','+fromChat+')"><div class="crm-fields"><label>DDD<input name="ddd" inputmode="numeric" maxlength="2" pattern="[1-9][0-9]" required value="'+parts.ddd+'" onchange="lookupCustomerForm(this.form)"></label><label>Telefone<input name="phone" type="tel" inputmode="numeric" maxlength="10" required value="'+esc(parts.number)+'" '+(key?'readonly':'')+' onchange="lookupCustomerForm(this.form)"></label><label>Nome<input name="name" maxlength="100" required value="'+esc(name)+'"></label><label>E-mail (opcional)<input name="email" type="email" maxlength="150" value="'+esc(p?.email||'')+'"></label><label>Nascimento (opcional)<input name="birth" type="date" value="'+esc(p?.birth||'')+'"></label></div><label>Endereços (um por linha)<textarea name="addresses" maxlength="2000">'+esc((p?.addresses||[]).join('\n'))+'</textarea></label><label>Observações / ocorrências<textarea name="notes" maxlength="2000">'+esc(p?.notes||'')+'</textarea></label><button class="primary">Salvar cadastro'+(!key&&order?' e vincular pedido':'')+'</button></form>'+
+    '<form data-original="'+key+'" onsubmit="event.preventDefault();submitCustomerProfile(this,'+(orderId===null?'null':Number(orderId))+','+fromChat+')"><div class="crm-fields"><label>DDD<input name="ddd" inputmode="numeric" maxlength="2" pattern="[1-9][0-9]" required value="'+parts.ddd+'" onchange="lookupCustomerForm(this.form)"></label><label>Telefone<input name="phone" type="tel" inputmode="numeric" maxlength="10" required value="'+esc(parts.number)+'" '+(key?'readonly':'')+' onchange="lookupCustomerForm(this.form)"></label><label>Nome<input name="name" maxlength="100" required value="'+esc(name)+'"></label><label>E-mail (opcional)<input name="email" type="email" maxlength="150" value="'+esc(p?.email||'')+'"></label><label>Nascimento (opcional)<input name="birth" type="date" value="'+esc(p?.birth||'')+'"></label></div><label>Endereços (um por linha)<textarea name="addresses" maxlength="2000">'+esc((p?.addresses||[]).join('\n'))+'</textarea></label><label>Observações / ocorrências<textarea name="notes" maxlength="2000">'+esc(p?.notes||'')+'</textarea></label><button class="primary">Salvar cadastro'+(!key&&order?' e vincular pedido':'')+'</button>'+(p?'<button type="button" class="danger" onclick="askDeleteCustomer(\''+key+'\')">Excluir cliente</button>':'')+'</form>'+
     (p&&typeof loyaltyProfileNote==='function'?loyaltyProfileNote(key):'')+(p?crmHistory(p):''));
+}
+function askDeleteCustomer(phone){
+  const p=customerProfile(phone);if(!p)return;
+  crmDialog('<header class="crm-dialog-head"><h2>Excluir cliente?</h2><button onclick="openCustomerProfile(\''+p.phone+'\')">Voltar</button></header><p>O cadastro e os dados pessoais vinculados serão removidos. Os pedidos e valores serão mantidos sem identificação do cliente.</p><div class="crm-confirm-actions"><button onclick="openCustomerProfile(\''+p.phone+'\')">Cancelar</button><button class="danger" onclick="deleteCustomerProfile(\''+p.phone+'\')">Excluir cadastro</button></div>');
+}
+function deleteCustomerProfile(phone){
+  const key=normalizeCustomerPhone(phone);if(!key)return;
+  const all=readCustomers();delete all[key];
+  const updatedOrders=orders.map(order=>{
+    if(order.demoBatch||normalizeCustomerPhone(order.customerPhone)!==key)return order;
+    const clean={...order,customer:'Cliente removido'};
+    delete clean.customerPhone;delete clean.address;delete clean.cep;delete clean.deliveryPoint;
+    return clean;
+  });
+  try{
+    localStorage.setItem(crmStorageKey,JSON.stringify(all));
+    localStorage.setItem('gerencia-demo-v1',JSON.stringify(updatedOrders));
+  }catch(error){alert('Não foi possível excluir o cadastro. Tente novamente.');return;}
+  orders=updatedOrders;crmQuery='';
+  document.querySelector('#customerProfileDialog').close();render();
 }
 function lookupCustomerForm(form){
   if(form.dataset.original)return;
