@@ -206,7 +206,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     for(const k of fields)destination[k]=f[k].value.trim();
     destination.deliveryNotes=f.deliveryNotes.value.trim();
     const {street,houseNumber,district,city,extra}=destination;
-    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?f.whatsapp.value.replace(/\\D/g,''):details.whatsapp||''};
+    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?f.whatsapp.value.replace(/\D/g,''):details.whatsapp||''};
     if(details.channel==='Delivery'){
       details.cep=destination.code;
       details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
@@ -271,7 +271,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     e.preventDefault();snapshot();
     if(f.whatsapp){
       const digits=details.whatsapp;
-      if(!/^(?:55)?\\d{10,11}$/.test(digits)){f.whatsapp.setCustomValidity('Informe um WhatsApp válido com DDD.');f.whatsapp.reportValidity();return}
+      if(!/^(?:55)?\d{10,11}$/.test(digits)){f.whatsapp.setCustomValidity('Informe um WhatsApp válido com DDD.');f.whatsapp.reportValidity();return}
       f.whatsapp.setCustomValidity('');
     }
     if(details.channel==='Delivery'&&(destination.status!=='ready'||!destination.street||!destination.district||!destination.city||!destination.houseNumber))return;
