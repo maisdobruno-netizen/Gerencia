@@ -22,7 +22,7 @@ function newAccount(s,table,now){
 }
 export function bill(s,accountId){
   const account=s.accounts.find(a=>a.id===accountId)||fail('Conta não encontrada.',404);
-  const lines=accountOrders(s,accountId).flatMap(order=>order.items.map(item=>({...item,orderId:order.id,orderNumber:order.number,stage:order.stage})));
+  const lines=accountOrders(s,accountId).flatMap(order=>order.items.filter(item=>!item.removedAt).map(item=>({...item,orderId:order.id,orderNumber:order.number,stage:order.stage})));
   const payments=s.payments.filter(p=>p.accountId===accountId);
   const paid=new Map();
   for(const payment of payments)for(const allocation of payment.allocations)paid.set(allocation.itemId,(paid.get(allocation.itemId)||0)+allocation.cents);
