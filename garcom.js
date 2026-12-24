@@ -27,6 +27,7 @@ const modifiers=item=>'<ul>'+item.adds.map(a=>'<li>+ '+esc(a.name)+(a.quantity>1
 function footer(content){return '<footer class="footer"><div>'+content+'</div></footer>';}
 function title(){return {map:'Mesas e comandas',categories:accountTitle(currentAccount()),products:ui.category,edit:ui.edit?.name||'Personalizar',cart:accountTitle(currentAccount()),account:accountTitle(currentAccount()),orders:'Pedidos da mesa',checkout:'Fechar conta',items:'Pagamento por itens',labels:'Pessoas e identificação',transfer:'Transferir entre mesas',join:'Juntar mesas',settings:'Organizar salão'}[ui.view]||'Robozeenho · Garçom';}
 function render(){
+  document.body.classList.toggle('embedded',new URLSearchParams(location.search).get('embed')==='1');document.body.classList.toggle('settlement',ui.view==='checkout');
   const connected=client.connected&&client.state;
   let content='';
   if(!connected){
