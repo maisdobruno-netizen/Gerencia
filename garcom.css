@@ -331,3 +331,10 @@ body.waiter-app.embedded.settlement .checkout-tile.paid .checkout-item-actions{o
   body.waiter-app.embedded.settlement .checkout-item-grid{grid-auto-rows:minmax(118px,1fr)}
   body.waiter-app.embedded.settlement .checkout-add-button{font-size:12px!important;padding:7px 9px!important}
 }
+
+@media(min-width:1500px){
+  body.waiter-app.embedded.settlement .checkout-item-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  body.waiter-app.embedded.settlement .checkout-tile{padding:10px}
+  body.waiter-app.embedded.settlement .checkout-tile-name{font-size:15px}
+  body.waiter-app.embedded.settlement .checkout-tile>b{font-size:15px}
+}
