@@ -22,6 +22,27 @@
     if(!dialog.open)dialog.showModal();
     closeButton.focus();
   }
+
+  function appConfirm(text=''){
+    return new Promise(resolve=>{
+      const confirmDialog=document.createElement('dialog');
+      confirmDialog.className='robo-alert robo-confirm';
+      confirmDialog.setAttribute('aria-labelledby','roboConfirmTitle');
+      confirmDialog.setAttribute('aria-describedby','roboConfirmMessage');
+      confirmDialog.innerHTML='<div class="robo-alert-mark" aria-hidden="true">?</div><div class="robo-alert-copy"><h2 id="roboConfirmTitle">Confirmar ação</h2><p id="roboConfirmMessage"></p></div><div class="robo-alert-actions"><button type="button" class="robo-alert-cancel">Cancelar</button><button type="button" class="robo-alert-proceed">Continuar</button></div>';
+      document.body.append(confirmDialog);
+      confirmDialog.querySelector('#roboConfirmMessage').textContent=String(text);
+      let answer=false,settled=false;
+      const finish=value=>{if(settled)return;settled=true;answer=value;confirmDialog.close();resolve(value);};
+      confirmDialog.querySelector('.robo-alert-cancel').addEventListener('click',()=>finish(false));
+      confirmDialog.querySelector('.robo-alert-proceed').addEventListener('click',()=>finish(true));
+      confirmDialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
+      confirmDialog.addEventListener('close',()=>{if(!settled)resolve(false);confirmDialog.remove();},{once:true});
+      confirmDialog.showModal();
+      confirmDialog.querySelector('.robo-alert-proceed').focus();
+    });
+  }
+  window.roboConfirm=appConfirm;
   window.alert=appAlert;
   window.roboAlert=appAlert;
 })();
