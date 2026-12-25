@@ -5,7 +5,7 @@ const money = c => 'R$ '+(c/100).toFixed(2).replace('.',',');
 const fail = (reason='draft') => {throw Error('invalid_'+reason)};
 const uniq = a => [...new Set(a)];
 const isInt = (v,min,max) => Number.isInteger(v)&&v>=min&&v<=max;
-const validCatalogId = value => isInt(value,1,1000000) ||
+const validCatalogId = value => Number.isSafeInteger(value) && value>=1 ||
   typeof value==='string' && /^catalog-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 const allowed = (v,values) => values.includes(v);
 export function validateCatalog(raw) {
