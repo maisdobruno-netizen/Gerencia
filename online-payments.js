@@ -10,7 +10,7 @@ function paymentActions(order) {
   if(order.onlineStatus==='needs_review'){
     const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_network_error:'A conexão com o PagBank falhou; não foi possível confirmar se a cobrança foi criada.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.'};
     const detail=errors[order.onlineErrorCode]||'Não foi possível obter um link de pagamento. Gere um novo checkout de teste.';
-    return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small><p><button onclick="retryOnlinePayment('+order.id+')">Gerar novo link de teste</button></p>';
+    return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small><p><button onclick="retryOnlinePayment('+order.id+')">Tentar novamente com segurança</button></p>';
   }
   const status='Aguardando pagamento · teste';
   const url=order.onlineCheckoutUrl;
@@ -34,24 +34,36 @@ async function updateOnlinePayment(id,create=false,showError=false) {
     order=orders.find(item=>item.id===id && item.onlinePaymentId===order.onlinePaymentId);
     if(!awaitingOnlinePayment(order))return;
     if(result.id!==order.onlinePaymentId || result.environment!=='sandbox' || result.amountCents!==Math.round(order.total*100))throw Error('O pagamento precisa de conferência.');
-    const status=result.status==='creating'?'preparing':result.status;
+    const status=result.status==='creating'?'creating':result.status;
     const checkoutUrl=result.url||'';
     if(order.onlineStatus===status && (order.onlineCheckoutUrl||'')===checkoutUrl)return;
     order.onlineStatus=status;
     order.onlineCheckoutUrl=checkoutUrl;
     order.onlineErrorCode=result.errorCode||'';
     if(status==='paid' && autoAcceptEnabled()){order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);}
+    if(status==='pending'&&checkoutUrl&&!order.onlineLinkAnnounced&&confirmedChatOrderId===id){
+      order.onlineLinkAnnounced=true;
+      say('IA Prensa','Para concluir seu pedido, pague pelo link seguro do PagBank.');
+      chat.at(-1).paymentUrl=checkoutUrl;
+    }
     save();
-  }catch(error){if(showError)alert(error.message);}
-  finally{pendingPaymentChecks.delete(id);}
+    if(confirmedChatOrderId===id)refreshChat();
+    if(status==='creating')setTimeout(()=>updateOnlinePayment(id,false),4000);
+  }catch(error){
+    order=orders.find(item=>item.id===id);
+    if(order&&awaitingOnlinePayment(order)&&order.onlineStatus==='preparing'){
+      order.onlineStatus='needs_review';
+      order.onlineErrorCode='gerencia_request_failed';
+      save();
+    }
+    if(showError)alert(error.message||'Não foi possível consultar o PagBank agora.');
+  }finally{pendingPaymentChecks.delete(id);}
 }
 
 async function retryOnlinePayment(id) {
   const order=orders.find(item=>item.id===id);
   if(!order || order.payment!=='Online' || order.onlineStatus!=='needs_review')return;
-  order.onlinePaymentId=crypto.randomUUID();
   order.onlineStatus='preparing';
-  order.onlineCheckoutUrl='';
   order.onlineErrorCode='';
   save();
   await updateOnlinePayment(id,true,true);
