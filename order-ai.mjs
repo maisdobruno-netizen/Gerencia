@@ -259,6 +259,7 @@ function offerStage(c) {
   if(/batata frita como acompanhamento/.test(text)) return 'side';
   if(/\b(bebida|refrigerante|suco|agua)\b/.test(text)) return 'drink';
   if(/bolo de coco|sobremesa/.test(text)) return 'dessert';
+  if(/mais alguma coisa|acrescentar/.test(text)) return upsellStage(c.cart,c.menu);
   return '';
 }
 function hasCategory(cart,menu,category) {
@@ -309,7 +310,7 @@ export function declineOffer(c){
   if(stage==='side') return respond(c,decision('change'),upsellPrompt(
     hasCategory(c.cart,c.menu,'Bebidas')?'dessert':'drink',c.menu));
   if(stage==='drink') return respond(c,decision('change'),upsellPrompt('dessert',c.menu));
-  if(stage==='dessert') return respond(c,decision('checkout'));
+  if(stage==='dessert'||stage==='done') return respond(c,decision('checkout'));
   const closes = /^(?:sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/.test(message);
   if(!closes) return null;
   return respond(c,decision('checkout'));
