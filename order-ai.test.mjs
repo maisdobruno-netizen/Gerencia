@@ -44,6 +44,18 @@ test('new catalog products with generated IDs remain available to customer chat'
   assert.throws(()=>validateCatalog([...menu,{...menu[0],id:'not-a-generated-id'}]));
 });
 
+test('timestamp-based catalog IDs accept greetings and cart items',()=>{
+  const productId=1760000000000;
+  const catalog=validateCatalog([...menu,{
+    ...menu.find(product=>product.id===9),
+    id:productId,name:'Coca-Cola Zero'
+  }]);
+  const cart=validateCart([{productId,quantity:1,adds:[],removes:[]}],catalog);
+  assert.equal(cart[0].name,'Coca-Cola Zero');
+  const response=interpret({message:'boa noite',menu:catalog,cart:[],history:[]},catalog,[]);
+  assert.equal(response.message,'boa noite');
+});
+
 test('the Prensa catalog replaces the old menu and keeps edits made to the new catalog',()=>{
   const app=simulatedApp();
   app.stored.set('gerencia-menu-v1',JSON.stringify(seed));
