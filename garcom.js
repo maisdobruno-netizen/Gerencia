@@ -250,7 +250,7 @@ window.w={
     if(currentBill().balance===0){ui.view='checkout';ui.error='';render();return;}
     const byItems=ui.view==='items'||Object.values(ui.selection).some(Boolean);
     const selection=byItems?currentBill().items.filter(i=>ui.selection[i.id]&&i.remaining>0).map(i=>({itemId:i.id,parts:ui.selection[i.id]})):undefined;
-    const amount=byItems?currentBill().items.filter(i=>ui.selection[i.id]&&i.remaining>0).reduce((sum,i)=>sum+Math.min(i.remaining,Math.ceil(i.cents/ui.selection[i.id])),0):parseMoney(ui.amount);
+    const amount=byItems?currentBill().items.filter(i=>ui.selection[i.id]&&i.remaining>0).reduce((sum,i)=>sum+Math.min(i.remaining,Math.ceil(i.cents/ui.selection[i.id])),0):parseMoney(ui.amount||currencyInput(Math.ceil(currentBill().balance/ui.split)));
     if(!amount||amount>currentBill().balance){ui.error='Confira o valor a receber ou selecione os itens.';render();return;}
     const tendered=method==='Dinheiro'&&ui.tendered?parseMoney(ui.tendered):amount;
     if(tendered===null||tendered<amount){ui.error='Confira o dinheiro entregue pelo cliente.';render();return;}
