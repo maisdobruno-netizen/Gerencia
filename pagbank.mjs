@@ -56,6 +56,8 @@ export class PagBankCheckout {
           saved.attempt=currentAttempt;
           saved.idempotencyKey=id.replaceAll('-','')+String(currentAttempt).padStart(2,'0');
         }
+        if(!saved.expirationDate)saved.expirationDate=new Date(Date.now()+30*60000).toISOString();
+        if(!Array.isArray(saved.methods))saved.methods=availableMethods;
         if(/^pagbank_http_4\d{2}$/.test(saved.errorCode||'')){
           const retryNumber=currentAttempt+1;
           saved.attempt=retryNumber;
@@ -65,7 +67,7 @@ export class PagBankCheckout {
         await txn.put('checkout',saved);
         return {kind:'create',record:saved};
       }
-      const record={id,amountCents,status:'creating',methods:availableMethods,attempt:1,idempotencyKey:id.replaceAll('-','')+'01',updatedAt:Date.now()};
+      const record={id,amountCents,status:'creating',methods:availableMethods,attempt:1,idempotencyKey:id.replaceAll('-','')+'01',expirationDate:new Date(Date.now()+30*60000).toISOString(),updatedAt:Date.now()};
       await txn.put('checkout',record);
       return {kind:'create',record};
     });
@@ -77,9 +79,9 @@ export class PagBankCheckout {
         method:'POST',headers:{authorization:'Bearer '+this.env.PAGBANK_SANDBOX_TOKEN,'content-type':'application/json','x-idempotency-key':record.idempotencyKey},
         signal:AbortSignal.timeout(15000),redirect:'error',body:JSON.stringify({
           reference_id:id,
-          expiration_date:new Date(Date.now()+30*60000).toISOString(),
+          expiration_date:record.expirationDate,
           items:[{reference_id:id,name:'Pedido Prensa Americana',quantity:1,unit_amount:amountCents}],
-          payment_methods:availableMethods.map(type=>({type})),
+          payment_methods:record.methods.map(type=>({type})),
           payment_methods_configs:[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:'1'}]}],
           return_url:origin+'/',payment_notification_urls:[origin+'/api/pagbank/webhook']
         })
