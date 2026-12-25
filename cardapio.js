@@ -3,6 +3,21 @@ const key=location.hash.slice(1),$=id=>document.getElementById(id),view=$('view'
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const money=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function normalizeBrazilWhatsApp(value){
+  let digits=String(value||'').replace(/\D/g,'');
+  if(digits.startsWith('55')&&(digits.length===12||digits.length===13))digits=digits.slice(2);
+  if(digits.startsWith('0')&&(digits.length===11||digits.length===12))digits=digits.slice(1);
+  return digits;
+}
+function validBrazilWhatsApp(value){
+  const digits=normalizeBrazilWhatsApp(value);
+  return /^[1-9]\d(?:9\d{8}|[2-5]\d{7})$/.test(digits);
+}
+function formatBrazilWhatsApp(value){
+  const digits=normalizeBrazilWhatsApp(value),ddd=digits.slice(0,2),number=digits.slice(2);
+  if(!validBrazilWhatsApp(digits))return String(value||'');
+  return '('+ddd+') '+(number.length===9?number.slice(0,5)+'-'+number.slice(5):number.slice(0,4)+'-'+number.slice(4));
+}
 let catalog,items=[],search='',details={},busy=false;
 async function api(op,fields={}){
   const res=await fetch('/api/menu-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,op,...fields}),signal:AbortSignal.timeout(12000)});
@@ -206,7 +221,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     for(const k of fields)destination[k]=f[k].value.trim();
     destination.deliveryNotes=f.deliveryNotes.value.trim();
     const {street,houseNumber,district,city,extra}=destination;
-    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?f.whatsapp.value.replace(/\D/g,''):details.whatsapp||''};
+    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?normalizeBrazilWhatsApp(f.whatsapp.value):details.whatsapp||''};
     if(details.channel==='Delivery'){
       details.cep=destination.code;
       details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
@@ -266,13 +281,16 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     if(document.activeElement===f.cep&&f.channel.value==='Delivery')fields.map(k=>f[k]).find(field=>!field.disabled)?.focus();
   }
   form.oninput=refresh;
+  f.whatsapp.oninput=()=>{f.whatsapp.setCustomValidity('');snapshot()};
+  f.whatsapp.onblur=()=>{if(validBrazilWhatsApp(f.whatsapp.value))f.whatsapp.value=formatBrazilWhatsApp(f.whatsapp.value);snapshot()};
   f.cep.onchange=refresh;
   form.onsubmit=e=>{
     e.preventDefault();snapshot();
     if(f.whatsapp){
-      const digits=details.whatsapp;
-      if(!/^(?:55)?\d{10,11}$/.test(digits)){f.whatsapp.setCustomValidity('Informe um WhatsApp válido com DDD.');f.whatsapp.reportValidity();return}
+      const digits=normalizeBrazilWhatsApp(f.whatsapp.value);
+      if(!validBrazilWhatsApp(digits)){f.whatsapp.setCustomValidity('Informe um celular com DDD. Ex.: (19) 99999-9999.');f.whatsapp.reportValidity();return}
       f.whatsapp.setCustomValidity('');
+      details.whatsapp=digits;
     }
     if(details.channel==='Delivery'&&(destination.status!=='ready'||!destination.street||!destination.district||!destination.city||!destination.houseNumber))return;
     onSave();
