@@ -51,8 +51,13 @@ export class PagBankCheckout {
         if(saved.amountCents!==amountCents)return {kind:'conflict',record:saved};
         if(saved.status==='pending'||saved.status==='paid')return {kind:'done',record:saved};
         if(saved.status==='creating'&&Date.now()-(saved.updatedAt||0)<45000)return {kind:'busy',record:saved};
-        const retryNumber=Number(saved.attempt||1)+1;
+        const currentAttempt=Number(saved.attempt||1);
+        if(!saved.idempotencyKey){
+          saved.attempt=currentAttempt;
+          saved.idempotencyKey=id.replaceAll('-','')+String(currentAttempt).padStart(2,'0');
+        }
         if(/^pagbank_http_4\d{2}$/.test(saved.errorCode||'')){
+          const retryNumber=currentAttempt+1;
           saved.attempt=retryNumber;
           saved.idempotencyKey=id.replaceAll('-','')+String(retryNumber).padStart(2,'0');
         }
