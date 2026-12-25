@@ -282,7 +282,8 @@ function offerChoices(c,category,intro) {
   const focus=c.menu.filter(product=>product.category===category);
   if(!focus.length) return null;
   const result=respond(c,decision('clarify',{question:'product',focusIds:focus.map(product=>product.id)}));
-  return {...result,reply:intro+' '+focus.map(product=>product.name).join(', ')+'. Qual você prefere?'};
+  const question=category==='Bebidas'?'Qual bebida você prefere e quantas unidades?':'Qual opção você prefere?';
+  return {...result,reply:intro+' '+focus.map(product=>product.name).join(', ')+'. '+question};
 }
 function acceptOffer(c) {
   const message=replyText(c.message);
