@@ -5,12 +5,14 @@ const money = c => 'R$ '+(c/100).toFixed(2).replace('.',',');
 const fail = (reason='draft') => {throw Error('invalid_'+reason)};
 const uniq = a => [...new Set(a)];
 const isInt = (v,min,max) => Number.isInteger(v)&&v>=min&&v<=max;
+const validCatalogId = value => isInt(value,1,1000000) ||
+  typeof value==='string' && /^catalog-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 const allowed = (v,values) => values.includes(v);
 export function validateCatalog(raw) {
   if (!Array.isArray(raw)||!raw.length||raw.length>40) fail();
   const seen=new Set();
   return raw.map(p=>{
-    if(!p || !isInt(p.id,1,1000000)||seen.has(p.id)||!isInt(p.priceCents,0,1000000)||!clean(p.name,100)) fail();
+    if(!p || !validCatalogId(p.id)||seen.has(p.id)||!isInt(p.priceCents,0,1000000)||!clean(p.name,100)) fail();
     seen.add(p.id);
     if(!Array.isArray(p.additions)||p.additions.length>20||!Array.isArray(p.removals)||p.removals.length>20) fail();
     const additions=p.additions.map(a=>{
@@ -22,7 +24,7 @@ export function validateCatalog(raw) {
   });
 }
 function item(raw, menu) {
-  if(!raw || !isInt(raw.productId,1,1000000)||!isInt(raw.quantity,1,99)||!Array.isArray(raw.adds)||!Array.isArray(raw.removes)||raw.adds.length>20||raw.removes.length>20) fail('line');
+  if(!raw || !validCatalogId(raw.productId)||!isInt(raw.quantity,1,99)||!Array.isArray(raw.adds)||!Array.isArray(raw.removes)||raw.adds.length>20||raw.removes.length>20) fail('line');
   const p=menu.find(p=>p.id===raw.productId); if(!p)fail('product');
   const adds=raw.adds.map(a=>{
     const name=typeof a==='string'?a:a?.name;
