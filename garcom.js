@@ -255,7 +255,7 @@ window.w={
     const tendered=method==='Dinheiro'&&ui.tendered?parseMoney(ui.tendered):amount;
     if(tendered===null||tendered<amount){ui.error='Confira o dinheiro entregue pelo cliente.';render();return;}
     const closeOnFullPayment=amount===currentBill().balance&&ordersFor(currentAccount()).every(o=>o.stage===5);
-    if(!await window.roboConfirm('Registrar recebimento confirmado de '+money(amount)+' em '+method+'?'+(method==='Dinheiro'?' Troco: '+money(tendered-amount)+'.':'')+(closeOnFullPayment?' A conta será encerrada e a mesa liberada.':'')))return;
+
     await perform({type:'pay',accountId:ui.accountId,method,amountCents:amount,selection,tenderedCents:tendered,closeOnFullPayment},result=>{ui.selection={};ui.tendered='';ui.split=Math.max(1,ui.split-1);ui.amount=currencyInput(Math.ceil(currentBill().balance/ui.split));ui.notice='Recebimento de '+money(result.amountCents)+' registrado.'+(result.changeCents?' Troco: '+money(result.changeCents):'');if(result.closed){ui.view='map';ui.notice+=' Mesa liberada.';}else if(currentBill().balance===0)ui.view='checkout';});
   },
   async closeAccount(){
