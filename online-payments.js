@@ -8,7 +8,7 @@ function paymentActions(order) {
   if(!order?.onlinePaymentId)return '';
   if(order.onlineStatus==='paid')return '<p><b>Pagamento aprovado · teste</b></p>';
   if(order.onlineStatus==='needs_review'){
-    const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_network_error:'A conexão com o PagBank falhou; não foi possível confirmar se a cobrança foi criada.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.'};
+    const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_network_error:'A conexão com o PagBank falhou; não foi possível confirmar se a cobrança foi criada.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.',gerencia_request_failed:'A solicitação ao sistema falhou. Tente novamente; o PagBank vai reutilizar a mesma cobrança de teste.'};
     const detail=errors[order.onlineErrorCode]||'Não foi possível obter um link de pagamento. Gere um novo checkout de teste.';
     return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small><p><button onclick="retryOnlinePayment('+order.id+')">Tentar novamente com segurança</button></p>';
   }
@@ -63,6 +63,7 @@ async function updateOnlinePayment(id,create=false,showError=false) {
 async function retryOnlinePayment(id) {
   const order=orders.find(item=>item.id===id);
   if(!order || order.payment!=='Online' || order.onlineStatus!=='needs_review')return;
+  if(!aiToken){alert('Conecte a chave do Gerência antes de tentar novamente.');return;}
   order.onlineStatus='preparing';
   order.onlineErrorCode='';
   save();
