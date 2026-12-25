@@ -5,7 +5,7 @@ export {SalonRoom} from './salon.mjs';
 import {AUDIO_MODEL,transcribeAudio,audioQuotaFetch} from './audio.mjs';
 import { checkDeliveryArea, originAddress } from './delivery-area.mjs';
 import { interpret, validateCatalog, validateCart, applyDecision, createReply, knownTurn } from './order-ai.mjs';
-import { pagBankStatus, paymentIdPattern, verifiedPagBankNotification } from './pagbank.mjs';
+import { pagBankStatus, paymentIdPattern, verifiedPagBankNotification, verifiedPagBankSignature } from './pagbank.mjs';
 export { PagBankCheckout } from './pagbank.mjs';
 
 const PREVIOUS_MODEL = '@cf/zai-org/glm-4.7-flash';
@@ -238,14 +238,23 @@ function paymentActor(env,id){return env.PAGBANK_PAYMENTS.get(env.PAGBANK_PAYMEN
 
 async function payments(request,env,url) {
   const status=pagBankStatus(env);
-  if(!status.available)return json({error:'pagbank_not_configured'},503);
-  if(url.pathname==='/api/pagbank/webhook' && request.method==='POST'){
+  if(!status.available)return json({error:'pagba  if(url.pathname==='/api/pagbank/webhook' && request.method==='POST'){
+    let body;
+    try{body=await boundedText(request);}catch{return json({error:'invalid_request'},400);}
+    let verified=false;
+    try{verified=await verifiedPagBankNotification(body,request.headers.get('x-authenticity-token'),env.PAGBANK_SANDBOX_TOKEN);}catch{}
+    const signature=request.headers.get('x-payload-signature');
+    if(!verified&&signature){
+      try{
+        const keyResponse=await paymentActor(env,'pagbank-webhook-public-key').fetch('https://pagbank.internal/public-key');
+        if(!keyResponse.ok)return json({error:'pagbank_key_unavailable'},503);
+        const keyResult=await keyResponse.json();
+        verified=await verifiedPagBankSignature(body,signature,keyResult.publicKey);
+      }catch{return json({error:'pagbank_key_unavailable'},503);}
+    }
+    if(!verified)return json({error:'invalid_signature'},401);
     let notice;
-    try {
-      const body=await boundedText(request);
-      if(!await verifiedPagBankNotification(body,request.headers.get('x-authenticity-token'),env.PAGBANK_SANDBOX_TOKEN))return json({error:'invalid_signature'},401);
-      notice=JSON.parse(body);
-    }catch{return json({error:'invalid_request'},400);}
+    try{notice=JSON.parse(body);}catch{return json({error:'invalid_request'},400);}
     if(!paymentIdPattern.test(notice?.reference_id||''))return new Response(null,{status:204});
     return paymentActor(env,notice.reference_id).fetch('https://pagbank.internal/notice',{method:'POST',body:JSON.stringify(notice)});
   }
