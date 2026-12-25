@@ -18,13 +18,78 @@ function checkoutLink(value) {
 }
 
 export async function verifiedPagBankNotification(body,signature,token) {
-  if(!token || !/^[\da-f]{64}$/i.test(signature||''))return false;
+  if(!token || !/^\\d{64}$/i.test(signature||''))return false;
   const bytes=new TextEncoder().encode(token+'-'+body);
   const expected=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
   const received=signature.toLowerCase();
   let difference=0;
   for(let i=0;i<64;i++)difference|=received.charCodeAt(i)^expected.charCodeAt(i);
   return difference===0;
+}
+
+function base64Bytes(value) {
+  if(typeof value!=='string')return null;
+  const normalized=value.trim().replace(/-/g,'+').replace(/_/g,'/');
+  if(!normalized||!/^[A-Za-z0-9+/]+={0,2}$/.test(normalized))return null;
+  try{
+    const binary=atob(normalized.padEnd(Math.ceil(normalized.length/4)*4,'='));
+    return Uint8Array.from(binary,char=>char.charCodeAt(0));
+  }catch{return null;}
+}
+
+function derLength(bytes,offset) {
+  if(offset>=bytes.length)return null;
+  const first=bytes[offset++];
+  if(first<128)return {length:first,offset};
+  const count=first&127;
+  if(count<1||count>2||offset+count>bytes.length)return null;
+  let length=0;
+  for(let i=0;i<count;i++)length=length*256+bytes[offset+i];
+  return {length,offset:offset+count};
+}
+
+function derInteger(bytes,offset) {
+  if(bytes[offset++]!==2)return null;
+  const decoded=derLength(bytes,offset);
+  if(!decoded)return null;
+  let value=bytes.slice(decoded.offset,decoded.offset+decoded.length);
+  if(!value.length||decoded.offset+decoded.length>bytes.length)return null;
+  while(value.length>1&&value[0]===0)value=value.slice(1);
+  if(value.length>32)return null;
+  const padded=new Uint8Array(32);
+  padded.set(value,32-value.length);
+  return {value:padded,offset:decoded.offset+decoded.length};
+}
+
+function ecdsaSignatureBytes(bytes) {
+  if(bytes.length===64)return bytes;
+  if(bytes[0]!==48)return null;
+  const sequence=derLength(bytes,1);
+  if(!sequence||sequence.offset+sequence.length!==bytes.length)return null;
+  const r=derInteger(bytes,sequence.offset);
+  const s=r&&derInteger(bytes,r.offset);
+  if(!s||s.offset!==bytes.length)return null;
+  const raw=new Uint8Array(64);
+  raw.set(r.value,0);raw.set(s.value,32);
+  return raw;
+}
+
+export async function verifiedPagBankSignature(body,signatureHeader,publicKeyBase64) {
+  const publicKeyBytes=base64Bytes(publicKeyBase64);
+  const signatures=String(signatureHeader||'').split(',').map(value=>value.trim()).filter(Boolean);
+  if(!publicKeyBytes||!signatures.length)return false;
+  try{
+    const publicKey=await crypto.subtle.importKey('spki',publicKeyBytes,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    const payload=new TextEncoder().encode(body);
+    for(const value of signatures){
+      const signature=ecdsaSignatureBytes(base64Bytes(value)||new Uint8Array());
+      if(!signature)continue;
+      try{
+        if(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,signature,payload))return true;
+      }catch{}
+    }
+  }catch{return false;}
+  return false;
 }
 
 export class PagBankCheckout {
@@ -34,8 +99,29 @@ export class PagBankCheckout {
     const path=new URL(request.url).pathname;
     if(path==='/create')return this.create(await request.json());
     if(path==='/notice')return this.confirm(await request.json());
+    if(path==='/public-key')return this.publicKey();
     const record=await this.storage.get('checkout');
     return record ? this.response(record) : json({error:'payment_not_found'},404);
+  }
+
+  async publicKey() {
+    const cached=await this.storage.get('webhook-public-key');
+    if(cached?.key&&Date.now()-(cached.fetchedAt||0)<6*60*60*1000)return json({publicKey:cached.key});
+    try{
+      const response=await this.fetchCheckout(sandboxUrl+'/public-keys?type=webhook',{
+        method:'GET',headers:{authorization:'Bearer '+this.env.PAGBANK_SANDBOX_TOKEN,accept:'application/json'},
+        signal:AbortSignal.timeout(10000),redirect:'error'
+      });
+      if(!response.ok)throw Error('key_request_failed');
+      const result=await response.json();
+      if(!base64Bytes(result?.public_key))throw Error('key_response_invalid');
+      const entry={key:result.public_key.trim(),fetchedAt:Date.now()};
+      await this.storage.put('webhook-public-key',entry);
+      return json({publicKey:entry.key});
+    }catch{
+      if(cached?.key)return json({publicKey:cached.key});
+      return json({error:'pagbank_key_unavailable'},503);
+    }
   }
 
   response(record) {
