@@ -503,7 +503,7 @@ function openCatalogEditor(i){
     if(k==='removals'&&/^lanches?$/i.test(p.category.trim()))return '<label class="catalog-field-wide">Retiradas automáticas pelos ingredientes<textarea readonly name="removals" rows="2">'+esc(p.removals)+'</textarea></label>';
     if(k==='photo')return '<label class="catalog-field-wide">Foto do produto<div class="catalog-photo-editor">'+catalogPhoto(p)+'<label class="catalog-photo-button">▧ Alterar foto<input name="photoFile" type="file" accept="image/png,image/jpeg,image/webp"></label></div><input class="catalog-photo-url" name="photo" type="url" placeholder="Ou cole uma URL HTTPS da imagem" value="'+esc(p.photo&&!p.photo.startsWith('data:')?p.photo:'')+'"><small>Imagem reduzida automaticamente para caber no cardápio.</small></label>';
     const numeric=k==='price'||k==='minutes',long=['description','ingredients','allergens','additions','removals','ai'].includes(k);
-    return '<label class="'+(long?'catalog-field-wide':'')+'">'+esc(label)+(long?'<textarea name="'+k+'" rows="2">'+esc(p[k])+'</textarea>':'<input name="'+k+'" '+(numeric?'type="number" min="0" step="any" required':k==='name'||k==='category'?'required':'')+' value="'+esc(p[k])+'">')+'</label>';
+    return '<label class="'+(long?'catalog-field-wide':'')+'">'+esc(label)+(long?'<textarea name="'+k+'" rows="2">'+esc(p[k])+'</textarea>':'<input name="'+k+'" '+(numeric?'type="number" min="0" step="any" '+(k==='price'?'required':''):k==='name'||k==='category'?'required':'')+' value="'+esc(p[k])+'">')+'</label>';
   };
   dialog.innerHTML='<form onsubmit="event.preventDefault();saveCatalogEditor('+i+',this)"><div class="catalog-editor-head"><div><small>Ficha do produto</small><h2 id="catalogEditorTitle">'+esc(p.name||'Novo produto')+'</h2></div><button type="button" onclick="closeCatalogEditor('+i+')" aria-label="Fechar ficha">✕</button></div><div class="catalog-editor-body"><div class="catalog-editor-fields">'+Object.entries(fields).map(([k,label])=>input(k,label)).join('')+'<label class="catalog-availability-field"><input type="checkbox" name="active" '+(p.active?'checked':'')+'> Disponível para venda</label></div><p class="catalog-form-feedback" role="status" aria-live="polite"></p></div><div class="catalog-editor-footer"><button type="button" onclick="closeCatalogEditor('+i+')">Cancelar</button><button class="primary">Salvar alterações</button></div></form>';
   dialog.querySelector('[name="photoFile"]').addEventListener('change',event=>previewCatalogPhotoFile(event.target));
@@ -546,9 +546,14 @@ function saveCatalogEditor(i,form){
   for(const k of Object.keys(fields)){
     const value=form.elements[k].value.trim();
     if((k==='name'||k==='category')&&!value){fail('Preencha o nome e a categoria do produto.');return}
-    if(k==='price'||k==='minutes'){
+    if(k==='price'){
       const n=Number(value);
-      if(!value||!Number.isFinite(n)||n<0){fail('Confira o preço e o tempo de preparo.');return}
+      if(!value||!Number.isFinite(n)||n<0){fail('Confira o preço.');return}
+      updated[k]=n;
+    }else if(k==='minutes'){
+      if(!value){updated[k]='';continue}
+      const n=Number(value);
+      if(!Number.isFinite(n)||n<0){fail('Confira o tempo de preparo.');return}
       updated[k]=n;
     }else updated[k]=value;
   }
