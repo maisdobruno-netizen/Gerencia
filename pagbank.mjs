@@ -39,8 +39,8 @@ export class PagBankCheckout {
   }
 
   response(record) {
-    const {id,amountCents,status,url,paymentMethod}=record;
-    return json({id,amountCents,status,url,paymentMethod,environment:'sandbox'});
+    const {id,amountCents,status,url,paymentMethod,errorCode}=record;
+    return json({id,amountCents,status,url,paymentMethod,errorCode,environment:'sandbox'});
   }
 
   async create({id,amountCents,origin}) {
@@ -65,13 +65,20 @@ export class PagBankCheckout {
           return_url:origin+'/',payment_notification_urls:[origin+'/api/pagbank/webhook']
         })
       });
-      if(response.ok){
-        const checkout=await response.json();
-        const url=checkoutLink(checkout.links?.find(link=>link.rel==='PAY')?.href);
-        if(/^CHEC_[A-Z0-9-]+$/i.test(checkout.id||'') && url){record.status='pending';record.checkoutId=checkout.id;record.url=url;}
+      if(!response.ok){
+        record.errorCode='pagbank_http_'+response.status;
+      }else{
+        let checkout;
+        try{checkout=await response.json();}catch{record.errorCode='pagbank_invalid_response';}
+        if(checkout){
+          const url=checkoutLink(checkout.links?.find(link=>link.rel==='PAY')?.href);
+          if(/^CHEC_[A-Z0-9-]+$/i.test(checkout.id||'') && url){record.status='pending';record.checkoutId=checkout.id;record.url=url;delete record.errorCode;}
+          else record.errorCode='pagbank_invalid_response';
+        }
       }
     }catch{
-      // Keep the same reference after an uncertain response to avoid creating a second checkout.
+      // The upstream request may have succeeded before the connection failed.
+      record.errorCode='pagbank_network_error';
     }
     if(record.status==='creating') record.status='needs_review';
     await this.storage.transaction(async txn=>{
