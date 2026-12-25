@@ -19,7 +19,7 @@ function currentBill(account=currentAccount()){
   return {items,payments,total,paid:received,balance:total-received};
 }
 const action=(name,...args)=>'w.'+name+'('+args.map(v=>JSON.stringify(v)).join(',')+')';
-const confirmAction=text=>typeof window.roboConfirm==='function'?confirmAction(text):Promise.resolve(window.confirm(text));
+const confirmAction=text=>typeof window.roboConfirm==='function'?window.roboConfirm(text):Promise.resolve(window.confirm(text));
 const button=(label,code,kind='')=>'<button type="button" class="'+kind+'" onclick="'+esc(code)+'" '+(client.busy?'disabled':'')+'>'+esc(label)+'</button>';
 const cartTotal=()=>ui.cart.reduce((sum,item)=>sum+item.cents,0);
 const currencyInput=cents=>(cents/100).toFixed(2).replace('.',',');
