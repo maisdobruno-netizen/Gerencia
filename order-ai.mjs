@@ -555,7 +555,7 @@ export function applyDecision(d,c){
   return {cart:resultCart,channel,address,cep,payment,question,checkout,intent:d.intent,focus,next,changed:d.ops.length>0};
 }
 const line = x => x.quantity+'× '+x.name+x.adds.map(a=>' + '+a.name).join('')+x.removes.map(a=>' sem '+a).join('');
-const qtext={product:'Qual produto do nosso cardápio você quis dizer?',quantity:'Quantas unidades você deseja?',option:'Qual adicional ou retirada você quer? Preciso confirmar para não errar.',target:'Em qual dos itens você quer fazer essa alteração?',availability:'Não encontrei essa opção cadastrada. Quer escolher outra do cardápio?',general:'Pode me explicar só um pouco melhor o que você deseja?',brand:'Você precisa de uma marca ou tamanho específico? Vou confirmar a disponibilidade.',payment:'Qual será a forma de pagamento: Pix, cartão ou dinheiro?',address:'Pode me informar a rua, o número, o bairro e o CEP da entrega?',channel:'É para entrega ou retirada no balcão?'};
+const qtext={product:'Qual produto do nosso cardápio você quis dizer?',quantity:'Quantas unidades você deseja?',option:'Qual adicional ou retirada você quer? Preciso confirmar para não errar.',target:'Em qual dos itens você quer fazer essa alteração?',availability:'Não encontrei essa opção cadastrada. Quer escolher outra do cardápio?',general:'Pode me explicar só um pouco melhor o que você deseja?',brand:'Você precisa de uma marca ou tamanho específico? Vou confirmar a disponibilidade.',payment:'Qual será a forma de pagamento? Recomendamos pagamento online via PagBank. Também aceitamos Pix, dinheiro, crédito ou débito.',address:'Pode me informar a rua, o número, o bairro e o CEP da entrega?',channel:'É para entrega ou retirada no balcão?'};
 export function createReply(r,c){
   const focus=c.menu.filter(p=>r.focus.includes(p.id));
   const listed=focus.map(p=>p.name).join(', ');
@@ -576,8 +576,8 @@ export function createReply(r,c){
   if(r.next==='cep')return 'Anotei o endereço. Qual é o CEP da entrega?';
   if(r.next==='payment') {
     if(r.channel==='Delivery' && r.payment==='Cartão')return 'Na entrega, você prefere crédito ou débito? O pagamento na maquininha acrescenta R$ 2,00 ao pedido.';
-    if(r.channel==='Delivery')return 'Qual será a forma de pagamento? Pix, dinheiro, crédito ou débito na entrega. A maquininha acrescenta R$ 2,00. Dinheiro é isento da taxa de retorno.';
-    return 'Como será o pagamento? Pix, crédito, débito ou dinheiro?';
+    if(r.channel==='Delivery')return 'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank para confirmar com rapidez. Também aceitamos Pix, dinheiro, crédito ou débito na entrega. A maquininha acrescenta R$ 2,00. Dinheiro é isento da taxa de retorno.';
+    return 'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank para confirmar com rapidez. Também aceitamos Pix, crédito, débito ou dinheiro.';
   }
   if(r.next==='empty')return 'Antes de fechar, o que você gostaria de pedir?';
   if(r.next==='review')return '';
