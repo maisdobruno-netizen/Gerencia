@@ -447,7 +447,7 @@ function catalogGroups(){
 function catalogPhoto(p){
   const photo=String(p.photo||'');
   const valid=/^https:\/\//i.test(photo)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(photo)||/^\/catalog-photos\/[a-z0-9-]+\.webp$/i.test(photo);
-  return '<div class="catalog-thumb"><span class="catalog-photo-empty">Sem foto</span>'+(valid?'<img loading="lazy" src="'+esc(photo)+'" alt="'+esc(p.name)+'" onload="this.parentElement.classList.add(\\'has-photo\\')" onerror="this.hidden=true;this.parentElement.classList.remove(\\'has-photo\\')">':'')+'</div>';
+  return '<div class="catalog-thumb"><span class="catalog-photo-empty">Sem foto</span>'+(valid?'<img loading="lazy" src="'+esc(photo)+'" alt="'+esc(p.name)+'" onload="this.parentElement.classList.add(\'has-photo\')" onerror="this.hidden=true;this.parentElement.classList.remove(\'has-photo\')">':'')+'</div>';
 }
 function catalogTabs(){
   return ['Todos',...catalogGroups()].map(category=>'<button type="button" class="catalog-tab" data-category="'+esc(category)+'" aria-pressed="'+(catalogCategory===category)+'" onclick="catalogCategory=this.dataset.category;refreshCatalog()">'+esc(category)+' <span>'+(category==='Todos'?menu.length:menu.filter(p=>(p.category||'Sem categoria')===category).length)+'</span></button>').join('');
