@@ -85,9 +85,24 @@ function setCouponComplaint(id,pending){
   processReturnCoupons();refreshChat();
 }
 
+function deliveryElapsed(start,end) {
+  if(!Number.isFinite(start)||!Number.isFinite(end))return 'não disponível';
+  const minutes=Math.max(0,Math.floor((end-start)/60000));
+  if(minutes<1)return 'menos de 1 minuto';
+  const hours=Math.floor(minutes/60),remaining=minutes%60;
+  return hours?hours+'h'+(remaining?' '+remaining+'min':''):minutes+' min';
+}
+
 function completeOrder(order,now=Date.now(),history=orders) {
   if(!Number.isFinite(order.completedAt)) order.completedAt=now;
   now=order.completedAt;
+  if(order.channel==='Delivery'&&order.stage===5&&customerIdentity(order)){
+    order.customerUpdates??=[];
+    if(!order.customerUpdates.some(update=>update.event==='purchase_thanks')){
+      const elapsed=deliveryElapsed(order.createdAt,now);
+      order.customerUpdates.push({event:'purchase_thanks',text:'Obrigado por pedir no Prensa! ❤️\\n⏱️ O tempo total, do pedido até a entrega, foi de '+elapsed+'.\\nBom apetite e uma ótima noite! 🌙',at:now});
+    }
+  }
   if(order.channel!=='Delivery' || order.stage!==5 || !customerIdentity(order) || order.returnCoupon) return;
   const purchases=history.filter(other=>matchesCustomer(other,customerIdentity(order))&&other.stage===5&&Number.isFinite(other.completedAt)&&other.completedAt<=now);
   if(hasPendingComplaint(customerIdentity(order),history)||(purchases.length!==1&&!customerFrequency(customerIdentity(order),now,history).slowing)) return;
