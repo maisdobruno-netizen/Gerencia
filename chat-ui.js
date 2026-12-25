@@ -721,7 +721,7 @@ function chatQuestionActions(message,last){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha como receber o pedido"><button type="button" class="pickup-route" onclick="chatSend(\'Entrega\')">Entrega</button><button type="button" class="pickup-route" onclick="chatSend(\'Retirada no balcão\')">Retirada</button></div>';
   }
   if(/\b(pagamento|forma de pagar|forma de pagamento)\b/.test(text)&&/\b(pix|dinheiro|credito|debito|online|cartao)\b/.test(text)&&/[?¿]/.test(message.t||'')){
-    return '<div class="chat-choice-actions" role="group" aria-label="Escolha a forma de pagamento"><button type="button" class="pickup-route" onclick="chatSend(\'Pix\')">Pix</button><button type="button" class="pickup-route" onclick="chatSend(\'Dinheiro\')">Dinheiro</button><button type="button" class="pickup-route" onclick="chatSend(\'Débito\')">Maquininha débito</button><button type="button" class="pickup-route" onclick="chatSend(\'Crédito\')">Maquininha Crédito</button><button type="button" class="pickup-route" onclick="chatSend(\'Online\')">Pagamento online</button></div>';
+    return '<div class="chat-choice-actions" role="group" aria-label="Escolha a forma de pagamento"><button type="button" class="pickup-route" onclick="chatSend(\'Online\')">Pagamento online · recomendado</button><button type="button" class="pickup-route" onclick="chatSend(\'Pix\')">Pix</button><button type="button" class="pickup-route" onclick="chatSend(\'Dinheiro\')">Dinheiro</button><button type="button" class="pickup-route" onclick="chatSend(\'Débito\')">Maquininha débito</button><button type="button" class="pickup-route" onclick="chatSend(\'Crédito\')">Maquininha crédito</button></div>';
   }
   if(/\b(cardapio|menu)\b/.test(text)&&/\b(posso mostrar|mostrar|quer ver|quer conhecer|nosso cardapio|menu digital)\b/.test(text)){
     return '<button type="button" class="pickup-route" onclick="showMenuAndOpen()">Ver cardápio</button>';
@@ -735,7 +735,7 @@ function addChatAccompaniment(productId){
     basket=appendManualItem(basket,{productId:product.id,quantity:1,adds:[],removes:[]});
     clearReview();
     say('Cliente',product.name);
-    say('IA Prensa','Adicionei '+product.name+' ao pedido. Quer mais alguma coisa?');
+    say('IA Prensa','Adicionei '+product.name+' ao pedido. Quer alguma bebida? Se sim, me diga qual e quantas unidades.');
     refreshChat();
   }catch(error){say('Sistema',error.message);refreshChat();}
 }
