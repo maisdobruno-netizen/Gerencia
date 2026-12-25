@@ -146,11 +146,21 @@ function checkoutView(){
   return '<div class="checkout-shell">'+summary+details+payment+editor+'</div>';
 }
 function itemsView(){
-  if(!currentAccount())return closedView();const b=currentBill();
+  if(!currentAccount())return closedView();
+  const b=currentBill();
   if(b.balance===0)return checkoutView();
-  const unpaid=b.items.filter(item=>item.remaining>0),allSelected=unpaid.length>0&&unpaid.every(item=>ui.selection[item.id]===1);
+  const unpaid=b.items.filter(item=>item.remaining>0);
+  const allSelected=unpaid.length>0&&unpaid.every(item=>ui.selection[item.id]===1);
   const selected=b.items.filter(item=>ui.selection[item.id]&&item.remaining>0).reduce((sum,item)=>sum+Math.min(item.remaining,Math.ceil(item.cents/ui.selection[item.id])),0);
-  return billSummary(b)+'<section class="card"><h3>Selecione o que esta pessoa vai pagar</h3><label class="remove"><input type="checkbox" '+(allSelected?'checked ':'')+(unpaid.length?'':'disabled ')+'onchange="w.selectAll(this.checked)"> Selecionar todos os itens em aberto</label>'+b.items.map(item=>'<div class="line"><label class="remove"><input type="checkbox" '+(item.remaining<=0?'disabled':'')+' '+(ui.selection[item.id]?'checked':'')+' onchange="w.selectItem(\''+item.id+'\',this.checked)"><span>'+item.quantity+'× '+esc(item.name)+' · Pedido #M'+item.number+'</span></label>'+modifiers(item)+'<div class="row between"><small>Restante: '+money(item.remaining)+'</small><label>Dividir este item em<select class="fraction" '+(item.remaining<=0?'disabled':'')+' onchange="w.parts(\''+item.id+'\',Number(this.value))">'+Array.from({length:20},(_,i)=>i+1).map(n=>'<option value="'+n+'" '+((ui.selection[item.id]||1)===n?'selected':'')+'>'+n+' parte(s)</option>').join('')+'</select></label></div></div>').join('')+'</section><section class="card stack"><div class="balance">Selecionado a pagar: '+money(selected)+'</div>'+paymentButtons()+(ui.method==='Dinheiro'?'<label>Dinheiro entregue (R$)<input inputmode="decimal" value="'+esc(ui.tendered)+'" oninput="w.set(\'tendered\',this.value)" placeholder="Para calcular o troco"></label>':'')+button('Registrar pagamento',action('pay',ui.method),'primary full')</section>'+paymentHistory(b)+footer(button('Voltar ao fechamento',action('go','checkout'),'primary'));
+  const rows=b.items.map(item=>{
+    const selectAction='w.selectItem('+JSON.stringify(item.id)+',this.checked)';
+    const partsAction='w.parts('+JSON.stringify(item.id)+',Number(this.value))';
+    const options=Array.from({length:20},(_,index)=>index+1).map(n=>'<option value="'+n+'" '+((ui.selection[item.id]||1)===n?'selected':'')+'>'+n+' parte(s)</option>').join('');
+    return '<div class="line"><label class="remove"><input type="checkbox" '+(item.remaining<=0?'disabled ':'')+(ui.selection[item.id]?'checked ':'')+'onchange="'+esc(selectAction)+'"><span>'+item.quantity+'× '+esc(item.name)+' · Pedido #M'+item.number+'</span></label>'+modifiers(item)+'<div class="row between"><small>Restante: '+money(item.remaining)+'</small><label>Dividir este item em<select class="fraction" '+(item.remaining<=0?'disabled ':'')+'onchange="'+esc(partsAction)+'">'+options+'</select></label></div></div>';
+  }).join('');
+  const selectAllAction='w.selectAll(this.checked)';
+  const payment=paymentButtons()+(ui.method==='Dinheiro'?'<label>Dinheiro entregue (R$)<input inputmode="decimal" value="'+esc(ui.tendered)+'" oninput="w.set(&#39;tendered&#39;,this.value)" placeholder="Para calcular o troco"></label>':'');
+  return billSummary(b)+'<section class="card"><h3>Selecione o que esta pessoa vai pagar</h3><label class="remove"><input type="checkbox" '+(allSelected?'checked ':'')+(unpaid.length?'':'disabled ')+'onchange="'+esc(selectAllAction)+'"> Selecionar todos os itens em aberto</label>'+rows+'</section><section class="card stack"><div class="balance">Selecionado a pagar: '+money(selected)+'</div>'+payment+button('Registrar pagamento',action('pay',ui.method),'primary full')+'</section>'+paymentHistory(b)+footer(button('Voltar ao fechamento',action('go','checkout'),'primary'));
 }
 function labelsView(){return '<form class="card stack" onsubmit="event.preventDefault();w.saveLabels(this)"><label>Quantidade de pessoas<input name="people" type="number" min="1" max="99" required value="'+ui.people+'"></label><label>Comanda (opcional)<input name="comanda" maxlength="40" value="'+esc(ui.comanda)+'"></label><label>Cliente (opcional)<input name="customer" maxlength="80" value="'+esc(ui.customer)+'"></label><button class="primary">Salvar identificação</button></form>';}
 function tableOptions(freeOnly=false){const account=currentAccount();return Array.from({length:state().tableCount},(_,i)=>i+1).filter(t=>!account?.tables.includes(t)&&(!freeOnly||!atTable(t))).map(t=>'<option value="'+t+'">Mesa '+t+(atTable(t)?' · ocupada':' · livre')+'</option>').join('');}
