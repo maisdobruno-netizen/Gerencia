@@ -551,6 +551,19 @@ function paymentTestEnvironment({debit=false}={}) {
   return {paymentEnv,calls,payNotice};
 }
 
+test('PagBank checkout surfaces a sanitized Sandbox authentication failure',async()=>{
+  const values=new Map();
+  const storage={get:async key=>values.get(key),put:async(key,value)=>values.set(key,structuredClone(value))};
+  const actor=new PagBankCheckout({storage:{...storage,transaction:fn=>fn(storage)}},{PAGBANK_SANDBOX_TOKEN:'secret-token'},
+    async()=>new Response(JSON.stringify({error_messages:[{code:'unauthorized'}]}),{status:401}));
+  const result=await (await actor.fetch(new Request('https://pagbank.internal/create',{method:'POST',body:JSON.stringify({
+    id:'c06b27b5-8406-4f8f-9d06-0fef4ac22211',amountCents:8870,origin:'https://gerencia.example'
+  })}))).json();
+  assert.equal(result.status,'needs_review');
+  assert.equal(result.errorCode,'pagbank_http_401');
+  assert.equal(JSON.stringify(result).includes('secret-token'),false);
+});
+
 test('PagBank sandbox deduplicates checkout and validates the signed paid amount',async()=>{
   const {paymentEnv,calls,payNotice}=paymentTestEnvironment({debit:true});
   const id='c06b27b5-8406-4f8f-9d06-0fef4ac22211';
