@@ -365,9 +365,9 @@ function kanbanOrderInfo(order){
   const repeatedTableName=order.channel==='Mesa'&&String(order.customer||'').trim().toLowerCase()===String(destination||'').trim().toLowerCase();
   const customerRow=repeatedTableName&&!order.customerPhone?'':'<div class="kanban-order-row"><b>'+(Number.isSafeInteger(order.id)&&!order.demoBatch?'<button class="crm-link" onclick="openCustomerProfile(\''+normalizeCustomerPhone(order.customerPhone)+'\','+order.id+')">'+esc(order.customer||'Identificar cliente')+'</button>':esc(order.customer||'Cliente a identificar'))+' '+(order.customer?customerBadge(customerIdentity(order)):'')+'</b>'+(order.customerPhone?'<small>'+esc(order.customerPhone)+'</small>':'')+'</div>';
   return '<div class="kanban-order-top"><strong>Pedido #'+esc(order.salonNumber||order.id)+'</strong>'+(created?'<time>'+esc(created)+'</time>':'')+'</div>'+
-    (countdown||'<div class="kanban-channel">'+esc(channel)+'</div>')+customerRow+
+    (countdown||(order.channel==='Mesa'?'':'<div class="kanban-channel">'+esc(channel)+'</div>'))+customerRow+
     (destination?'<div class="kanban-destination">'+esc(destination)+'</div>':'')+(order.channel==='Delivery'&&order.deliveryNotes?'<div class="kanban-destination"><b>Motoboy:</b> '+esc(order.deliveryNotes)+'</div>':'')+
-    '<div class="kanban-order-row"><span>'+esc(method)+' '+paid+'</span>'+total+'</div>';
+    '<div class="kanban-order-row">'+(order.channel==='Mesa'?'':'<span>'+esc(method)+' '+paid+'</span>')+total+'</div>';
 }
 function showSimulatedTracking(id){
   const order=orders.find(o=>o.id===id&&o.channel==='Delivery'&&o.stage>=4);
