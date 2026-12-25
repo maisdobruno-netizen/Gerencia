@@ -31,6 +31,18 @@ const message='Dois Bacon Burger, um sem cheddar, uma batata e uma coca';
 const context=(data={})=>interpret({message,cart:[],...data},menu,validateCart(data.cart||[],menu));
 const dec=(options={})=>({intent:'change',ops:[],focusIds:[],question:'',channel:'',address:'',payment:'',resolved:false,...options});
 const add=(id,quantity=1,adds=[],removes=[])=>({type:'add',productId:id,quantity,adds,removes});
+test('new catalog products with generated IDs remain available to customer chat',()=>{
+  const productId='catalog-550e8400-e29b-41d4-a716-446655440000';
+  const catalog=validateCatalog([...menu,{
+    ...menu.find(product=>product.id===9),
+    id:productId,name:'Coca-Cola Zero'
+  }]);
+  const cart=validateCart([{productId,quantity:1,adds:[],removes:[]}],catalog);
+  assert.equal(cart[0].name,'Coca-Cola Zero');
+  const c=interpret({message:'boa noite',menu:catalog,cart:[],history:[]},catalog,[]);
+  assert.equal(c.message,'boa noite');
+  assert.throws(()=>validateCatalog([...menu,{...menu[0],id:'not-a-generated-id'}]));
+});
 
 test('the Prensa catalog replaces the old menu and keeps edits made to the new catalog',()=>{
   const app=simulatedApp();
