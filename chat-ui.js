@@ -1349,6 +1349,15 @@ function chatBody(message){
     return '<span class="menu-price"><span>'+esc(match[1])+'</span><span aria-hidden="true">'+match[2]+'</span><b>'+match[3]+'</b></span>';
   }).join('\n');
 }
+function chatPaymentAction(message){
+  if(!message.paymentUrl)return '';
+  try{
+    const url=new URL(message.paymentUrl);
+    const hosts=['pagamento.pagbank.com.br','sandbox.pagamento.pagbank.com.br','pagamento.sandbox.pagbank.com.br','sandbox.pagseguro.uol.com.br','pagamento.sandbox.pagseguro.uol.com.br','pagamento.pagseguro.uol.com.br'];
+    if(url.protocol!=='https:'||!hosts.includes(url.hostname)||url.username||url.password||url.port)return '';
+    return '<a class="pickup-route" href="'+esc(url.href)+'" target="_blank" rel="noopener noreferrer">Pagar agora pelo PagBank</a>';
+  }catch{return ''}
+}
 function draftBoardMenu(){
   const products=activeCatalog();
   if(!products.length){alert('O cardápio ainda não tem itens disponíveis.');return;}
@@ -1418,7 +1427,7 @@ function chatView(savedDraft){
   const updates=simulatedCustomerUpdates(chatCustomerIdentity());
   const messages=chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():inquiryCard(message,index===chat.length-1);
-    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message,index===chat.length-1)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
+    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${chatPaymentAction(message)}${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message,index===chat.length-1)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
