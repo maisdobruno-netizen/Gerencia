@@ -45,17 +45,31 @@ export class PagBankCheckout {
 
   async create({id,amountCents,origin}) {
     const availableMethods=this.env.PAGBANK_DEBIT_ENABLED==='true'?methods:methods.slice(0,2);
-    const record={id,amountCents,status:'creating',methods:availableMethods};
-    const existing=await this.storage.transaction(async txn=>{
+    const claim=await this.storage.transaction(async txn=>{
       const saved=await txn.get('checkout');
-      if(saved)return saved;
+      if(saved){
+        if(saved.amountCents!==amountCents)return {kind:'conflict',record:saved};
+        if(saved.status==='pending'||saved.status==='paid')return {kind:'done',record:saved};
+        if(saved.status==='creating'&&Date.now()-(saved.updatedAt||0)<45000)return {kind:'busy',record:saved};
+        const retryNumber=Number(saved.attempt||1)+1;
+        if(/^pagbank_http_4\d{2}$/.test(saved.errorCode||'')){
+          saved.attempt=retryNumber;
+          saved.idempotencyKey=id.replaceAll('-','')+String(retryNumber).padStart(2,'0');
+        }
+        saved.status='creating';saved.errorCode='';saved.updatedAt=Date.now();
+        await txn.put('checkout',saved);
+        return {kind:'create',record:saved};
+      }
+      const record={id,amountCents,status:'creating',methods:availableMethods,attempt:1,idempotencyKey:id.replaceAll('-','')+'01',updatedAt:Date.now()};
       await txn.put('checkout',record);
-      return null;
+      return {kind:'create',record};
     });
-    if(existing)return existing.amountCents===amountCents?this.response(existing):json({error:'payment_amount_changed'},409);
+    if(claim.kind==='conflict')return json({error:'payment_amount_changed'},409);
+    if(claim.kind==='done'||claim.kind==='busy')return this.response(claim.record);
+    const record=claim.record;
     try{
       const response=await this.fetchCheckout(sandboxUrl+'/checkouts',{
-        method:'POST',headers:{authorization:'Bearer '+this.env.PAGBANK_SANDBOX_TOKEN,'content-type':'application/json'},
+        method:'POST',headers:{authorization:'Bearer '+this.env.PAGBANK_SANDBOX_TOKEN,'content-type':'application/json','x-idempotency-key':record.idempotencyKey},
         signal:AbortSignal.timeout(15000),redirect:'error',body:JSON.stringify({
           reference_id:id,
           expiration_date:new Date(Date.now()+30*60000).toISOString(),
@@ -81,6 +95,7 @@ export class PagBankCheckout {
       record.errorCode='pagbank_network_error';
     }
     if(record.status==='creating') record.status='needs_review';
+    record.updatedAt=Date.now();
     await this.storage.transaction(async txn=>{
       const current=await txn.get('checkout');
       if(current.status==='paid'){Object.assign(record,current);return;}
