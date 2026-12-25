@@ -65,6 +65,15 @@ async function offerSite(openImmediately=false){
   }catch(e){opened?.close();say('Sistema',e.message)}
   finally{aiBusy=false;refreshChat()}
 }
+function normalizeSiteWhatsApp(value){
+  let digits=String(value||'').replace(/\D/g,'');
+  if(digits.startsWith('55')&&(digits.length===12||digits.length===13))digits=digits.slice(2);
+  if(digits.startsWith('0')&&(digits.length===11||digits.length===12))digits=digits.slice(1);
+  return digits;
+}
+function validSiteWhatsApp(value){
+  return /^[1-9]\d(?:9\d{8}|[2-5]\d{7})$/.test(normalizeSiteWhatsApp(value));
+}
 function siteOrderMessage(summary,orderId,whatsapp){
   const moneyCents=value=>money((value||0)/100);
   const phone=String(whatsapp||'').replace(/\D/g,'');
@@ -118,8 +127,8 @@ async function handleSiteJob(link,job){
     }
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
     if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
-    const whatsapp=String(d.whatsapp||'').replace(/\D/g,'');
-    if(!/^(?:55)?\d{10,11}$/.test(whatsapp))throw Error('Informe um número de WhatsApp válido com DDD.');
+    const whatsapp=normalizeSiteWhatsApp(d.whatsapp);
+    if(!validSiteWhatsApp(whatsapp))throw Error('Informe um celular com DDD. Ex.: (19) 99999-9999.');
     if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
     const delivery=d.channel==='Delivery';
     const dest=delivery?String(d.address||'').trim():'',code=delivery?String(d.cep||'').replace(/\D/g,''):'';
