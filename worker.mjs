@@ -238,7 +238,8 @@ function paymentActor(env,id){return env.PAGBANK_PAYMENTS.get(env.PAGBANK_PAYMEN
 
 async function payments(request,env,url) {
   const status=pagBankStatus(env);
-  if(!status.available)return json({error:'pagba  if(url.pathname==='/api/pagbank/webhook' && request.method==='POST'){
+  if(!status.available)return json({error:'pagbank_not_configured'},503);
+  if(url.pathname==='/api/pagbank/webhook' && request.method==='POST'){
     let body;
     try{body=await boundedText(request);}catch{return json({error:'invalid_request'},400);}
     let verified=false;
@@ -270,6 +271,7 @@ async function payments(request,env,url) {
   if(request.method==='GET' && paymentIdPattern.test(id))return paymentActor(env,id).fetch('https://pagbank.internal/status');
   return json({error:'not_found'},404);
 }
+
 async function deliveryArea(request,env,url){
   if(request.method!=='POST')return json({error:'not_found'},404);
   if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
