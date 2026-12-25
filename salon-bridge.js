@@ -65,7 +65,7 @@ function applySharedState(){
       const payments=remote.payments.filter(p=>p.accountId===source.accountId);
       const paid=payments.reduce((sum,p)=>sum+p.amountCents,0);
       const total=remote.orders.filter(o=>o.accountId===source.accountId).reduce((sum,o)=>sum+Math.round(o.total*100),0);
-      Object.assign(local,{...source,id:internalId,salonOrderId:source.id,salonNumber:'M'+source.number,salonAccountId:source.accountId,
+      Object.assign(local,{...source,id:internalId,salonOrderId:source.id,salonNumber:String(source.number),salonAccountId:source.accountId,
         table:String(source.table),customer:source.customerPhone?source.customer:(account?.customer||'Mesa '+(account?.tables.join(' + ')||source.table)),payment:'Na mesa',paymentStatus:paid>=total?'paid':'pending',
         tableClosedAt:account?.closedAt,items:source.items.map(item=>({...item,adds:item.adds.map(a=>({...a,name:a.name+(a.quantity>1?' ×'+a.quantity:'')}))}))});
       if(local.crmPhoneOverride)local.customerPhone=local.crmPhoneOverride;
