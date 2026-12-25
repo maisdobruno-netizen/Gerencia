@@ -19,7 +19,7 @@ const scooter=icon('M2 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m14 0a3 3 0 1 0 6 0 3 3 0 1
 function photo(p){
   const n=artwork.indexOf(p.name);
   const art=n<0?'':'<span class="illustration" style="background-position:'+((n%4)*100/3)+'% '+(Math.floor(n/4)*100/3)+'%"></span>';
-  const image=/^https:\/\//i.test(p.photo)?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':'';
+  const image=/^https:\/\//i.test(p.photo||'')||/^\/catalog-photos\/[a-z0-9-]+\.webp$/i.test(p.photo||'')?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':'';
   return '<span class="tile" aria-hidden="true">'+art+image+'<i>+</i></span>';
 }
 const subtotal=()=>items.reduce((sum,i)=>sum+i.cents,0);

@@ -417,10 +417,11 @@ const menuSeed=[
   {"id":113,"name":"Água 500 ml","category":"Bebidas","price":4.9,"ingredients":"","portion":"500 ml","minutes":"","allergens":"","additions":"","removals":"","description":"Água.","active":true,"ai":"Confirmar alergias com a equipe e usar apenas os ingredientes e opções cadastrados.","photo":"","aliases":["água"]},
   {"id":114,"name":"Suco de Laranja","category":"Bebidas","price":9.9,"ingredients":"","portion":"","minutes":"","allergens":"","additions":"","removals":"","description":"Suco de laranja.","active":true,"ai":"Confirmar alergias com a equipe e usar apenas os ingredientes e opções cadastrados.","photo":"","aliases":["suco laranja"]},
   {"id":115,"name":"Bolo Gelado Individual","category":"Sobremesas","price":12.9,"ingredients":"","portion":"Individual","minutes":"","allergens":"","additions":"","removals":"","description":"Caseiro, gelado e bem docinho.","active":true,"ai":"Confirmar alergias com a equipe e usar apenas os ingredientes e opções cadastrados.","photo":"","aliases":["bolo gelado"]}
-];let menu=menuSeed.map(product=>({...product}));
+];const catalogPhotoDefaults={101:'/catalog-photos/x-burger.webp',102:'/catalog-photos/x-salada.webp',103:'/catalog-photos/x-sambura.webp',104:'/catalog-photos/x-bacon.webp',105:'/catalog-photos/x-carrinho.webp',106:'/catalog-photos/x-vegetariano.webp',107:'/catalog-photos/x-franbacon.webp',108:'/catalog-photos/x-frango-empanado.webp',109:'/catalog-photos/x-hot-dog.webp',110:'/catalog-photos/fritas-tradicionais.webp',111:'/catalog-photos/fritas-cheddar-bacon.webp',112:'/catalog-photos/refrigerante-lata.webp',113:'/catalog-photos/agua-500ml.webp',114:'/catalog-photos/suco-laranja.webp',115:'/catalog-photos/bolo-gelado.webp'};
+let menu=menuSeed.map(product=>({...product,photo:product.photo||catalogPhotoDefaults[product.id]||''}));
 try {
   const savedMenu=JSON.parse(localStorage.getItem('gerencia-menu-prensa-v1')||'null');
-  if(Array.isArray(savedMenu))menu=savedMenu;
+  if(Array.isArray(savedMenu))menu=savedMenu.map(product=>({...product,photo:product.photo||catalogPhotoDefaults[product.id]||''}));
 } catch {}
 function syncSandwichRemovals(product){
   if(!/^lanches?$/i.test(String(product.category).trim()))return;
@@ -445,8 +446,8 @@ function catalogGroups(){
 }
 function catalogPhoto(p){
   const photo=String(p.photo||'');
-  const valid=/^https:\/\//i.test(photo)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(photo);
-  return '<div class="catalog-thumb"><span class="catalog-photo-empty">Sem foto</span>'+(valid?'<img loading="lazy" src="'+esc(photo)+'" alt="'+esc(p.name)+'" onload="this.parentElement.classList.add(\'has-photo\')" onerror="this.hidden=true;this.parentElement.classList.remove(\'has-photo\')">':'')+'</div>';
+  const valid=/^https:\/\//i.test(photo)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(photo)||/^\/catalog-photos\/[a-z0-9-]+\.webp$/i.test(photo);
+  return '<div class="catalog-thumb"><span class="catalog-photo-empty">Sem foto</span>'+(valid?'<img loading="lazy" src="'+esc(photo)+'" alt="'+esc(p.name)+'" onload="this.parentElement.classList.add(\\'has-photo\\')" onerror="this.hidden=true;this.parentElement.classList.remove(\\'has-photo\\')">':'')+'</div>';
 }
 function catalogTabs(){
   return ['Todos',...catalogGroups()].map(category=>'<button type="button" class="catalog-tab" data-category="'+esc(category)+'" aria-pressed="'+(catalogCategory===category)+'" onclick="catalogCategory=this.dataset.category;refreshCatalog()">'+esc(category)+' <span>'+(category==='Todos'?menu.length:menu.filter(p=>(p.category||'Sem categoria')===category).length)+'</span></button>').join('');
@@ -557,7 +558,7 @@ function saveCatalogEditor(i,form){
       updated[k]=n;
     }else updated[k]=value;
   }
-  if(updated.photo&&!/^https:\/\//i.test(updated.photo)&&!/^data:image\/(?:png|jpeg|webp);base64,/i.test(updated.photo)){fail('Use uma imagem ou URL HTTPS válida.');return}
+  if(updated.photo&&!(/^https:\/\//i.test(updated.photo)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(updated.photo)||/^\/catalog-photos\/[a-z0-9-]+\.webp$/i.test(updated.photo))){fail('Use uma imagem ou URL HTTPS válida.');return}
   syncSandwichRemovals(updated);updated.active=form.elements.active.checked;delete updated._draft;
   const next=menu.slice();next[i]=updated;
   try{localStorage.setItem('gerencia-menu-prensa-v1',JSON.stringify(next))}catch{fail('Não foi possível salvar. O armazenamento deste navegador pode estar cheio.');return}
