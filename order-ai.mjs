@@ -252,13 +252,66 @@ function correctRemovalCount(c) {
 }
 
 const declineWords = /^(?:nao|nao obrigado|nao obrigada|nao quero|nao precisa|nao valeu|sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/;
+function offerStage(c) {
+  const last=c.history.at(-1);
+  if(last?.role!=='atendente') return '';
+  const text=wording(last.text);
+  if(/batata frita como acompanhamento/.test(text)) return 'side';
+  if(/\b(bebida|refrigerante|suco|agua)\b/.test(text)) return 'drink';
+  if(/bolo de coco|sobremesa/.test(text)) return 'dessert';
+  return '';
+}
+function hasCategory(cart,menu,category) {
+  return cart.some(row=>menu.find(product=>product.id===row.productId)?.category===category);
+}
+function upsellStage(cart,menu) {
+  if(!hasCategory(cart,menu,'Lanches')) return '';
+  if(!hasCategory(cart,menu,'Acompanhamentos')) return 'side';
+  if(!hasCategory(cart,menu,'Bebidas')) return 'drink';
+  if(!hasCategory(cart,menu,'Sobremesas')) return 'dessert';
+  return 'done';
+}
+function upsellPrompt(stage,menu) {
+  if(stage==='side') return 'Quer batata frita como acompanhamento?';
+  if(stage==='drink') return 'Quer alguma bebida? Se sim, me diga qual e quantas unidades.';
+  if(stage==='dessert') return 'Quer bolo de coco como sobremesa?';
+  return 'Anotei! Quer acrescentar mais alguma coisa?';
+}
+function offerChoices(c,category,intro) {
+  const focus=c.menu.filter(product=>product.category===category);
+  if(!focus.length) return null;
+  const result=respond(c,decision('clarify',{question:'product',focusIds:focus.map(product=>product.id)}));
+  return {...result,reply:intro+' '+focus.map(product=>product.name).join(', ')+'. Qual você prefere?'};
+}
+function acceptOffer(c) {
+  const message=replyText(c.message);
+  if(!/^(?:sim|quero|pode|pode ser|claro|isso|por favor)$/.test(message) || c.question || !c.cart.length) return null;
+  const stage=offerStage(c);
+  if(stage==='side') return offerChoices(c,'Acompanhamentos','Claro! Temos estas opções de acompanhamento:');
+  if(stage==='drink') return offerChoices(c,'Bebidas','Claro! Temos estas bebidas:');
+  if(stage==='dessert') {
+    const desserts=c.menu.filter(product=>product.category==='Sobremesas');
+    const match=desserts.filter(product=>/bolo de coco/.test([product.name,...product.aliases,product.description,product.ingredients].map(wording).join(' ')));
+    const candidates=match.length?match:desserts.filter(product=>/bolo/.test(wording(product.name)));
+    if(candidates.length===1) {
+      const product=candidates[0];
+      const result=respond(c,decision('change',{ops:[{type:'add',productId:product.id,quantity:1,adds:[],removes:[]}]}));
+      return {...result,reply:'Perfeito! Incluí '+product.name+' como sobremesa. Quer acrescentar mais alguma coisa?'};
+    }
+    return offerChoices(c,'Sobremesas','Claro! Temos estas sobremesas:');
+  }
+  return null;
+}
 export function declineOffer(c){
   const message = replyText(c.message);
   if (!declineWords.test(message) || c.question || !c.cart.length) return null;
-  const last = c.history.at(-1);
-  const offer = last?.role === 'atendente' && /(?:acompanhamento|bebida|mais alguma coisa)\?$/i.test(last.text.trim());
+  const stage=offerStage(c);
+  if(stage==='side') return respond(c,decision('change'),upsellPrompt(
+    hasCategory(c.cart,c.menu,'Bebidas')?'dessert':'drink',c.menu));
+  if(stage==='drink') return respond(c,decision('change'),upsellPrompt('dessert',c.menu));
+  if(stage==='dessert') return respond(c,decision('checkout'));
   const closes = /^(?:sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/.test(message);
-  if (!offer && !closes) return null;
+  if(!closes) return null;
   return respond(c,decision('checkout'));
 }
 
@@ -425,7 +478,7 @@ function adjustQuantity(c) {
 }
 
 export function knownTurn(c) {
-  return declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || adjustQuantity(c) || compactOrder(c);
+  return acceptOffer(c) || declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || adjustQuantity(c) || compactOrder(c);
 }
 export function interpret(data,menu,cart) {
   const message=clean(data.message,800);if(!message)fail();
@@ -528,10 +581,7 @@ export function createReply(r,c){
   if(r.next==='review')return '';
   if(r.intent==='greeting')return 'Olá! 😊 Tudo bem? Aqui é o Prensa Americana. O que você vai querer hoje? Posso mostrar nosso cardápio.';
   if(r.changed){
-    const hasFood=r.cart.some(x=>c.menu.find(p=>p.id===x.productId)?.category==='Lanches');
-    const drink=r.cart.some(x=>c.menu.find(p=>p.id===x.productId)?.category==='Bebidas');
-    const side=r.cart.some(x=>c.menu.find(p=>p.id===x.productId)?.category==='Acompanhamentos');
-    const offer=hasFood&&!side&&!drink?' Vai querer algum acompanhamento ou bebida?':hasFood&&!drink?' Deseja incluir uma bebida?':hasFood&&!side?' Vai querer algum acompanhamento?':' Deseja mais alguma coisa?';
+    const offer=upsellPrompt(upsellStage(r.cart,c.menu),c.menu);
     return 'Anotado! Seu pedido está assim:\n'+(r.cart.map(line).join('\n')||'Nenhum item por enquanto.')+'\n'+offer;
   }
   if(r.channel!==c.channel||r.address!==c.address||r.payment!==c.payment)return 'Certo, já anotei essa informação. Quer acrescentar mais alguma coisa ou finalizar?';
