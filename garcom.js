@@ -19,6 +19,7 @@ function currentBill(account=currentAccount()){
   return {items,payments,total,paid:received,balance:total-received};
 }
 const action=(name,...args)=>'w.'+name+'('+args.map(v=>JSON.stringify(v)).join(',')+')';
+const confirmAction=text=>typeof window.roboConfirm==='function'?confirmAction(text):Promise.resolve(window.confirm(text));
 const button=(label,code,kind='')=>'<button type="button" class="'+kind+'" onclick="'+esc(code)+'" '+(client.busy?'disabled':'')+'>'+esc(label)+'</button>';
 const cartTotal=()=>ui.cart.reduce((sum,item)=>sum+item.cents,0);
 const currencyInput=cents=>(cents/100).toFixed(2).replace('.',',');
@@ -221,7 +222,7 @@ window.w={
   async removeBillItem(id){
     const item=currentBill().items.find(i=>i.id===id);if(!item)return;
     if(item.paidCents>0){ui.error='Este item já tem pagamento registrado e não pode ser excluído.';render();return;}
-    if(!await window.roboConfirm('Excluir '+item.quantity+' × '+item.name+' ('+money(item.cents)+') da conta?'))return;
+    if(!await confirmAction('Excluir '+item.quantity+' × '+item.name+' ('+money(item.cents)+') da conta?'))return;
     await perform({type:'billItemDelete',accountId:ui.accountId,itemId:id},()=>{delete ui.selection[id];ui.amount=currencyInput(currentBill().balance);ui.notice='Item removido da conta.';});
   },
   removeItem(index){ui.cart.splice(index,1);render();},
@@ -261,7 +262,7 @@ window.w={
   async closeAccount(){
     const account=currentAccount();if(!account||currentBill().balance!==0)return;
     const pending=ordersFor(account).filter(o=>o.stage!==5);
-    if(!await window.roboConfirm(pending.length?'Confirma que TODOS os '+pending.length+' pedido(s) desta conta já foram servidos? Se confirmar, a entrega será registrada e a mesa liberada.':'Encerrar a conta quitada e liberar a mesa?'))return;
+    if(!await confirmAction(pending.length?'Confirma que TODOS os '+pending.length+' pedido(s) desta conta já foram servidos? Se confirmar, a entrega será registrada e a mesa liberada.':'Encerrar a conta quitada e liberar a mesa?'))return;
     await perform({type:'close',accountId:ui.accountId,confirmServed:pending.length>0},()=>{ui.view='map';ui.notice='Conta encerrada. Mesa liberada.';});
   },
   async retry(){const type=client.pending?.type;await performRetry(type);},
