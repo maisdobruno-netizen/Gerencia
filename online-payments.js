@@ -12,9 +12,10 @@ function paymentActions(order) {
     const detail=errors[order.onlineErrorCode]||'Não foi possível obter um link de pagamento. Gere um novo checkout de teste.';
     return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small><p><button onclick="retryOnlinePayment('+order.id+')">Tentar novamente com segurança</button></p>';
   }
+  if(order.onlineStatus==='creating'||order.onlineStatus==='preparing')return '<p><b>Gerando link seguro do PagBank…</b></p><small>Esta etapa pode levar alguns segundos.</small>';
   const status='Aguardando pagamento · teste';
   const url=order.onlineCheckoutUrl;
-  const link=url?'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Abrir link de pagamento de teste</a></p>':'';
+  const link=url?'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Pagar agora pelo PagBank</a></p>':'';
   return '<p><b>'+status+'</b></p>'+link+'<button onclick="updateOnlinePayment('+order.id+', false, true)">Consultar pagamento</button>';
 }
 
@@ -36,22 +37,28 @@ async function updateOnlinePayment(id,create=false,showError=false) {
     if(result.id!==order.onlinePaymentId || result.environment!=='sandbox' || result.amountCents!==Math.round(order.total*100))throw Error('O pagamento precisa de conferência.');
     const status=result.status==='creating'?'creating':result.status;
     const checkoutUrl=result.url||'';
-    if(order.onlineStatus===status && (order.onlineCheckoutUrl||'')===checkoutUrl)return;
-    order.onlineStatus=status;
-    order.onlineCheckoutUrl=checkoutUrl;
-    order.onlineErrorCode=result.errorCode||'';
-    if(status==='paid' && autoAcceptEnabled()){order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);}
-    if(status==='pending'&&checkoutUrl&&!order.onlineLinkAnnounced&&confirmedChatOrderId===id){
-      order.onlineLinkAnnounced=true;
-      say('IA Prensa','Para concluir seu pedido, pague pelo link seguro do PagBank.');
-      chat.at(-1).paymentUrl=checkoutUrl;
+    const changed=order.onlineStatus!==status || (order.onlineCheckoutUrl||'')!==checkoutUrl;
+    if(changed){
+      order.onlineStatus=status;
+      order.onlineCheckoutUrl=checkoutUrl;
+      order.onlineErrorCode=result.errorCode||'';
+      if(status==='paid' && autoAcceptEnabled()){order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);}
+      if(status==='pending'&&checkoutUrl&&!order.onlineLinkAnnounced&&confirmedChatOrderId===id){
+        order.onlineLinkAnnounced=true;
+        say('IA Prensa','Para concluir seu pedido, pague pelo link seguro do PagBank.');
+        chat.at(-1).paymentUrl=checkoutUrl;
+      }
+      save();
+      if(confirmedChatOrderId===id)refreshChat();
     }
-    save();
-    if(confirmedChatOrderId===id)refreshChat();
     if(status==='creating')setTimeout(()=>updateOnlinePayment(id,false),4000);
+    if(status==='pending'){
+      if(!order.onlinePollingStartedAt){order.onlinePollingStartedAt=Date.now();save();}
+      if(Date.now()-order.onlinePollingStartedAt<30*60*1000)setTimeout(()=>updateOnlinePayment(id,false),15000);
+    }
   }catch(error){
     order=orders.find(item=>item.id===id);
-    if(order&&awaitingOnlinePayment(order)&&order.onlineStatus==='preparing'){
+    if(order&&awaitingOnlinePayment(order)&&['preparing','creating'].includes(order.onlineStatus)){
       order.onlineStatus='needs_review';
       order.onlineErrorCode='gerencia_request_failed';
       save();
@@ -64,14 +71,21 @@ async function retryOnlinePayment(id) {
   const order=orders.find(item=>item.id===id);
   if(!order || order.payment!=='Online' || order.onlineStatus!=='needs_review')return;
   if(!aiToken){alert('Conecte a chave do Gerência antes de tentar novamente.');return;}
-  order.onlineStatus='preparing';
+  order.onlineStatus='creating';
   order.onlineErrorCode='';
   save();
   await updateOnlinePayment(id,true,true);
 }
 function refreshPendingPayments() {
   if(!aiToken)return;
+  let migrated=false;
   for(const order of orders){
-    if(awaitingOnlinePayment(order) && order.onlineStatus!=='preparing')updateOnlinePayment(order.id);
+    if(awaitingOnlinePayment(order)&&order.onlineStatus==='preparing'){order.onlineStatus='creating';migrated=true;}
+  }
+  if(migrated)save();
+  for(const order of orders){
+    if(!awaitingOnlinePayment(order))continue;
+    if(order.onlineStatus==='creating')updateOnlinePayment(order.id,true);
+    else if(order.onlineStatus==='pending')updateOnlinePayment(order.id);
   }
 }
