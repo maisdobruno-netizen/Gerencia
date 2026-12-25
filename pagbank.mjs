@@ -18,7 +18,7 @@ function checkoutLink(value) {
 }
 
 export async function verifiedPagBankNotification(body,signature,token) {
-  if(!token || !/^\\d{64}$/i.test(signature||''))return false;
+  if(!token || !/^[\da-f]{64}$/i.test(signature||''))return false;
   const bytes=new TextEncoder().encode(token+'-'+body);
   const expected=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
   const received=signature.toLowerCase();
