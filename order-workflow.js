@@ -17,11 +17,11 @@ function paymentLabel(channel,payment) {
 function paymentOptions(channel,selected,placeholder=false,online=false) {
   const methods=placeholder ? ['','Pix','Crédito','Débito','Dinheiro'] : ['Pix','Crédito','Débito','Dinheiro'];
   if(selected==='Cartão') methods.push(selected);
-  if(online) methods.push('Online');
+  if(online) methods.unshift('Online');
   return methods.map(method=>{
     const fee=paymentFeeCents(channel,method);
     const detail=fee?' (+ '+money(fee/100)+')':channel==='Delivery'&&method==='Dinheiro'?' (sem taxa de retorno)':'';
-    const label=method ? paymentLabel(channel,method)+detail : 'Selecione';
+    const label=method ? paymentLabel(channel,method)+(method==='Online'?' · recomendado':detail) : 'Selecione';
     return '<option value="'+esc(method)+'" '+(method===selected?'selected':'')+'>'+esc(label)+'</option>';
   }).join('');
 }

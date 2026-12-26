@@ -448,6 +448,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch,browser={
   }
   const clientEnv={...env,AI:{run:async()=>{throw Error('Unexpected model call in operational stress test');}},...paymentEnv};
   const box=createContext({
+    window:{open:()=>null,addEventListener(){}},
     document:deliveryTestDocument(elements),
     localStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
     crypto:webcrypto,AbortController,AbortSignal,URL,URLSearchParams,Date:SimulatedDate,setTimeout:(...args)=>setTimeout(...args).unref(),clearTimeout,
@@ -529,13 +530,16 @@ test('manual customization rejects conflicting options without losing the items 
 function paymentTestEnvironment({debit=false}={}) {
   const calls=[];
   const actors=new Map();
+  const providerCheckouts=new Map();
   const paymentEnv={...env,PAGBANK_SANDBOX_TOKEN:'token-of-fake-sandbox',PAGBANK_DEBIT_ENABLED:String(debit)};
   paymentEnv.PAGBANK_PAYMENTS={idFromName:id=>id,get:id=>{
     if(!actors.has(id)){
       const values=new Map();
       const storage={get:async k=>values.get(k),put:async(k,v)=>values.set(k,structuredClone(v))};
       const actor=new PagBankCheckout({storage:{...storage,transaction:fn=>fn(storage)}},paymentEnv,async(url,init)=>{
-        calls.push({url,body:JSON.parse(init.body)});
+        const method=init.method||'GET';
+        calls.push({url,method,body:init.body?JSON.parse(init.body):null});
+        if(method==='GET')return Response.json(providerCheckouts.get(id)||{id:'CHEC_12345',reference_id:id,charges:[]});
         return Response.json({id:'CHEC_12345',links:[{rel:'PAY',href:'https://pagamento.pagbank.com.br/pagamento?code=test'}]});
       });
       actors.set(id,{fetch:(url,init)=>actor.fetch(new Request(url,init))});
@@ -548,7 +552,7 @@ function paymentTestEnvironment({debit=false}={}) {
     const signature=sign?createHash('sha256').update(paymentEnv.PAGBANK_SANDBOX_TOKEN+'-'+body).digest('hex'):'';
     return worker.fetch(new Request('https://gerencia.example/api/pagbank/webhook',{method:'POST',body,headers:{'x-authenticity-token':signature}}),paymentEnv);
   };
-  return {paymentEnv,calls,payNotice};
+  return {paymentEnv,calls,payNotice,setProviderCheckout:(id,checkout)=>providerCheckouts.set(id,checkout)};
 }
 
 test('PagBank checkout surfaces a sanitized Sandbox authentication failure',async()=>{
@@ -564,6 +568,27 @@ test('PagBank checkout surfaces a sanitized Sandbox authentication failure',asyn
   assert.equal(JSON.stringify(result).includes('secret-token'),false);
 });
 
+test('PagBank retry after an ambiguous network failure reuses its idempotency key',async()=>{
+  const values=new Map(),calls=[];
+  const storage={get:async key=>values.get(key),put:async(key,value)=>values.set(key,structuredClone(value))};
+  let first=true;
+  const actor=new PagBankCheckout({storage:{...storage,transaction:fn=>fn(storage)}},{PAGBANK_SANDBOX_TOKEN:'fake'},
+    async(url,init)=>{
+      calls.push(init.headers['x-idempotency-key']);
+      if(first){first=false;throw Error('connection lost after sending');}
+      return Response.json({id:'CHEC_REUSED',links:[{rel:'PAY',href:'https://pagamento.pagbank.com.br/pagamento?code=reused'}]});
+    });
+  const request=()=>actor.fetch(new Request('https://pagbank.internal/create',{method:'POST',body:JSON.stringify({
+    id:'c06b27b5-8406-4f8f-9d06-0fef4ac22211',amountCents:3480,origin:'https://gerencia.example'
+  })}));
+  const failed=await (await request()).json();
+  const retried=await (await request()).json();
+  assert.equal(failed.status,'needs_review');
+  assert.equal(retried.status,'pending');
+  assert.equal(calls.length,2);
+  assert.equal(calls[0],calls[1]);
+});
+
 test('PagBank sandbox deduplicates checkout and validates the signed paid amount',async()=>{
   const {paymentEnv,calls,payNotice}=paymentTestEnvironment({debit:true});
   const id='c06b27b5-8406-4f8f-9d06-0fef4ac22211';
@@ -577,6 +602,8 @@ test('PagBank sandbox deduplicates checkout and validates the signed paid amount
   assert.equal(calls[0].url,'https://sandbox.api.pagseguro.com/checkouts');
   assert.equal(calls[0].body.reference_id,id);
   assert.deepEqual(calls[0].body.payment_methods.map(method=>method.type),['PIX','CREDIT_CARD','DEBIT_CARD']);
+  assert.equal(calls[0].body.redirect_url,'https://gerencia.example/pagamento-retorno.html?ref='+id);
+  assert.deepEqual(calls[0].body.payment_notification_urls,['https://gerencia.example/api/pagbank/webhook']);
   assert.equal(calls[0].body.items[0].unit_amount,4280);
   assert.equal((await payNotice(id,4280,'PIX',{sign:false})).status,401);
   await payNotice(id,4200);
@@ -588,12 +615,33 @@ test('PagBank sandbox deduplicates checkout and validates the signed paid amount
   assert.equal(await status(),'paid');
 });
 
+test('PagBank return status checks the provider and exposes only the payment state',async()=>{
+  const {paymentEnv,calls,setProviderCheckout}=paymentTestEnvironment();
+  const id='c06b27b5-8406-4f8f-9d06-0fef4ac22211';
+  await worker.fetch(mockReq('/api/pagbank/checkout',true,{id,amountCents:3480}),paymentEnv);
+  setProviderCheckout(id,{id:'CHEC_12345',reference_id:id,charges:[{
+    id:'CHAR_123',status:'PAID',payment_method:{type:'PIX'},
+    amount:{currency:'BRL',value:3480,summary:{paid:3480,refunded:0}}
+  }]});
+  const response=await worker.fetch(new Request('https://gerencia.example/api/pagbank/return-status/'+id),paymentEnv);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{status:'paid'});
+  assert.equal(calls.filter(call=>call.method==='GET').length,1);
+  const admin=await worker.fetch(mockReq('/api/pagbank/'+id),paymentEnv);
+  assert.equal((await admin.json()).status,'paid');
+});
+
 test('online orders hold production until the verified PagBank payment and skip the card reader fee',async()=>{
   const trial=paymentTestEnvironment();
   const app=simulatedApp(trial.paymentEnv);
   app.run("aiStatus.pagBank={available:true,environment:'sandbox'};auto=true");
-  for(const phrase of ['1 Classic 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','por link'])await app.say(phrase);
-  assert.match(app.run('chat.at(-1).t'),/Online via PagBank\nTotal R\$ 34,80/);
+  for(const phrase of ['1 Classic 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(phrase);
+  assert.match(app.run('chat.at(-1).t'),/pagamento online via PagBank é nossa opção recomendada/i);
+  app.run("tab='Atendimento';chatView()");
+  assert.match(app.run('screen.innerHTML'),/Pagamento online · recomendado/);
+  await app.say('por link');
+  assert.match(app.run('chat.at(-1).t'),/Online via PagBank/);
+  assert.match(app.run('chat.at(-1).t'),/TOTAL: R\$ 34,80/);
   await app.say('Confirmo');
   app.run('advance(1)');
   assert.deepEqual(app.get('[orders.length,orders[0].stage,orders[0].onlineStatus,orders[0].paymentFeeCents,printJobs.length]'),[1,1,'pending',0,0]);
@@ -604,7 +652,26 @@ test('online orders hold production until the verified PagBank payment and skip 
   await app.run('updateOnlinePayment(1)');
   await app.run('updateOnlinePayment(1)');
   assert.deepEqual(app.get('[orders[0].stage,orders[0].onlineStatus,printJobs.filter(job=>job.station==="Chapa").length]'),[2,'paid',1]);
-  assert.equal(trial.calls.length,1);
+  assert.equal(trial.calls.filter(call=>call.method==='POST').length,1);
+  assert.equal(trial.calls.filter(call=>call.method==='GET').length,1);
+});
+
+test('digital menu online checkout returns a live PagBank link and holds kitchen release',async()=>{
+  const trial=paymentTestEnvironment();
+  const app=simulatedApp(trial.paymentEnv);
+  app.run("aiStatus.pagBank={available:true,environment:'sandbox'};auto=true");
+  app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
+  app.run("const web={session:chat,index:0,identity:chatCustomerIdentity(),name:customer,phone:chatCustomerPhone(),draft:siteDraft(),key:crypto.randomUUID(),expires:Date.now()+60000};siteLinks.set(chat,web)");
+  const data={items:[{productId:1,quantity:1,adds:[],removes:[]}],channel:'Balcão',payment:'Online',whatsapp:'(19) 98602-1221'};
+  const quote=await app.run("handleSiteJob(web,{action:'quote',at:Date.now(),data:"+JSON.stringify(data)+"})");
+  assert.equal(quote.summary.total,2690);
+  data.review=quote.review;
+  const result=await app.run("handleSiteJob(web,{action:'confirm',at:Date.now(),data:"+JSON.stringify(data)+"})");
+  assert.equal(result.paymentStatus,'pending');
+  assert.match(result.paymentUrl,/^https:\/\/pagamento\.pagbank\.com\.br\//);
+  assert.deepEqual(app.get('[orders.length,orders[0].stage,orders[0].onlineStatus,printJobs.length]'),[1,1,'pending',0]);
+  assert.equal(trial.calls.filter(call=>call.method==='POST').length,1);
+  assert.match(app.run('chat.at(-1).t'),/pague pelo link seguro do PagBank/);
 });
 
 test('frequency tags distinguish new, occasional, regular and slowing customers',()=>{

@@ -299,8 +299,10 @@ function bindDelivery(form,onSave=()=>submit('quote')){
   return refresh();
 }
 function checkout(){
+  const paymentChoices=(catalog.onlinePaymentAvailable?'<option value="Online">Pagamento online via PagBank · recomendado</option>':'')+
+    '<option value="Pix">Pix</option><option value="Dinheiro">Dinheiro</option><option value="Crédito">Maquininha crédito</option><option value="Débito">Maquininha débito</option>';
   page('<button id="menu">‹ Cardápio</button><section id="cart"><h2>Sua sacola</h2>'+lines(items,true)+'<div class="row total">Produtos <span>'+money(subtotal())+'</span></div></section>'+
-    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Pagamento ao receber<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Crédito</option><option>Débito</option></select></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Enviar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
+    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
   $('menu').onclick=browse;
   $('cart').onclick=e=>{const d=e.target.dataset;if(d.edit!=null)customize(product(items[d.edit].productId),Number(d.edit));if(d.delete!=null){items.splice(Number(d.delete),1);items.length?checkout():browse()}};
   const form=$('form');
@@ -316,12 +318,24 @@ function checkout(){
 }
 function review(result){
   const s=result.summary;
-  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.payment)+' ao receber</p>'+
+  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.payment==='Online'?'Pagamento online via PagBank':s.payment+' ao receber')+'</p>'+
     [['Produtos',s.subtotal],['Frete',s.freight],['Maquininha',s.fee],['Desconto',-s.discount]].filter(([k,v])=>v||k==='Frete'&&s.channel==='Delivery').map(([k,v])=>'<div class="row">'+k+'<span>'+money(v)+'</span></div>').join('')+
     '<div class="row total">Total <span>'+money(s.total)+'</span></div></section><button class="wide primary" id="confirm">Confirmar pedido</button><button class="wide" id="edit">Alterar pedido</button>');
   $('confirm').onclick=()=>submit('confirm',result.review);$('edit').onclick=checkout;
 }
-function done(text){page('<section><h2>'+esc(text)+'</h2><p>Você pode fechar esta página.</p></section>')}
+function safePagBankUrl(value){
+  try{
+    const url=new URL(value);
+    const hosts=['pagamento.pagbank.com.br','sandbox.pagamento.pagbank.com.br','pagamento.sandbox.pagbank.com.br','sandbox.pagseguro.uol.com.br','pagamento.sandbox.pagseguro.uol.com.br','pagamento.pagseguro.uol.com.br'];
+    return url.protocol==='https:'&&hosts.includes(url.hostname)&&!url.username&&!url.password&&!url.port?url.href:'';
+  }catch{return ''}
+}
+function done(text,paymentUrl='',paymentStatus=''){
+  const href=safePagBankUrl(paymentUrl);
+  const paymentNote=href?'<p>Depois de pagar, aguarde a confirmação do PagBank.</p><a class="wide primary" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">Pagar agora pelo PagBank</a>':
+    paymentStatus==='needs_review'?'<p role="status">O pedido está salvo, mas o link não ficou pronto. Não refaça o pedido; a loja vai verificar o pagamento.</p>':'';
+  page('<section><h2>'+esc(text)+'</h2>'+paymentNote+'<p>Você pode fechar esta página. Acompanhe as atualizações pelo WhatsApp informado.</p></section>')
+}
 async function sendJob(action,data){
   const id=crypto.randomUUID();
   let result=await api('send',{action,id,data});
@@ -339,7 +353,7 @@ async function submit(action,reviewId){
       notice.textContent='Pedido enviado. Aguardando o aceite da equipe…';
       result=await sendJob('confirm',{...details,items,review:result.review});
     }
-    if(result.done)done(result.done);else if(result.error)throw Error(result.error);else throw Error('Não foi possível concluir o pedido. Volte à conversa do WhatsApp.');
+    if(result.done)done(result.done,result.paymentUrl,result.paymentStatus);else if(result.error)throw Error(result.error);else throw Error('Não foi possível concluir o pedido. Volte à conversa do WhatsApp.');
   }catch(e){notice.textContent=e.message;if(e.message.includes('Fora da área')){const a=document.createElement('a');a.href='/api/rota';a.target='_blank';a.rel='noopener';a.textContent='Como chegar lá';notice.append(a)}}
   finally{busy=false;view.inert=false}
 }
@@ -357,9 +371,9 @@ async function start(){
   if(!preview&&!/^[a-f0-9-]{36}$/.test(key)){notice.textContent='Peça o link do cardápio na conversa do WhatsApp.';return}
   try{
     catalog=preview?await sampleMenu():await api('read');
-    if(catalog.done)return done(catalog.done.done);
+    if(catalog.done)return done(catalog.done.done,catalog.done.paymentUrl,catalog.done.paymentStatus);
     items=catalog.items;
-    details={channel:catalog.channel||'Delivery',payment:['Pix','Dinheiro','Crédito','Débito'].includes(catalog.payment)?catalog.payment:'Pix'};
+    details={channel:catalog.channel||'Delivery',payment:catalog.onlinePaymentAvailable?'Online':['Pix','Dinheiro','Crédito','Débito'].includes(catalog.payment)?catalog.payment:'Pix'};
     if(preview)$('status').textContent='Prévia';
     window.addEventListener('scroll',trackCategory,{passive:true});
     document.addEventListener('error',e=>{if(e.target.matches?.('.tile img'))e.target.remove()},true);

@@ -613,7 +613,7 @@ function finishChatOrder(phoneOverride,siteOrder=false){
   const {id}=order,online=payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
-  say(human?'Atendente':'IA Prensa','Pedido #'+id+' confirmado! '+(online?'Aguardando pagamento on-line.':order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
+  say(human?'Atendente':'IA Prensa',online?'Pedido #'+id+' recebido. Para concluir, pague pelo link seguro do PagBank. O pedido só seguirá para a produção após a aprovação.':'Pedido #'+id+' confirmado! '+(order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
   basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
@@ -721,7 +721,10 @@ function chatQuestionActions(message,last){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha como receber o pedido"><button type="button" class="pickup-route" onclick="chatSend(\'Entrega\')">Entrega</button><button type="button" class="pickup-route" onclick="chatSend(\'Retirada no balcão\')">Retirada</button></div>';
   }
   if(/\b(pagamento|forma de pagar|forma de pagamento)\b/.test(text)&&/\b(pix|dinheiro|credito|debito|online|cartao)\b/.test(text)&&/[?¿]/.test(message.t||'')){
-    return '<div class="chat-choice-actions" role="group" aria-label="Escolha a forma de pagamento"><button type="button" class="pickup-route" onclick="chatSend(\'Online\')">Pagamento online · recomendado</button><button type="button" class="pickup-route" onclick="chatSend(\'Pix\')">Pix</button><button type="button" class="pickup-route" onclick="chatSend(\'Dinheiro\')">Dinheiro</button><button type="button" class="pickup-route" onclick="chatSend(\'Débito\')">Maquininha débito</button><button type="button" class="pickup-route" onclick="chatSend(\'Crédito\')">Maquininha crédito</button></div>';
+    const onlineReady=Boolean(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken);
+    return '<div class="chat-choice-actions" role="group" aria-label="Escolha a forma de pagamento">'+
+      (onlineReady?'<button type="button" class="pickup-route recommended-payment" onclick="chatSend(\'Online\')">Pagamento online · recomendado</button>':'')+
+      '<button type="button" class="pickup-route" onclick="chatSend(\'Pix\')">Pix</button><button type="button" class="pickup-route" onclick="chatSend(\'Dinheiro\')">Dinheiro</button><button type="button" class="pickup-route" onclick="chatSend(\'Débito\')">Maquininha débito</button><button type="button" class="pickup-route" onclick="chatSend(\'Crédito\')">Maquininha crédito</button></div>';
   }
   if(/\b(cardapio|menu)\b/.test(text)&&/\b(posso mostrar|mostrar|quer ver|quer conhecer|nosso cardapio|menu digital)\b/.test(text)){
     return '<button type="button" class="pickup-route" onclick="showMenuAndOpen()">Ver cardápio</button>';
@@ -971,8 +974,8 @@ async function chatSend(message,source='text'){
     if(result.reply&&!(result.next==='review'&&channel==='Delivery')){
       const reply=/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
         ?'Quer batata frita como acompanhamento?'
-        :/forma de pagamento|forma de pagar/i.test(result.reply)&&/pix|dinheiro|credito|debito|maquininha/i.test(result.reply)
-          ?'Qual será a forma de pagamento?\nPagamentos via maquininha acrescentam R$ 2,00.\nDinheiro é isento da taxa de retorno.'
+        :/pagamento|forma de pagar/i.test(result.reply)&&/pix|dinheiro|credito|debito|maquininha/i.test(result.reply)
+          ?'Qual será a forma de pagamento?'+(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken?' O pagamento online via PagBank é nossa opção recomendada.':'')+'\nPagamentos via maquininha acrescentam R$ 2,00.\nDinheiro é isento da taxa de retorno.'
           :result.reply;
       say('IA Prensa',reply,['address','cep'].includes(result.next)?'delivery':'');
     }
@@ -1350,6 +1353,7 @@ function chatBody(message){
   }).join('\n');
 }
 function chatPaymentAction(message){
+  if(message.paymentRetryOrderId)return '<button type="button" class="pickup-route" onclick="retryOnlinePayment('+Number(message.paymentRetryOrderId)+')">Tentar pagamento novamente</button>';
   if(!message.paymentUrl)return '';
   try{
     const url=new URL(message.paymentUrl);

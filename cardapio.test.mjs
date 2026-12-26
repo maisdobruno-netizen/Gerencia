@@ -102,3 +102,39 @@ test('mobile preview always opens the read-only demo, independent of private ord
   assert.equal(link.hash,'#previa');
   assert.match(readFileSync(new URL('./.assetsignore',import.meta.url),'utf8'),/^!cardapio-celular\.html$/m);
 });
+
+test('checkout recommends online payment only when PagBank is ready and shows a safe active link',()=>{
+  const ui=new Map();
+  const node=id=>{if(!ui.has(id))ui.set(id,{hidden:false,textContent:'',innerHTML:'',setAttribute(){},focus(){}});return ui.get(id)};
+  const field=value=>({value,required:false,disabled:false,parentElement:{hidden:false},setCustomValidity(){},reportValidity(){},focus(){}});
+  const form={isConnected:true,elements:{
+    channel:field('Balcão'),payment:field('Online'),cep:field(''),street:field(''),district:field(''),
+    city:field(''),houseNumber:field(''),extra:field(''),deliveryNotes:field(''),whatsapp:field('')
+  }};
+  ui.set('form',form);
+  const env=vm.createContext({
+    location:{hash:''},
+    document:{activeElement:null,querySelector:()=>node('footer'),getElementById:node,addEventListener(){}},
+    window:{scrollTo(){},addEventListener(){}},
+    AbortSignal,URL
+  });
+  vm.runInContext(source,env);
+  vm.runInContext("catalog={onlinePaymentAvailable:true,storeAddress:'Rua das Paineiras, 225'};items=[];details={channel:'Balcão',payment:'Online'};checkout()",env);
+  assert.match(ui.get('view').innerHTML,/Pagamento online via PagBank · recomendado/);
+  assert.match(ui.get('view').innerHTML,/value="Online"/);
+  vm.runInContext("catalog.onlinePaymentAvailable=false;details.payment='Pix';checkout()",env);
+  assert.doesNotMatch(ui.get('view').innerHTML,/Pagamento online via PagBank/);
+  vm.runInContext("done('Pedido recebido','https://pagamento.pagbank.com.br/pagamento?code=test','pending')",env);
+  assert.match(ui.get('view').innerHTML,/<a class="wide primary" href="https:\/\/pagamento\.pagbank\.com\.br\/pagamento\?code=test"/);
+  assert.match(ui.get('view').innerHTML,/Pagar agora pelo PagBank/);
+  vm.runInContext("done('Pedido recebido','https://pagamento.example.invalid/checkout','pending')",env);
+  assert.doesNotMatch(ui.get('view').innerHTML,/<a class="wide primary"/);
+});
+
+
+test('PagBank return status page is included in the published Worker assets',()=>{
+  const assets=readFileSync(new URL('./.assetsignore',import.meta.url),'utf8');
+  const page=readFileSync(new URL('./pagamento-retorno.html',import.meta.url),'utf8');
+  assert.match(assets,/^!pagamento-retorno\.html$/m);
+  assert.match(page,/api\/pagbank\/return-status\//);
+});

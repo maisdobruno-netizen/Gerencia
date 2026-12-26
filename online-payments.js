@@ -8,49 +8,70 @@ function paymentActions(order) {
   if(!order?.onlinePaymentId)return '';
   if(order.onlineStatus==='paid')return '<p><b>Pagamento aprovado · teste</b></p>';
   if(order.onlineStatus==='needs_review'){
-    const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_network_error:'A conexão com o PagBank falhou; não foi possível confirmar se a cobrança foi criada.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.',gerencia_request_failed:'A solicitação ao sistema falhou. Tente novamente; o PagBank vai reutilizar a mesma cobrança de teste.'};
+    const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_network_error:'A conexão com o PagBank falhou; a mesma cobrança será reutilizada ao tentar de novo.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.',gerencia_request_failed:'A solicitação ao sistema falhou. O PagBank vai reutilizar a mesma cobrança de teste ao tentar novamente.'};
     const detail=errors[order.onlineErrorCode]||'Não foi possível obter um link de pagamento. Gere um novo checkout de teste.';
     return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small><p><button onclick="retryOnlinePayment('+order.id+')">Tentar novamente com segurança</button></p>';
   }
   if(order.onlineStatus==='creating'||order.onlineStatus==='preparing')return '<p><b>Gerando link seguro do PagBank…</b></p><small>Esta etapa pode levar alguns segundos.</small>';
-  const status='Aguardando pagamento · teste';
   const url=order.onlineCheckoutUrl;
   const link=url?'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Pagar agora pelo PagBank</a></p>':'';
-  return '<p><b>'+status+'</b></p>'+link+'<button onclick="updateOnlinePayment('+order.id+', false, true)">Consultar pagamento</button>';
+  return '<p><b>Aguardando pagamento · teste</b></p>'+link+'<button onclick="updateOnlinePayment('+order.id+', false, true)">Consultar pagamento</button>';
+}
+
+function announceOnlinePaymentFailure(order) {
+  if(!order||order.onlineFailureAnnounced||confirmedChatOrderId!==order.id)return false;
+  order.onlineFailureAnnounced=true;
+  say('IA Prensa','Não consegui abrir o pagamento agora. Seu pedido está salvo e não foi enviado para a produção. Toque abaixo para tentar novamente. Se o problema continuar, não refaça o pedido.', 'payment');
+  if(chat.at(-1))chat.at(-1).paymentRetryOrderId=order.id;
+  return true;
 }
 
 async function updateOnlinePayment(id,create=false,showError=false) {
   let order=orders.find(item=>item.id===id);
   if(!awaitingOnlinePayment(order) || pendingPaymentChecks.has(id))return;
   if(!aiToken){if(showError)alert('Conecte a chave do Gerência na aba Atendimento para consultar o PagBank.');return;}
+  const paymentId=order.onlinePaymentId;
   const headers={Authorization:'Bearer '+aiToken};
-  const path=create?'/api/pagbank/checkout':'/api/pagbank/'+order.onlinePaymentId;
+  const path=create?'/api/pagbank/checkout':'/api/pagbank/'+paymentId;
   const options=create?{method:'POST',headers:{...headers,'content-type':'application/json'},
-    body:JSON.stringify({id:order.onlinePaymentId,amountCents:Math.round(order.total*100)})}:{headers};
+    body:JSON.stringify({id:paymentId,amountCents:Math.round(order.total*100)})}:{headers};
   pendingPaymentChecks.add(id);
   try{
     const response=await fetch(path,options);
     const result=await response.json();
     if(!response.ok)throw Error(result.error==='pagbank_not_configured'?'Configure o token de teste do PagBank.':'Não foi possível consultar o PagBank agora.');
-    order=orders.find(item=>item.id===id && item.onlinePaymentId===order.onlinePaymentId);
+    order=orders.find(item=>item.id===id && item.onlinePaymentId===paymentId);
     if(!awaitingOnlinePayment(order))return;
-    if(result.id!==order.onlinePaymentId || result.environment!=='sandbox' || result.amountCents!==Math.round(order.total*100))throw Error('O pagamento precisa de conferência.');
+    if(result.id!==paymentId || result.environment!=='sandbox' || result.amountCents!==Math.round(order.total*100))throw Error('O pagamento precisa de conferência.');
     const status=result.status==='creating'?'creating':result.status;
     const checkoutUrl=result.url||'';
-    const changed=order.onlineStatus!==status || (order.onlineCheckoutUrl||'')!==checkoutUrl;
+    const errorCode=result.errorCode||'';
+    const changed=order.onlineStatus!==status || (order.onlineCheckoutUrl||'')!==checkoutUrl || (order.onlineErrorCode||'')!==errorCode;
     if(changed){
       order.onlineStatus=status;
       order.onlineCheckoutUrl=checkoutUrl;
-      order.onlineErrorCode=result.errorCode||'';
-      if(status==='paid' && autoAcceptEnabled()){order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);}
-      if(status==='pending'&&checkoutUrl&&!order.onlineLinkAnnounced&&confirmedChatOrderId===id){
-        order.onlineLinkAnnounced=true;
-        say('IA Prensa','Para concluir seu pedido, pague pelo link seguro do PagBank.');
-        chat.at(-1).paymentUrl=checkoutUrl;
-      }
-      save();
-      if(confirmedChatOrderId===id)refreshChat();
+      order.onlineErrorCode=errorCode;
     }
+    let announced=false;
+    if(status==='paid'&&autoAcceptEnabled()&&order.stage===1){
+      order.stage=2;
+      recordOrderUpdate(order,'preparing');
+      queuePrint(order);
+    }
+    if(status==='pending'&&checkoutUrl&&!order.onlineLinkAnnounced&&confirmedChatOrderId===id){
+      order.onlineLinkAnnounced=true;
+      say('IA Prensa','Para concluir seu pedido, pague pelo link seguro do PagBank.');
+      if(chat.at(-1))chat.at(-1).paymentUrl=checkoutUrl;
+      announced=true;
+    }
+    if(status==='needs_review')announced=announceOnlinePaymentFailure(order)||announced;
+    if(status==='paid'&&!order.onlinePaidAnnounced&&confirmedChatOrderId===id){
+      order.onlinePaidAnnounced=true;
+      say('IA Prensa',autoAcceptEnabled()?'Pagamento aprovado! Seu pedido já foi enviado para preparo.':'Pagamento aprovado! Seu pedido está aguardando o aceite da equipe.');
+      announced=true;
+    }
+    if(changed||announced)save();
+    if(confirmedChatOrderId===id&&(changed||announced))refreshChat();
     if(status==='creating')setTimeout(()=>updateOnlinePayment(id,false),4000);
     if(status==='pending'){
       if(!order.onlinePollingStartedAt){order.onlinePollingStartedAt=Date.now();save();}
@@ -58,11 +79,15 @@ async function updateOnlinePayment(id,create=false,showError=false) {
     }
   }catch(error){
     order=orders.find(item=>item.id===id);
+    let changed=false;
     if(order&&awaitingOnlinePayment(order)&&['preparing','creating'].includes(order.onlineStatus)){
       order.onlineStatus='needs_review';
       order.onlineErrorCode='gerencia_request_failed';
-      save();
+      changed=true;
     }
+    const announced=order?.onlineStatus==='needs_review'?announceOnlinePaymentFailure(order):false;
+    if(changed||announced)save();
+    if(announced&&confirmedChatOrderId===id)refreshChat();
     if(showError)alert(error.message||'Não foi possível consultar o PagBank agora.');
   }finally{pendingPaymentChecks.delete(id);}
 }
@@ -73,9 +98,12 @@ async function retryOnlinePayment(id) {
   if(!aiToken){alert('Conecte a chave do Gerência antes de tentar novamente.');return;}
   order.onlineStatus='creating';
   order.onlineErrorCode='';
+  order.onlineFailureAnnounced=false;
+  order.onlineLinkAnnounced=false;
   save();
   await updateOnlinePayment(id,true,true);
 }
+
 function refreshPendingPayments() {
   if(!aiToken)return;
   let migrated=false;

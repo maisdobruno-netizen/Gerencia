@@ -259,6 +259,11 @@ async function payments(request,env,url) {
     if(!paymentIdPattern.test(notice?.reference_id||''))return new Response(null,{status:204});
     return paymentActor(env,notice.reference_id).fetch('https://pagbank.internal/notice',{method:'POST',body:JSON.stringify(notice)});
   }
+  const publicStatus=url.pathname.match(/^\/api\/pagbank\/return-status\/([a-f0-9-]{36})$/i);
+  if(request.method==='GET'&&publicStatus&&paymentIdPattern.test(publicStatus[1])){
+    if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
+    return paymentActor(env,publicStatus[1]).fetch('https://pagbank.internal/public-status');
+  }
   if(request.headers.get('origin') && request.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
   if(!await authorized(request,env))return json({error:'unauthorized'},401);
   if(url.pathname==='/api/pagbank/checkout' && request.method==='POST'){

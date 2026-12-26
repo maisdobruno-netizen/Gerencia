@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Pagamento • Prensa Americana</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#232323;background:#f6f3ee}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:min(100%,520px);background:#fff;border:1px solid #e7e1d8;border-radius:24px;padding:32px;box-shadow:0 18px 48px #39260d12}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:28px;font-weight:800}
+.mark{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#e81026;color:white;font-size:22px}
+h1{font-size:clamp(24px,5vw,32px);margin:0 0 12px;line-height:1.15}
+p{line-height:1.6;color:#5d5b58;margin:0 0 20px}
+.status{font-size:18px}
+.actions{display:grid;gap:10px;margin-top:24px}
+button,a{display:flex;justify-content:center;align-items:center;min-height:48px;padding:12px 16px;border-radius:12px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+button{border:0;background:#c44b08;color:white}
+a{border:1px solid #ded8d1;color:#34302b}
+button[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="mark" aria-hidden="true">P</span><span>Prensa Americana</span></div>
+  <h1 id="title">Conferindo seu pagamento…</h1>
+  <p class="status" id="message" role="status" aria-live="polite">Aguarde enquanto verificamos a confirmação do PagBank.</p>
+  <div class="actions">
+    <button id="check" type="button" hidden>Verificar novamente</button>
+    <a href="/">Voltar ao Prensa</a>
+  </div>
+</main>
+<script>
+'use strict';
+const id=new URLSearchParams(location.search).get('ref')||'';
+const title=document.getElementById('title');
+const message=document.getElementById('message');
+const checkButton=document.getElementById('check');
+let stopped=false,checking=false,started=Date.now();
+function show(titleText,messageText,showButton=true){
+  title.textContent=titleText;message.textContent=messageText;checkButton.hidden=!showButton;
+}
+async function checkPayment(){
+  if(checking||stopped)return;
+  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id)){
+    stopped=true;show('Não encontramos este pagamento','Confira o link de retorno do PagBank. Não faça outro pagamento por esta página.');return;
+  }
+  checking=true;
+  try{
+    const response=await fetch('/api/pagbank/return-status/'+encodeURIComponent(id),{cache:'no-store',headers:{accept:'application/json'},signal:AbortSignal.timeout(10000)});
+    const result=await response.json();
+    if(!response.ok)throw Error('status_unavailable');
+    if(result.status==='paid'){
+      stopped=true;show('Pagamento aprovado ✅','O PagBank confirmou seu pagamento. O pedido seguirá conforme a configuração de aceite da loja.',false);return;
+    }
+    if(result.status==='needs_review'){
+      stopped=true;show('A confirmação está em análise','Não faça outro pagamento. A loja recebeu o pedido e vai conferir o estado da cobrança.',true);return;
+    }
+    if(Date.now()-started>90000){
+      stopped=true;show('Pagamento ainda não confirmado','Se você acabou de pagar, aguarde um pouco e toque em “Verificar novamente”. Não refaça o pedido.',true);return;
+    }
+    show('Aguardando confirmação…','Se você acabou de pagar, o PagBank pode levar alguns instantes para atualizar o status.',false);
+  }catch{
+    show('Ainda não conseguimos confirmar','Não faça outro pagamento. Tente verificar novamente em alguns segundos.',true);
+  }finally{
+    checking=false;
+    if(!stopped)setTimeout(checkPayment,4000);
+  }
+}
+checkButton.addEventListener('click',()=>{stopped=false;started=Date.now();show('Conferindo seu pagamento…','Aguarde enquanto verificamos a confirmação do PagBank.',false);checkPayment()});
+checkPayment();
+</script>
+</body>
+</html>

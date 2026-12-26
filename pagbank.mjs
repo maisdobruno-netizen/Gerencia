@@ -100,8 +100,8 @@ export class PagBankCheckout {
     if(path==='/create')return this.create(await request.json());
     if(path==='/notice')return this.confirm(await request.json());
     if(path==='/public-key')return this.publicKey();
-    const record=await this.storage.get('checkout');
-    return record ? this.response(record) : json({error:'payment_not_found'},404);
+    if(path==='/public-status')return this.publicStatus();
+    return this.status();
   }
 
   async publicKey() {
@@ -127,6 +127,63 @@ export class PagBankCheckout {
   response(record) {
     const {id,amountCents,status,url,paymentMethod,errorCode}=record;
     return json({id,amountCents,status,url,paymentMethod,errorCode,environment:'sandbox'});
+  }
+
+  paidCharge(record,checkout) {
+    if(checkout?.reference_id!==record.id)return null;
+    return (Array.isArray(checkout.charges)?checkout.charges:[]).find(entry=>
+      entry?.status==='PAID' && /^CHAR_[A-Z0-9-]+$/i.test(entry.id||'') &&
+      (record.methods||[]).includes(entry.payment_method?.type) &&
+      entry.amount?.currency==='BRL' &&
+      entry.amount?.value===record.amountCents &&
+      entry.amount.summary?.paid===record.amountCents &&
+      entry.amount.summary?.refunded===0
+    )||null;
+  }
+
+  async statusRecord() {
+    let record=await this.storage.get('checkout');
+    if(!record)return null;
+    if(record.status==='pending'&&record.checkoutId&&Date.now()-(record.lastProviderCheckAt||0)>=30000){
+      const check=await this.storage.transaction(async txn=>{
+        const current=await txn.get('checkout');
+        if(!current||current.status!=='pending'||current.checkoutId!==record.checkoutId||
+          Date.now()-(current.lastProviderCheckAt||0)<30000)return null;
+        current.lastProviderCheckAt=Date.now();
+        await txn.put('checkout',current);
+        return {id:current.id,amountCents:current.amountCents,checkoutId:current.checkoutId,methods:current.methods};
+      });
+      if(check){
+        try{
+          const response=await this.fetchCheckout(sandboxUrl+'/checkouts/'+encodeURIComponent(check.checkoutId)+'?limit=100',{
+            method:'GET',headers:{authorization:'Bearer '+this.env.PAGBANK_SANDBOX_TOKEN,accept:'application/json'},
+            signal:AbortSignal.timeout(10000),redirect:'error'
+          });
+          if(response.ok){
+            const checkout=await response.json();
+            const charge=checkout?.id===check.checkoutId?this.paidCharge(check,checkout):null;
+            if(charge){
+              await this.storage.transaction(async txn=>{
+                const current=await txn.get('checkout');
+                if(current?.status==='pending'&&current.id===check.id&&current.checkoutId===check.checkoutId&&current.amountCents===check.amountCents)
+                  await txn.put('checkout',{...current,status:'paid',paymentMethod:charge.payment_method.type});
+              });
+            }
+          }
+        }catch{}
+      }
+    }
+    return this.storage.get('checkout');
+  }
+
+  async status() {
+    const record=await this.statusRecord();
+    return record?this.response(record):json({error:'payment_not_found'},404);
+  }
+
+  async publicStatus() {
+    const record=await this.statusRecord();
+    return record?json({status:record.status}):json({error:'payment_not_found'},404);
   }
 
   async create({id,amountCents,origin}) {
@@ -169,7 +226,9 @@ export class PagBankCheckout {
           items:[{reference_id:id,name:'Pedido Prensa Americana',quantity:1,unit_amount:amountCents}],
           payment_methods:record.methods.map(type=>({type})),
           payment_methods_configs:[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:'1'}]}],
-          return_url:origin+'/',payment_notification_urls:[origin+'/api/pagbank/webhook']
+          redirect_url:origin+'/pagamento-retorno.html?ref='+encodeURIComponent(id),
+          return_url:origin+'/pagamento-retorno.html?ref='+encodeURIComponent(id),redirect_waiting_time:5,
+          payment_notification_urls:[origin+'/api/pagbank/webhook']
         })
       });
       if(!response.ok){
@@ -201,10 +260,7 @@ export class PagBankCheckout {
     await this.storage.transaction(async txn=>{
       const record=await txn.get('checkout');
       if(!record || record.status==='paid' || notice.reference_id!==record.id || !/^ORDE_[A-Z0-9-]+$/i.test(notice.id||''))return;
-      const charge=(Array.isArray(notice.charges)?notice.charges:[]).find(entry=>entry?.status==='PAID' && /^CHAR_[A-Z0-9-]+$/i.test(entry.id||'') &&
-        record.methods.includes(entry.payment_method?.type) && entry.amount?.currency==='BRL' &&
-        entry.amount?.value===record.amountCents && entry.amount.summary?.paid===record.amountCents &&
-        entry.amount.summary?.refunded===0);
+      const charge=this.paidCharge(record,notice);
       if(!charge)return;
       await txn.put('checkout',{...record,status:'paid',paymentMethod:charge.payment_method.type});
     });

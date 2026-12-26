@@ -33,7 +33,8 @@ async function offerSite(openImmediately=false){
   aiBusy=true;refreshChat();
   try{
     const products=activeCatalog().map(p=>({...p,photo:menu.find(row=>row.id===p.id)?.photo||''}));
-    const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress,whatsapp:chatCustomerPhone()};
+    const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress,whatsapp:chatCustomerPhone(),
+      onlinePaymentAvailable:Boolean(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)};
     const {expires}=await siteApi(key,'create',{catalog});
     if(session!==chat||siteDraft()!==draft){opened?.close();return;}
     closeSite(session);
@@ -88,7 +89,7 @@ function siteOrderMessage(summary,orderId,whatsapp){
     if(summary.deliveryNotes)parts.push('📝 Motoboy: '+summary.deliveryNotes);
   }else parts.push('🏪 Retirada no balcão','📍 '+storeAddress);
   if(phoneLabel)parts.push('📱 WhatsApp: '+phoneLabel);
-  parts.push('','💳 Pagamento: '+summary.payment);
+  parts.push('','💳 Pagamento: '+(summary.payment==='Online'?'Online via PagBank · recomendado':summary.payment));
   if(summary.channel==='Delivery')parts.push('🚚 Frete: '+moneyCents(summary.freight));
   if(summary.fee)parts.push('💳 Taxa da maquininha: '+moneyCents(summary.fee));
   if(summary.discount)parts.push('🎟️ Desconto: −'+moneyCents(summary.discount));
@@ -126,7 +127,8 @@ async function handleSiteJob(link,job){
       return {done:'Carrinho atualizado. Volte à conversa para continuar.'};
     }
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
-    if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
+    if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito','Online'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
+    if(d.payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken))throw Error('O pagamento online está indisponível agora. Escolha Pix, dinheiro ou maquininha.');
     const whatsapp=normalizeSiteWhatsApp(d.whatsapp);
     if(!validSiteWhatsApp(whatsapp))throw Error('Informe um celular com DDD. Ex.: (19) 99999-9999.');
     if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
@@ -158,12 +160,22 @@ async function handleSiteJob(link,job){
       const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
       const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
       updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},siteOrderMessage(summary,order.id,whatsapp),'IA Prensa');
-      updateOther({},order.stage===2?'✅ Pedido confirmado e já está em preparo.':'✅ Pedido recebido. Aguardando o aceite da equipe.','IA Prensa');
+      updateOther({},order.payment==='Online'?'✅ Pedido recebido. Aguardando a aprovação do pagamento online.':'✅ Pedido recebido. '+(order.stage===2?'Já está em preparo.':'Aguardando o aceite da equipe.'),'IA Prensa');
       chatCustomerPhones[link.index]=whatsapp;
       try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
       queuePrint(order);
+      let paymentUrl='',paymentStatus='';
+      if(order.payment==='Online'){
+        await updateOnlinePayment(order.id,true);
+        const current=orders.find(entry=>entry.id===order.id);
+        paymentUrl=current?.onlineCheckoutUrl||'';
+        paymentStatus=current?.onlineStatus||'needs_review';
+        updateOther({},paymentUrl?'Para concluir, pague pelo link seguro do PagBank.':'Não consegui abrir o link de pagamento agora. Seu pedido está salvo e não foi enviado à produção. A equipe vai verificar.','IA Prensa');
+        if(paymentUrl&&session.at(-1))session.at(-1).paymentUrl=paymentUrl;
+      }
       if(tab==='Pedidos'&&typeof boardView==='function')boardView();
-      return {done:'Pedido #'+order.id+' confirmado! Acompanhe pelo WhatsApp.'};
+      return {done:'Pedido #'+order.id+(order.payment==='Online'?' recebido.':' confirmado!')+' Acompanhe pelo WhatsApp.',
+        ...(paymentUrl?{paymentUrl}:{}),...(paymentStatus?{paymentStatus}:{})};
     }
     basket=items;channel=d.channel;payment=d.payment;address=dest;cep=code;deliveryNotes=notes;checkout=true;clearReview();
     if(delivery)checkedDeliveryArea={key:deliveryKey(dest,code),result:area};
@@ -171,12 +183,15 @@ async function handleSiteJob(link,job){
     chatReview();
     if(!pending)throw Error('Não foi possível validar o pedido. Confira a conversa.');
     say('IA Prensa',siteOrderMessage(summary,'',whatsapp));
-    finishChatOrder(whatsapp,true);
+    await finishChatOrder(whatsapp,true);
     if(confirmedChatOrderId===null)throw Error('Confira o pedido no WhatsApp.');
     chatCustomerPhones[link.index]=whatsapp;
     try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
     refreshChat();
-    return {done:'Pedido #'+confirmedChatOrderId+' confirmado! Acompanhe pelo WhatsApp.'};
+    const finished=orders.find(entry=>entry.id===confirmedChatOrderId);
+    return {done:'Pedido #'+confirmedChatOrderId+(finished?.payment==='Online'?' recebido.':' confirmado!')+' Acompanhe pelo WhatsApp.',
+      ...(finished?.onlineCheckoutUrl?{paymentUrl:finished.onlineCheckoutUrl}:{}),
+      ...(finished?.payment==='Online'?{paymentStatus:finished.onlineStatus||'needs_review'}:{})};
   }catch(e){return {error:e instanceof TypeError?'Revise os itens e as opções.':e.message}}
   finally{aiBusy=false;refreshChat()}
 }
