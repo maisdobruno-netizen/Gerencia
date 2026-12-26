@@ -90,7 +90,8 @@ function deliveryElapsed(start,end) {
   const minutes=Math.max(0,Math.floor((end-start)/60000));
   if(minutes<1)return 'menos de 1 minuto';
   const hours=Math.floor(minutes/60),remaining=minutes%60;
-  return hours?hours+'h'+(remaining?' '+remaining+'min':''):minutes+' min';
+  if(!hours)return minutes+(minutes===1?' minuto':' minutos');
+  return hours+(hours===1?' hora':' horas')+(remaining?' e '+remaining+(remaining===1?' minuto':' minutos'):'');
 }
 
 function completeOrder(order,now=Date.now(),history=orders) {
@@ -100,7 +101,7 @@ function completeOrder(order,now=Date.now(),history=orders) {
     order.customerUpdates??=[];
     if(!order.customerUpdates.some(update=>update.event==='purchase_thanks')){
       const elapsed=deliveryElapsed(order.createdAt,now);
-      order.customerUpdates.push({event:'purchase_thanks',text:'Obrigado por pedir no Prensa! ❤️\\n⏱️ O tempo total, do pedido até a entrega, foi de '+elapsed+'.\\nBom apetite e uma ótima noite! 🌙',at:now});
+      order.customerUpdates.push({event:'purchase_thanks',text:'Obrigado por pedir no Prensa! ❤️\n⏱️ O tempo total, do pedido até a entrega, foi de '+elapsed+'.\nBom apetite e uma ótima noite! 🌙',at:now});
     }
   }
   if(order.channel!=='Delivery' || order.stage!==5 || !customerIdentity(order) || order.returnCoupon) return;
