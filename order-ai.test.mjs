@@ -191,6 +191,26 @@ test('compact order consumes every item, even with neither comma nor conjunction
   }
 });
 
+test('a clear misspelling is suggested with quantity and added only after confirmation',()=>{
+  const burgerMenu=validateCatalog([menu.find(product=>product.id===1)]);
+  const suggestion=knownTurn(interpret({message:'quero dois buger'},burgerMenu,[]));
+  assert.equal(suggestion.question,'product');
+  assert.equal(suggestion.cart.length,0);
+  assert.match(suggestion.reply,/Você quis dizer 2× Classic Burger\? Confirma/);
+  const accepted=knownTurn(interpret({message:'sim',question:suggestion.question,history:[{role:'assistant',text:suggestion.reply}]},burgerMenu,suggestion.cart));
+  assert.deepEqual(accepted.cart.map(row=>[row.name,row.quantity]),[['Classic Burger',2]]);
+  assert.equal(accepted.question,'');
+});
+
+test('cake wording suggests the one active cake, while an ambiguous burger word stays unguessed',()=>{
+  const cakeMenu=validateCatalog([{...menu.find(product=>product.id===10),id:15,name:'Bolo Gelado Individual',category:'Sobremesas'}]);
+  const cake=knownTurn(interpret({message:'bolo de coco'},cakeMenu,[]));
+  assert.equal(cake.cart.length,0);
+  assert.match(cake.reply,/Bolo Gelado Individual/);
+  const burgers=validateCatalog(menu.filter(product=>[1,2,4].includes(product.id)));
+  assert.equal(knownTurn(interpret({message:'dois burger'},burgers,[])),null);
+});
+
 test('isolated removal never changes other units or an unrelated pending question',()=>{
   const cart=[add(1,2,['Bacon'],['Molho']),add(2),add(9)];
   for(const message of ['Tirar o queijo de um Classic','Um dos Classic sem queijo','Deixa um Classic sem queijo']){
@@ -1231,6 +1251,48 @@ test('a complaint holds a scheduled return coupon until explicit resolution, the
   assert.equal(app.run('orders[0].customerUpdates.length'),1);
   assert.equal(app.run('simulatedCustomerUpdates(customer)[0].event'),'return_coupon');
   assert.match(app.run('orders[0].customerUpdates[0].text'),/cupom.*R\$ 8,00.*R\$ 60,00/);
+});
+test('human attention is flagged, sounded once, shown on the contact and explicitly cleared',async()=>{
+  const app=simulatedApp();
+  app.run(`globalThis.audioStarts=0;globalThis.AudioContext=class{
+    constructor(){this.state='running';this.currentTime=0;this.destination={};}
+    createOscillator(){return{frequency:{},connect(){},start(){globalThis.audioStarts++},stop(){}};}
+    createGain(){return{gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};}
+    close(){return Promise.resolve();}
+  }`);
+  await app.say('quero falar com atendente');
+  assert.equal(app.run('human'),true);
+  assert.equal(app.run('needsAttention'),true);
+  assert.equal(app.run('audioStarts'),2);
+  assert.match(app.run('contactRows()'),/Precisa de atenção/);
+  assert.match(app.run('chat.at(-1).t'),/Vou chamar um atendente/);
+  app.run('selectBoardContact(1);selectBoardContact(0)');
+  assert.equal(app.run('needsAttention'),true);
+  assert.equal(app.run('human'),true);
+  app.run('markAttentionResolved()');
+  assert.equal(app.run('needsAttention'),false);
+  assert.doesNotMatch(app.run('contactRows()'),/Precisa de atenção/);
+  assert.equal(JSON.parse(app.stored.get('gerencia-attention-v1'))[0].active,false);
+});
+test('a compliment gets a warm reply without handing off the conversation',async()=>{
+  const app=simulatedApp();
+  await app.say('Adorei, estava delicioso!');
+  assert.match(app.run('chat.at(-1).t'),/Que bom saber disso/);
+  assert.equal(app.run('human'),false);
+  assert.equal(app.run('needsAttention'),false);
+});
+test('complaints and allergy concerns pause the AI and notify the team',async()=>{
+  const complaint=simulatedApp();
+  await complaint.say('o pedido veio frio e faltou uma bebida');
+  assert.equal(complaint.run('human'),true);
+  assert.equal(complaint.run('needsAttention'),true);
+  assert.match(complaint.run('chat.at(-1).t'),/Sinto muito pelo problema/);
+  const allergy=simulatedApp();
+  await allergy.say('tenho alergia a leite');
+  assert.equal(allergy.run('human'),true);
+  assert.equal(allergy.run('needsAttention'),true);
+  assert.match(allergy.run('chat.at(-1).t'),/confirmar os ingredientes e a segurança/);
+  assert.equal(allergy.run('basket.length'),0);
 });
 test('spoken confirmation keeps the summary pending until explicit customer confirmation',async()=>{
   const app=simulatedApp();
