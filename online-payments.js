@@ -10,7 +10,10 @@ function paymentActions(order) {
   if(order.onlineStatus==='needs_review'){
     const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_timeout:'O PagBank Sandbox demorou para responder. Tente novamente; a mesma referência será reutilizada para evitar duplicidade.',pagbank_redirect_blocked:'O PagBank tentou redirecionar a solicitação da API. O redirecionamento foi bloqueado por segurança.',pagbank_dns_error:'O servidor não conseguiu localizar o endereço da API Sandbox do PagBank.',pagbank_tls_error:'Não foi possível validar a conexão segura com o PagBank.',pagbank_connect_error:'O servidor não conseguiu estabelecer conexão com o PagBank.',pagbank_network_error:'A conexão com o PagBank falhou; a mesma cobrança será reutilizada ao tentar de novo.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.',gerencia_request_failed:'A solicitação ao sistema falhou. O PagBank vai reutilizar a mesma cobrança de teste ao tentar novamente.'};
     const detail=errors[order.onlineErrorCode]||'Não foi possível obter um link de pagamento. Gere um novo checkout de teste.';
-    return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small><p><button onclick="retryOnlinePayment('+order.id+')">Tentar novamente com segurança</button></p>';
+    const diagnostic=order.onlineErrorDiagnostic;
+    const diagnosticParts=diagnostic?[diagnostic.name,diagnostic.cause,diagnostic.code].filter(Boolean):[];
+    const diagnosticLine=diagnosticParts.length?'<small>Diagnóstico técnico: '+esc(diagnosticParts.join(' · '))+'</small>':'';
+    return '<p><b>Link de teste indisponível</b></p><small>'+esc(detail)+'</small>'+diagnosticLine+'<p><button onclick="retryOnlinePayment('+order.id+')">Tentar novamente com segurança</button></p>';
   }
   if(order.onlineStatus==='creating'||order.onlineStatus==='preparing')return '<p><b>Gerando link seguro do PagBank…</b></p><small>Esta etapa pode levar alguns segundos.</small>';
   const url=order.onlineCheckoutUrl;
@@ -46,11 +49,13 @@ async function updateOnlinePayment(id,create=false,showError=false) {
     const status=result.status==='creating'?'creating':result.status;
     const checkoutUrl=result.url||'';
     const errorCode=result.errorCode||'';
-    const changed=order.onlineStatus!==status || (order.onlineCheckoutUrl||'')!==checkoutUrl || (order.onlineErrorCode||'')!==errorCode;
+    const errorDiagnostic=result.errorDiagnostic||null;
+    const changed=order.onlineStatus!==status || (order.onlineCheckoutUrl||'')!==checkoutUrl || (order.onlineErrorCode||'')!==errorCode || JSON.stringify(order.onlineErrorDiagnostic||null)!==JSON.stringify(errorDiagnostic);
     if(changed){
       order.onlineStatus=status;
       order.onlineCheckoutUrl=checkoutUrl;
       order.onlineErrorCode=errorCode;
+      order.onlineErrorDiagnostic=errorDiagnostic;
     }
     let announced=false;
     if(status==='paid'&&autoAcceptEnabled()&&order.stage===1){

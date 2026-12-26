@@ -17,7 +17,7 @@ test('PagBank network failures expose safe actionable categories only',async()=>
     [Object.assign(new Error('private token detail'),{name:'TimeoutError'}),'pagbank_timeout'],
     [new TypeError('redirect mode is set to error'), 'pagbank_redirect_blocked'],
     [Object.assign(new Error('private token detail'),{cause:{code:'EAI_AGAIN'}}),'pagbank_dns_error'],
-    [Object.assign(new Error('private token detail'),{cause:{code:'ECONNRESET'}}),'pagbank_connect_error'],
+    [Object.assign(new Error('private token detail'),{cause:{name:'SocketError',code:'ECONNRESET'}}),'pagbank_connect_error'],
     [new Error('private token detail'),'pagbank_network_error']
   ];
   for(const [failure,expected] of cases){
@@ -29,6 +29,7 @@ test('PagBank network failures expose safe actionable categories only',async()=>
     const result=await response.json();
     assert.equal(result.status,'needs_review');
     assert.equal(result.errorCode,expected);
+    if(expected==='pagbank_connect_error')assert.deepEqual(result.errorDiagnostic,{name:'Error',cause:'SocketError',code:'ECONNRESET'});
     assert.equal(JSON.stringify(result).includes('private token detail'),false);
     assert.equal(JSON.stringify(result).includes('secret-token'),false);
   }

@@ -103,6 +103,22 @@ function safeNetworkErrorCode(error) {
   return 'pagbank_network_error';
 }
 
+function safeDiagnosticValue(value) {
+  return typeof value==='string' && /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/.test(value.trim()) ? value.trim() : '';
+}
+
+function safeNetworkDiagnostic(error) {
+  const name=safeDiagnosticValue(error?.name);
+  const cause=safeDiagnosticValue(error?.cause?.name);
+  const rawCode=typeof error?.cause?.code==='string'?error.cause.code:error?.code;
+  const code=typeof rawCode==='string' && /^[A-Za-z0-9_]{2,48}$/.test(rawCode.trim()) ? rawCode.trim() : '';
+  const diagnostic={};
+  if(name)diagnostic.name=name;
+  if(cause)diagnostic.cause=cause;
+  if(code)diagnostic.code=code;
+  return Object.keys(diagnostic).length?diagnostic:null;
+}
+
 export class PagBankCheckout {
   constructor(ctx,env,fetchCheckout=fetch){this.storage=ctx.storage;this.env=env;this.fetchCheckout=fetchCheckout;}
 
@@ -137,7 +153,7 @@ export class PagBankCheckout {
 
   response(record) {
     const {id,amountCents,status,url,paymentMethod,errorCode}=record;
-    return json({id,amountCents,status,url,paymentMethod,errorCode,environment:'sandbox'});
+    return json({id,amountCents,status,url,paymentMethod,errorCode,errorDiagnostic:record.errorDiagnostic||null,environment:'sandbox'});
   }
 
   paidCharge(record,checkout) {
@@ -217,7 +233,7 @@ export class PagBankCheckout {
           saved.attempt=retryNumber;
           saved.idempotencyKey=id.replaceAll('-','')+String(retryNumber).padStart(2,'0');
         }
-        saved.status='creating';saved.errorCode='';saved.updatedAt=Date.now();
+        saved.status='creating';saved.errorCode='';delete saved.errorDiagnostic;saved.updatedAt=Date.now();
         await txn.put('checkout',saved);
         return {kind:'create',record:saved};
       }
@@ -249,13 +265,14 @@ export class PagBankCheckout {
         try{checkout=await response.json();}catch{record.errorCode='pagbank_invalid_response';}
         if(checkout){
           const url=checkoutLink(checkout.links?.find(link=>link.rel==='PAY')?.href);
-          if(/^CHEC_[A-Z0-9-]+$/i.test(checkout.id||'') && url){record.status='pending';record.checkoutId=checkout.id;record.url=url;delete record.errorCode;}
+          if(/^CHEC_[A-Z0-9-]+$/i.test(checkout.id||'') && url){record.status='pending';record.checkoutId=checkout.id;record.url=url;delete record.errorCode;delete record.errorDiagnostic;}
           else record.errorCode='pagbank_invalid_response';
         }
       }
     }catch(error){
       // Keep the message safe and preserve the same idempotency key for an ambiguous upstream result.
       record.errorCode=safeNetworkErrorCode(error);
+      record.errorDiagnostic=safeNetworkDiagnostic(error);
     }
     if(record.status==='creating') record.status='needs_review';
     record.updatedAt=Date.now();
