@@ -1,6 +1,44 @@
-let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='';
+let chat=[],basket=[],pending=false,human=false,needsAttention=false,attentionReason='',attentionSoundEnabled=true,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='';
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
+const attentionStorageKey='gerencia-attention-v1';
+let attentionByContact={};
+try{
+  const saved=JSON.parse(localStorage.getItem(attentionStorageKey)||'{}');
+  if(saved&&typeof saved==='object'&&!Array.isArray(saved))attentionByContact=saved;
+  attentionSoundEnabled=localStorage.getItem('gerencia-attention-sound')!=='false';
+}catch{}
+function saveAttention(){try{localStorage.setItem(attentionStorageKey,JSON.stringify(attentionByContact));}catch{}}
+function playAttentionSound(){
+  if(!attentionSoundEnabled)return;
+  try{
+    const AudioCtor=globalThis.AudioContext||globalThis.webkitAudioContext||globalThis.window?.AudioContext||globalThis.window?.webkitAudioContext;
+    if(!AudioCtor)return;
+    const context=new AudioCtor();
+    if(context.state==='suspended')context.resume().catch(()=>{});
+    [0,0.22].forEach((offset,index)=>{
+      const oscillator=context.createOscillator(),gain=context.createGain(),start=context.currentTime+offset;
+      oscillator.type='sine';oscillator.frequency.value=index?740:980;
+      gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.16,start+0.025);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.16);
+      oscillator.connect(gain);gain.connect(context.destination);oscillator.start(start);oscillator.stop(start+0.18);
+    });
+    setTimeout(()=>context.close().catch(()=>{}),700);
+  }catch{}
+}
+function toggleAttentionSound(){
+  attentionSoundEnabled=!attentionSoundEnabled;
+  try{localStorage.setItem('gerencia-attention-sound',String(attentionSoundEnabled));}catch{}
+  if(attentionSoundEnabled)playAttentionSound();
+  refreshChat();
+}
+function markAttentionResolved(){
+  needsAttention=false;attentionReason='';attentionByContact[contactIndex]={active:false,reason:'',at:Date.now()};saveAttention();refreshChat();
+}
+function flagAttention(reason,interrupt=true){
+  if(!needsAttention)playAttentionSound();
+  needsAttention=true;attentionReason=reason;human=true;if(interrupt){aiEpoch++;aiBusy=false;}clearReview();
+  attentionByContact[contactIndex]={active:true,reason,at:Date.now()};saveAttention();
+}
 try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
 function setAutoAccept(enabled){
   try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
@@ -833,6 +871,15 @@ async function answerCoverage(t,pin){
   }finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
 }
 
+function customerCareSignal(value){
+  const text=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+  if(/\b(alergia|alergico|alergica|intolerancia|contaminacao cruzada|risco de saude|passei mal|me fez mal)\b/.test(text))return 'allergy';
+  if(/\b(atendente|atendimento humano|falar com (?:uma )?pessoa|falar com alguem|pessoa real|chama (?:um )?atendente|quero um humano)\b/.test(text))return 'human';
+  if(/\b(reclama|pedido errado|veio errado|nao veio|faltou|faltando|nao chegou|nao recebi|veio frio|chegou frio|demorou demais|muito atrasado|pedido atrasado|decepcionad[oa]|nao gostei|pessim[oa]|horrivel|problema com meu pedido|quero reclamar)\b/.test(text))return 'complaint';
+  if(/\b(amei|adorei|muito bom|muito boa|excelente|delicioso|deliciosa|maravilhoso|maravilhosa|gostei|ficou otimo|ficou otima|parabens|elogio|obrigado|obrigada)\b/.test(text)&&!/(?:quero|manda|envia|adiciona|inclui|mais um|mais uma|pedido|comprar|pedir)/.test(text))return 'compliment';
+  return '';
+}
+
 async function chatSend(message,source='text'){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))return;
   const e=document.querySelector('#chatText');
@@ -848,16 +895,25 @@ async function chatSend(message,source='text'){
   if(source==='audio'&&pending){
     say('Cliente',t);say('Sistema','Áudio transcrito. Confira o resumo e use o botão Confirmar pedido ou Corrigir pedido.');refreshChat();return;
   }
+  const careSignal=customerCareSignal(t);
+  if(!human&&careSignal==='compliment'){
+    if(e)e.value='';say('Cliente',t);say('IA Prensa','Que bom saber disso! 😊 Obrigado pelo carinho. Posso ajudar com mais alguma coisa no seu pedido?');refreshChat();return;
+  }
+  if(careSignal&&careSignal!=='compliment'){
+    if(e)e.value='';say('Cliente',t);
+    if(careSignal==='complaint'&&confirmedChatOrderId!==null)setCouponComplaint(confirmedChatOrderId,true);
+    const reason=careSignal==='allergy'?'Alergia ou segurança alimentar informada pelo cliente.':careSignal==='complaint'?'O cliente relatou um problema ou insatisfação.':'O cliente pediu atendimento humano.';
+    flagAttention(reason);
+    say('IA Prensa',careSignal==='allergy'
+      ?'Sinto muito. Vou chamar a equipe para confirmar os ingredientes e a segurança antes de continuarmos.'
+      :careSignal==='complaint'
+        ?'Sinto muito pelo problema. Já avisei a equipe e um atendente vai continuar com você por aqui.'
+        :'Claro! Vou chamar um atendente para continuar com você.');
+    refreshChat();return;
+  }
   if(confirmedChatOrderId!==null){
     if(e)e.value='';
     say('Cliente',t);
-    if(/(?:reclama|pedido errado|veio errado|faltou|faltando|não chegou|nao chegou|não recebi|nao recebi|quero reclamar)/i.test(t)){
-      setCouponComplaint(confirmedChatOrderId,true);
-      if(!human)toggleHuman();
-      say('Sistema','Reclamação sinalizada para a equipe. Ofertas automáticas suspensas até a resolução.');
-      refreshChat();return;
-    }
-
     const order=orders.find(entry=>entry.id===confirmedChatOrderId);
     say('Sistema',canEditDrinks(order)
       ? 'O pedido #'+confirmedChatOrderId+' já foi confirmado. A equipe pode ajustar as bebidas antes da saída.'
@@ -969,7 +1025,7 @@ async function chatSend(message,source='text'){
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=result.payment;question=result.question;checkout=!!result.checkout;
-    if(result.next==='human'){human=true;}
+    if(result.next==='human')flagAttention(result.intent==='allergy'?'Alergia ou segurança alimentar identificada pela IA.':'A IA sinalizou que o cliente precisa de atendimento humano.',false);
     if(result.next==='cancel')pendingCancel=true;
     if(result.reply&&!(result.next==='review'&&channel==='Delivery')){
       const reply=/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
@@ -1305,8 +1361,9 @@ function contactRows(){
     if((unreadOnly&&!entry.unread)||!manualSearchKey(entry.name).includes(search))return '';
     const session=contactSessions.get(index);
     const preview=index===contactIndex?chat.at(-1)?.t:session?.chat.at(-1)?.t;
-    return '<button class="board-person '+(index===contactIndex?'current':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
-      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
+    const attention=Boolean(attentionByContact[index]?.active);
+    return '<button class="board-person '+(index===contactIndex?'current ':'')+(attention?'needs-attention':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
+      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+(attention?'<span class="attention-label">🔔 Precisa de atenção</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
   }).join('');
   return rows||'<p>Nenhuma conversa encontrada.</p>';
 }
@@ -1318,13 +1375,14 @@ function filterBoardContacts(search){
 function selectBoardContact(index){
   document.querySelector('.board-inbox')?.classList?.remove('show-contacts');
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
-  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
+  contactSessions.set(contactIndex,{chat,basket,pending,human,needsAttention,attentionReason,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
   const contact=demoContacts[index],saved=contactSessions.get(index);
   contact.unread=false;
   aiEpoch++;
   customer=(typeof customerProfile==='function'&&chatCustomerPhone()?customerProfile(chatCustomerPhone())?.name:'')||contact.name;
   ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  needsAttention=Boolean(attentionByContact[index]?.active);attentionReason=attentionByContact[index]?.reason||'';if(needsAttention)human=true;
   if(!saved&&contact.seed)say('Cliente',contact.seed);
   boardChatDraft=saved?.draft??'';
   quickOpen=false;
@@ -1434,7 +1492,7 @@ function chatView(savedDraft){
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${chatPaymentAction(message)}${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message,index===chat.length-1)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
-    <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
+    <div class="board-chat-title"><h2>WhatsApp</h2><button type="button" onclick="toggleAttentionSound()">${attentionSoundEnabled?'🔔 Som ligado':'🔕 Som desligado'}</button><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
       <h3>Contatos</h3><input type="search" aria-label="Buscar contato" placeholder="Buscar contato" value="${esc(contactSearch)}" oninput="filterBoardContacts(this.value)">
       <div role="group" aria-label="Filtrar conversas">
@@ -1447,6 +1505,7 @@ function chatView(savedDraft){
       ${chatProfileControl()}
       ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
     </div>
+    ${needsAttention?'<div class="attention-notice"><b>🔔 Precisa de atenção</b><span>'+esc(attentionReason)+'</span><button type="button" onclick="markAttentionResolved()">Marcar como atendida</button></div>':''}
     <div class="board-chat-tools">${typeof siteControl==="function"?siteControl():""}
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
@@ -1471,6 +1530,8 @@ function chatView(savedDraft){
       <h3>Conversas</h3>
       <p><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}</p>${chatProfileControl()}
       <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>
+      <p><button type="button" onclick="toggleAttentionSound()">${attentionSoundEnabled?'🔔 Alerta sonoro ligado':'🔕 Alerta sonoro desligado'}</button></p>
+      ${needsAttention?'<p class="attention-notice"><b>🔔 Precisa de atenção</b><br>'+esc(attentionReason)+'<br><button type="button" onclick="markAttentionResolved()">Marcar como atendida</button></p>':''}
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       ${typeof siteControl==="function"?siteControl():""}<button onclick="resetChat()"${locked}>Nova conversa de teste</button>
