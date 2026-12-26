@@ -713,7 +713,7 @@ test('frequency tags distinguish new, occasional, regular and slowing customers'
   }
   app.run('orders.push({id:80,customer:"Voltar",channel:"Delivery",stage:5})');
   app.run('completeOrder(orders.at(-1))');
-  assert.equal(app.run('orders.at(-1).returnCoupon.scheduledAt'),now+3600000);
+  assert.equal(app.run('orders.at(-1).returnCoupon.scheduledAt'),now+18*3600000);
   app.run('orders.push({id:81,customer:"Voltar",channel:"Delivery",stage:5});completeOrder(orders.at(-1))');
   assert.equal(app.run('Boolean(orders.at(-1).returnCoupon)'),false);
 });
@@ -751,17 +751,20 @@ test('a valid post-delivery coupon defers recovery until it expires',()=>{
   assert.equal(app.run('orders[0].reactivationCoupon.sentAt'),now+1000);
 });
 
-test('post-delivery coupon waits one hour, discounts freight once and preserves card reader fees',async()=>{
+test('post-delivery coupon waits 18 hours, discounts freight once and preserves card reader fees',async()=>{
   const app=simulatedApp();
+  app.run('setAutoAccept(true)');
   app.run('orders=[30,37,44,51,7].map((age,i)=>({id:i+1,stage:5,customer,completedAt:Date.now()-age*dayMs}))');
-  for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','Pix','Confirmo'])await app.say(message);
+  for(const message of ['2 bacon 1 coca','Não','Não','Entrega','Rua Teste, 42, Centro, CEP 13465-000','Pix'])await app.say(message);
+  app.run('chatReview()');
+  const firstReview=app.run('pendingReviewId');
+  app.run(`simulateReviewButton('${firstReview}:confirm')`);
   assert.equal(app.run('orders.at(-1).id'),6);
-  app.run('advance(6);advance(6);advance(6);advance(6)');
-  assert.equal(app.run('orders.at(-1).stage'),4);
-  assert.equal(app.run('Boolean(orders.at(-1).returnCoupon)'),false);
-  app.run('advance(6)');
+  app.run('orders.at(-1).stage=5;completeOrder(orders.at(-1));save()');
+  assert.equal(app.run('orders.at(-1).stage'),5);
+  assert.equal(app.run('Boolean(orders.at(-1).returnCoupon.sentAt)'),false);
   const scheduled=app.run('orders.at(-1).returnCoupon.scheduledAt');
-  assert.equal(scheduled,app.run('Date.now()+3600000'));
+  assert.equal(scheduled,app.run('Date.now()+18*3600000'));
   app.clock(scheduled-1);
   app.run('processReturnCoupons()');
   assert.equal(app.run('Boolean(orders.at(-1).returnCoupon.sentAt)'),false);
@@ -777,17 +780,17 @@ test('post-delivery coupon waits one hour, discounts freight once and preserves 
   assert.equal(app.run(`returnCouponDiscount('${offer.code}',customer,'Delivery',6000,550)`),550);
   assert.throws(()=>app.run(`findReturnCoupon('${offer.code}',customer,${offer.expiresAt})`),/expirou/);
   app.run('resetChat()');
-  for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
+  for(const message of ['2 bacon 1 coca','Não','Não','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
   app.run("freightRates[3]=950");
   await app.say(offer.code);
   await app.say('Débito na entrega');
-  assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 9,50\nCupom FRETE-\w+: −R\$ 8,00/);
-  assert.match(app.run('chat.at(-1).t'),/Maquininha na entrega: R\$ 2,00\nTotal R\$ 81,20/);
+  app.run('chatReview()');
+  assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 9,50\n🎟️ Cupom FRETE-\w+: −R\$ 8,00/);
+  assert.match(app.run('chat.at(-1).t'),/Taxa da maquininha: R\$ 2,00\n\n💰 \*TOTAL: R\$ 81,20\*/);
   const revision=app.run('pendingReviewId');
   app.run(`simulateReviewButton('${revision}:confirm');simulateReviewButton('${revision}:confirm')`);
   assert.deepEqual(app.get('[orders.at(-1).id,orders.at(-1).freightDiscountCents,orders.at(-1).total,orders.at(-2).returnCoupon.redeemedOrderId]'),[7,800,81.2,7]);
   assert.equal(JSON.parse(app.stored.get('gerencia-demo-v1')).at(-2).returnCoupon.redeemedOrderId,7);
-  app.run('advance(7)');
   assert.match(app.run("ticketCharges(printJobs.find(job=>job.orderId===7&&job.station==='Caixa'))"),/Cupom FRETE-\w+ no frete: −R\$ 8,00/);
   app.run('resetChat()');
   await app.say(offer.code);
@@ -797,7 +800,7 @@ test('post-delivery coupon waits one hour, discounts freight once and preserves 
 test('an expired coupon invalidates even a summary issued while it was valid',async()=>{
   const app=simulatedApp();
   app.run("orders=[{id:1,customer,stage:5,returnCoupon:{code:'FRETE-00000001',sentAt:Date.now()-1000,expiresAt:Date.now()+1000,minimumCents:6000,freightCapCents:800}}]");
-  for(const message of ['2 bacon 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
+  for(const message of ['2 bacon 1 coca','Não','Não','Entrega','Rua Teste, 42, Centro, CEP 13465-000'])await app.say(message);
   app.run("freightRates[3]=750");
   await app.say('FRETE-00000001');
   await app.say('Pix');
@@ -1414,28 +1417,30 @@ test('canceling POS delivery leaves no address or order and removes the dialog',
 });
 
 
-test('first purchase gets a seven-day coupon and every delivery gets thanks without duplicates',()=>{
+test('first purchase gets an 18-hour scheduled coupon and every delivery gets immediate thanks without duplicates',()=>{
   const app=simulatedApp();
   app.run("orders=[{id:1,customer:'Primeira',channel:'Delivery',stage:5}];completeOrder(orders[0]);localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
-  const due=app.run('orders[0].completedAt+3600000');
+  const due=app.run('orders[0].completedAt+18*3600000');
   app.clock(due-1);app.run('processReturnCoupons()');
-  assert.equal(app.run('orders[0].customerUpdates?.length||0'),0);
+  assert.equal(app.run("orders[0].customerUpdates.filter(u=>u.event==='purchase_thanks').length"),1);
+  assert.equal(app.run("orders[0].customerUpdates.filter(u=>u.event==='return_coupon').length"),0);
   app.clock(due);app.run('processReturnCoupons();processReturnCoupons()');
   assert.equal(app.run("orders[0].customerUpdates.filter(u=>u.event==='purchase_thanks').length"),1);
   assert.equal(app.run("orders[0].customerUpdates.filter(u=>u.event==='return_coupon').length"),1);
   assert.equal(app.run('orders[0].returnCoupon.expiresAt'),due+7*86400000);
   app.run("orders.push({id:2,customer:'Primeira',channel:'Delivery',stage:5});completeOrder(orders[1]);localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders))");
-  app.clock(due+3600000);app.run('processReturnCoupons();processReturnCoupons()');
+  app.clock(due+18*3600000);app.run('processReturnCoupons();processReturnCoupons()');
   assert.equal(app.run('Boolean(orders[1].returnCoupon)'),false);
   assert.equal(app.run("orders[1].customerUpdates.filter(u=>u.event==='purchase_thanks').length"),1);
 });
 
 
-test('reopening repairs a recent first delivery that had no scheduled coupon',()=>{
+test('reopening repairs a recent first delivery, thanks immediately and preserves the 18-hour coupon delay',()=>{
   const app=simulatedApp();
   app.run("orders=[{id:1,customer:'Primeira',channel:'Delivery',stage:5,completedAt:Date.now()-7200000}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));processReturnCoupons();processReturnCoupons()");
-  assert.equal(app.run('orders[0].customerUpdates.length'),2);
-  assert.equal(app.run('orders[0].returnCoupon.expiresAt'),app.run('Date.now()+7*dayMs'));
+  assert.equal(app.run('orders[0].customerUpdates.length'),1);
+  assert.equal(app.run('orders[0].customerUpdates[0].event'),'purchase_thanks');
+  assert.equal(app.run('orders[0].returnCoupon.scheduledAt'),app.run('orders[0].completedAt+18*3600000'));
 });
 
 
@@ -1468,7 +1473,7 @@ test('customer registry normalizes local numbers, excludes demos and does not me
 });
 test('return coupons belong to the local telephone, not matching customer names',()=>{
   const app=simulatedApp();
-  app.run("orders=[{id:1,customer:'Ana',customerPhone:'987654321',stage:5,channel:'Delivery',completedAt:Date.now()-7200000},{id:2,customer:'Ana',customerPhone:'987654322',stage:5,channel:'Delivery',completedAt:Date.now()-7200000}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));processReturnCoupons()");
+  app.run("orders=[{id:1,customer:'Ana',customerPhone:'987654321',stage:5,channel:'Delivery',completedAt:Date.now()-18*3600000},{id:2,customer:'Ana',customerPhone:'987654322',stage:5,channel:'Delivery',completedAt:Date.now()-18*3600000}];localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));processReturnCoupons()");
   const code=app.run('orders[0].returnCoupon.code');
   assert.throws(()=>app.run("findReturnCoupon("+JSON.stringify(code)+",'tel:987654322')"),/não foi disponibilizado/);
   assert.equal(app.run("findReturnCoupon("+JSON.stringify(code)+",'tel:987654321').code"),code);
