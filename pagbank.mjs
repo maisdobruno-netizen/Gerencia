@@ -92,6 +92,17 @@ export async function verifiedPagBankSignature(body,signatureHeader,publicKeyBas
   return false;
 }
 
+function safeNetworkErrorCode(error) {
+  const details=[error?.name,error?.cause?.name,error?.code,error?.cause?.code,error?.message]
+    .filter(value=>typeof value==='string').join(' ').toLowerCase();
+  if(/timeout|timed out|time out|aborterror/.test(details))return 'pagbank_timeout';
+  if(/redirect/.test(details))return 'pagbank_redirect_blocked';
+  if(/enotfound|eai_again|dns|nxdomain/.test(details))return 'pagbank_dns_error';
+  if(/tls|ssl|certificate|cert_/.test(details))return 'pagbank_tls_error';
+  if(/econnreset|econnrefused|ehostunreach|enetunreach|socket|connect/.test(details))return 'pagbank_connect_error';
+  return 'pagbank_network_error';
+}
+
 export class PagBankCheckout {
   constructor(ctx,env,fetchCheckout=fetch){this.storage=ctx.storage;this.env=env;this.fetchCheckout=fetchCheckout;}
 
@@ -242,9 +253,9 @@ export class PagBankCheckout {
           else record.errorCode='pagbank_invalid_response';
         }
       }
-    }catch{
-      // The upstream request may have succeeded before the connection failed.
-      record.errorCode='pagbank_network_error';
+    }catch(error){
+      // Keep the message safe and preserve the same idempotency key for an ambiguous upstream result.
+      record.errorCode=safeNetworkErrorCode(error);
     }
     if(record.status==='creating') record.status='needs_review';
     record.updatedAt=Date.now();
