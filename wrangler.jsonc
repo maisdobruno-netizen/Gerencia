@@ -74,5 +74,34 @@
       "*/15 * * * *"
     ]
   },
-  "keep_vars": true
+  "keep_vars": true,
+  "previews": {
+    "ai": {
+      "binding": "AI"
+    },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "AI_QUOTA",
+          "class_name": "AIQuota"
+        },
+        {
+          "name": "PAGBANK_PAYMENTS",
+          "class_name": "PagBankCheckout"
+        },
+        {
+          "name": "SALON_ROOM",
+          "class_name": "SalonRoom"
+        },
+        {
+          "name": "LOYALTY",
+          "class_name": "LoyaltyQueue"
+        },
+        {
+          "name": "MENU_SESSION",
+          "class_name": "MenuSession"
+        }
+      ]
+    }
+  }
 }

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('./cardapio.js',import.meta.url),'utf8');
 function setup(fetch){
-  const fields=Object.fromEntries(['cep','channel','payment','street','district','city','houseNumber','extra'].map(k=>[k,{
+  const fields=Object.fromEntries(['cep','channel','payment','street','district','city','houseNumber','extra','deliveryNotes','whatsapp'].map(k=>[k,{
     value:'',parentElement:{},setCustomValidity(v){this.error=v},focus(){this.focused=true}
   }]));
   fields.channel.value='Delivery';fields.payment.value='Pix';

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pagamento de teste | Prensa Americana</title><link rel="stylesheet" href="/cardapio.css"><script src="/practice.js?v=1"></script></head>
+<body><main style="max-width:32rem;margin:12vh auto;padding:1rem"><section><small>PRENSA AMERICANA · SIMULAÇÃO LOCAL</small><h1>Pagamento de teste</h1>
+<p id="total"></p><p id="status" aria-live="polite"></p><div id="controls" hidden><button type="button" class="primary" id="approve">Simular aprovação</button> <button type="button" id="decline">Simular recusa</button></div></section></main>
+<script>
+const checkout=globalThis.orderPractice,id=location.hash.slice(1),out=document.querySelector('#status'),controls=document.querySelector('#controls');
+function show(record){
+  controls.hidden=!record||record.status==='paid';
+  if(!record){out.textContent='Abra o link do pedido no simulador deste navegador.';return}
+  document.querySelector('#total').textContent='Pedido #'+record.number+' · '+(record.cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  out.textContent=record.status==='paid'?'Pagamento simulado aprovado. Você pode voltar ao atendimento.':record.status==='declined'?'Pagamento simulado recusado. Escolha outro resultado para tentar novamente.':'Escolha um resultado para este pedido. Nenhum valor será cobrado.';
+  const finish=async status=>{try{show(await checkout.setPayment(id,status,record.cents))}catch(error){out.textContent=error.message}};
+  document.querySelector('#approve').onclick=()=>finish('paid');document.querySelector('#decline').onclick=()=>finish('declined');
+}
+show(checkout?.paymentRecord(id));
+</script></body></html>

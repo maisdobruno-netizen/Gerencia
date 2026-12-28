@@ -15,8 +15,8 @@ async function fixture(groups=[]){
   await room.fetch(new Request('https://room/command',{method:'POST',body:JSON.stringify({requestId:crypto.randomUUID(),version:0,type:'bootstrap',menu,tableCount:6,groups})}));
   const send=async payload=>{const state=(await(await room.fetch(new Request('https://room/state'))).json()).state;return room.fetch(new Request('https://room/command',{method:'POST',body:JSON.stringify({...payload,version:state.version,requestId:crypto.randomUUID()})}));};
   const root={innerHTML:''},printout={innerHTML:''},session=new Map();
-  const box=createContext({crypto:webcrypto,AbortSignal,URL,console,
-    document:{activeElement:null,querySelector:selector=>selector==='#app'?root:selector==='#printout'?printout:null},
+  const box=createContext({crypto:webcrypto,AbortSignal,URL,URLSearchParams,console,
+    document:{body:{classList:{toggle(){}}},activeElement:null,querySelector:selector=>selector==='#app'?root:selector==='#printout'?printout:null},
     sessionStorage:{getItem:key=>session.get(key),setItem:(key,value)=>session.set(key,value),removeItem:key=>session.delete(key)},
     location:{origin:'https://gerencia.test'},addEventListener:()=>{},setInterval:()=>0,clearInterval:()=>{},confirm:()=>true,print:()=>{},
     fetch:(path,options={})=>{const url=new URL(path,'https://gerencia.test');return room.fetch(new Request('https://room/'+(url.pathname.endsWith('/state')?'state'+url.search:'command'),options));}
@@ -32,12 +32,12 @@ test('all waiter screens complete a round, add another item, print, split paymen
   app.run('w.openTable(1)');assert.match(app.root.innerHTML,/Buscar produto/);
   app.run("w.category('Lanches');w.choose(1);w.addition(0,1);w.removal(0,true);w.note('Cortar ao meio');w.saveItem()");
   assert.match(app.root.innerHTML,/Revisar|Confira o pedido/);assert.match(app.root.innerHTML,/SEM Alface/);
-  await app.run('w.sendOrder()');assert.match(app.root.innerHTML,/Pedido #M1 gerado com sucesso/);assert.match(app.root.innerHTML,/Transferir entre mesas/);
+  await app.run('w.sendOrder()');assert.match(app.root.innerHTML,/Pedido #1 gerado com sucesso/);assert.match(app.root.innerHTML,/Transferir entre mesas/);
   app.run('w.newOrder();w.category("Bebidas");w.choose(2);w.saveItem()');await app.run('w.sendOrder()');
   assert.equal(app.run('currentBill().total'),4370);
   app.run('w.labels()');await app.run("w.saveLabels({elements:{people:{value:'2'},customer:{value:'Bruno'},comanda:{value:'12'}}})");
   app.run('w.print()');assert.match(app.printout.innerHTML,/SEM Alface/);assert.match(app.printout.innerHTML,/R\$ 43,70/);
-  await app.run('w.checkout()');assert.match(app.root.innerHTML,/Dividir saldo por pessoas/);
+  await app.run('w.checkout()');assert.match(app.root.innerHTML,/Dividir por pessoas/);
   assert.equal(app.run('parseMoney(ui.amount)'),2185);
   await app.run("w.pay('Pix')");assert.equal(app.run('currentBill().balance'),2185);
   app.run("w.go('items');w.selectAll(true)");assert.match(app.root.innerHTML,/Selecionado a pagar: R\$ 21,85/);

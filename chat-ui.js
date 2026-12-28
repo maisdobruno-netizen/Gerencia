@@ -1,6 +1,62 @@
-let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='';
+let chat=[],basket=[],pending=false,human=false,needsAttention=false,attentionReason='',attentionSoundEnabled=true,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='';
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
+const training=globalThis.orderPractice;
+const checkoutOnlineReady=()=>Boolean(training||aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken);
+let cashAnswer=null;
+function cashReply(n){
+  const no=/^(?:nao|nao obrigado|nao precisa|sem troco|nao preciso(?: de troco)?|valor exato|dinheiro trocado|trocado)$/.test(n);
+  const match=n.match(/^(?:sim[ ,]*)?(?:troco (?:pra|para) |(?:vou )?pagar com |(?:pra|para) )?(?:r\$\s*)?(\d{1,7})(?:[.,](\d{1,2}))?(?: reais)?$/);
+  if(!no&&!match&&!/^(?:sim|preciso|quero|troco|quanto ficou|qual o valor|qual o total)$/.test(n))return false;
+  const cents=no?0:match?Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')):null;
+  say('Cliente',n);
+  const totalCents=Math.round(total()*100);
+  if(cents===null||!no&&cents<totalCents){
+    say('IA Prensa','O total é '+money(totalCents/100)+'. '+(cents===null?'Troco para quanto?':'O valor informado é menor que o total. Para quanto você precisa de troco?'),'cash');
+    refreshChat();return true;
+  }
+  cashAnswer={totalCents,cents};
+  chatReview();
+  return true;
+}
+const attentionStorageKey='gerencia-attention-v1';
+let attentionByContact={};
+try{
+  const saved=JSON.parse(localStorage.getItem(attentionStorageKey)||'{}');
+  if(saved&&typeof saved==='object'&&!Array.isArray(saved))attentionByContact=saved;
+  attentionSoundEnabled=localStorage.getItem('gerencia-attention-sound')!=='false';
+}catch{}
+function saveAttention(){try{localStorage.setItem(attentionStorageKey,JSON.stringify(attentionByContact));}catch{}}
+function playAttentionSound(){
+  if(!attentionSoundEnabled)return;
+  try{
+    const AudioCtor=globalThis.AudioContext||globalThis.webkitAudioContext||globalThis.window?.AudioContext||globalThis.window?.webkitAudioContext;
+    if(!AudioCtor)return;
+    const context=new AudioCtor();
+    if(context.state==='suspended')context.resume().catch(()=>{});
+    [0,0.22].forEach((offset,index)=>{
+      const oscillator=context.createOscillator(),gain=context.createGain(),start=context.currentTime+offset;
+      oscillator.type='sine';oscillator.frequency.value=index?740:980;
+      gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.16,start+0.025);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.16);
+      oscillator.connect(gain);gain.connect(context.destination);oscillator.start(start);oscillator.stop(start+0.18);
+    });
+    setTimeout(()=>context.close().catch(()=>{}),700);
+  }catch{}
+}
+function toggleAttentionSound(){
+  attentionSoundEnabled=!attentionSoundEnabled;
+  try{localStorage.setItem('gerencia-attention-sound',String(attentionSoundEnabled));}catch{}
+  if(attentionSoundEnabled)playAttentionSound();
+  refreshChat();
+}
+function markAttentionResolved(){
+  needsAttention=false;attentionReason='';attentionByContact[contactIndex]={active:false,reason:'',at:Date.now()};saveAttention();refreshChat();
+}
+function flagAttention(reason,interrupt=true){
+  if(!needsAttention)playAttentionSound();
+  needsAttention=true;attentionReason=reason;human=true;if(interrupt){aiEpoch++;aiBusy=false;}clearReview();
+  attentionByContact[contactIndex]={active:true,reason,at:Date.now()};saveAttention();
+}
 try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
 function setAutoAccept(enabled){
   try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
@@ -250,7 +306,7 @@ const formatCep = value => validCep(value) ? value.slice(0,5)+'-'+value.slice(5)
 function missingDeliveryDetails(){return channel==='Delivery' && (!address.trim() || !validCep(cep));}
 function missingPaymentDetails(){return !payment||channel==='Delivery'&&payment==='Cartão';}
 function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)){
-  return JSON.stringify([items,channel,address,cep,deliveryNotes,payment,attachedReturnCoupon,quote]);
+  return JSON.stringify([items,channel,address,cep,deliveryNotes,payment,payment==='Dinheiro'?cashAnswer:null,attachedReturnCoupon,quote]);
 }
 let checkedDeliveryArea=null;
 let storePoint={lat:-22.753889,lng:-47.339191};
@@ -326,6 +382,11 @@ async function useCheckoutPin(pin,t){
   finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
 }
 async function fetchDeliveryArea(orderAddress,orderCep,inquiry=false,knownPostal=null){
+  if(training){
+    const result=training.area(orderAddress,orderCep,storeSettings.radius);
+    if(!inquiry)checkedDeliveryArea={key:deliveryKey(orderAddress,orderCep),result};
+    return result;
+  }
   if(!storePoint)return {status:'store_pin_required'};
   const origin=storePoint;
   const key=deliveryKey(orderAddress,orderCep);
@@ -528,22 +589,30 @@ function chatReview(){
     if(chat.at(-1)?.t!==message)say('Sistema',message);
     refreshChat();return;
   }
-  if(payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)){
+  if(payment==='Online'&&!checkoutOnlineReady()){
     say('Sistema','O pagamento on-line depende da configuração de teste do PagBank.');refreshChat();return;
   }
   let quote;
   try{basket=validateLocalCart(basket);quote=chatQuote(basket,true);pendingFingerprint=fingerprint(basket,quote);}catch(e){alert(e.message);return;}
+  const totalCents=Math.round(quote.total*100);
+  if(payment==='Dinheiro'&&(!cashAnswer||cashAnswer.waiting||cashAnswer.totalCents!==totalCents)){
+    clearReview();checkout=true;cashAnswer={waiting:true,totalCents};
+    say(human?'Atendente':'IA Prensa','O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+'. Precisa de troco?', 'cash');
+    refreshChat();return;
+  }
+  if(payment!=='Dinheiro')cashAnswer=null;
   checkout=true;pending=true;pendingCancel=false;pendingReviewId=crypto.randomUUID();
   const itemLabels=basket.map(item=>item.quantity+'× '+item.name+item.adds.map(add=>' + '+add.name).join('')+item.removes.map(remove=>' SEM '+remove).join(''));
   const labelWidth=Math.max(18,...itemLabels.map(label=>label.length))+2;
   const itemLines=itemLabels.map((label,index)=>label.padEnd(labelWidth,' ')+money(basket[index].cents/100)).join('\n');
   const fee=paymentFeeCents(channel,payment);
+  const changeLine=payment==='Dinheiro'?(cashAnswer.cents?'\n💵 Troco para '+money(cashAnswer.cents/100)+': '+money((cashAnswer.cents-totalCents)/100):'\n💵 Sem troco'):'';
   const paymentDetail=fee?'\n💳 Taxa da maquininha: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?'\n💵 Sem taxa de retorno para pagamento em dinheiro':'';
   const deliverySummary=channel==='Delivery'
     ?'\n\n📍 *Endereço de entrega*\n'+address+'\nCEP: '+formatCep(cep)+'\n🚚 Frete: '+money(quote.freightCents/100)+(deliveryNotes?'\n📝 Observação para o motoboy: '+deliveryNotes:'')
     :'\n\n📦 *Retirada no balcão*';
   const couponSummary=quote.discountCents?'\n🎟️ Cupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
-  const text='🧾 *RESUMO DO PEDIDO*\n\n```\n'+itemLines+'\n```'+deliverySummary+couponSummary+'\n\n💳 *Pagamento:* '+paymentLabel(channel,payment)+paymentDetail+'\n\n💰 *TOTAL: '+money(quote.total)+'*'+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\n\nApós a confirmação, apenas bebidas podem ser alteradas.';
+  const text='🧾 *RESUMO DO PEDIDO*\n\n```\n'+itemLines+'\n```'+deliverySummary+couponSummary+'\n\n💳 *Pagamento:* '+paymentLabel(channel,payment)+paymentDetail+changeLine+'\n\n💰 *TOTAL: '+money(quote.total)+'*'+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\n\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
     say(human?'Atendente':'IA Prensa',message.text?.body??message.interactive.body.text,'review',message.interactive?.action.buttons);
   }
@@ -574,12 +643,21 @@ function renderReviewButtons(buttons) {
   return '<div class="review-actions">'+buttons.map(button=>'<button '+(button.reply.id.endsWith(':confirm')?'class="primary" ':'')+'data-review-id="'+esc(button.reply.id)+'" onclick="simulateReviewButton(this.dataset.reviewId)">'+esc(button.reply.title)+'</button>').join('')+'</div>';
 }
 
-function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon}){
+function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon,cashTenderedCents=0}){
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const online=payment==='Online';
   const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
-  if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'creating'});
-  if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
+  if(payment==='Dinheiro'){
+    const due=Math.round(quote.total*100);
+    if(!Number.isSafeInteger(cashTenderedCents)||cashTenderedCents<0||cashTenderedCents&&cashTenderedCents<due)throw Error('Confira o valor para troco.');
+    order.cashTenderedCents=cashTenderedCents;
+    order.changeCents=cashTenderedCents?cashTenderedCents-due:0;
+  }
+  if(online)Object.assign(order,{onlinePaymentId:pendingReviewId||crypto.randomUUID(),onlineStatus:training?'pending':'creating',...(training?{practicePayment:true}:{})});
+  if(coupon){
+    order.campaignSource=coupon.kind==='birthday'?'Aniversário':orders.some(source=>source.reactivationCoupon===coupon)?'Reativação':'Retorno';
+    order.campaignId=coupon.code;order.campaignSentAt=coupon.sentAt;
+    order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
   orders.push(order);
   try{localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}
@@ -608,14 +686,15 @@ function finishChatOrder(phoneOverride,siteOrder=false){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   let order;
   try{
-    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
+    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon,cashTenderedCents:cashAnswer?.cents});
   }catch(error){say('Sistema',error.message);refreshChat();return}
   const {id}=order,online=payment==='Online';
   confirmedChatOrderId=id;
-  queuePrint(order);
-  say(human?'Atendente':'IA Prensa',online?'Pedido #'+id+' recebido. Para concluir, pague pelo link seguro do PagBank. O pedido só seguirá para a produção após a aprovação.':'Pedido #'+id+' confirmado! '+(order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
+  if(!online)queuePrint(order);
+  say(human?'Atendente':'IA Prensa',online&&training?'Pedido #'+id+' recebido. Simule o resultado do pagamento abaixo. Nenhuma cobrança será feita.':online?'Pedido #'+id+' recebido. Para concluir, pague pelo link seguro do PagBank. O pedido só seguirá para a produção após a aprovação.':'Pedido #'+id+' confirmado! '+(order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
   basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
+  if(online&&training){chat.at(-1).practiceId=id;refreshChat();return;}
   if(online)return updateOnlinePayment(id,true,true);
 }
 const archivedUpdatesKey='gerencia-archived-chat-updates-v1';
@@ -660,6 +739,7 @@ function resetChat(){
   if(typeof boardCartOpen!=='undefined')boardCartOpen=false;
   contactSessions.delete(contactIndex);
   aiEpoch++;
+  markAttentionResolved();cashAnswer=null;
   chat=[];basket=[];human=false;address='';cep='';deliveryNotes='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
@@ -675,6 +755,7 @@ function humanReply(){
   if(t.startsWith('Cardápio do Prensa Americana\n')&&typeof offerSite==='function')return offerSite();
 }
 async function checkAi(token=aiToken){
+  if(training){aiStatus={available:false};return;}
   if(aiStatusBusy)return;
   aiStatusBusy=true;
   try{
@@ -690,6 +771,7 @@ async function checkAi(token=aiToken){
 }
 function connectAi(){const e=document.querySelector('#aiAccessToken');const token=e?.value.trim();if(!token||token.length<20){alert('Informe a chave de acesso configurada na Cloudflare.');return;}e.value='';checkAi(token);}
 function aiPanel(){
+  if(training)return '<div class="ai-state ai-online"><b>Simulação local</b><small>Use “dois buger” ou “2 X-Bacon”. Para entregar, teste o CEP 13468-060, número 225. Frete simulado. Nenhum envio ou cobrança real.</small><button type="button" onclick="offerSite(true)">Testar cardápio digital</button></div>';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
   if(active)return '<div class="ai-state ai-online"><b>● Workers AI conectada</b><small>'+esc(aiStatus.model)+' · cota do plano Cloudflare</small>'+(typeof voiceUsageLabel==='function'?voiceUsageLabel():'')+'</div>';
   const waiting=aiStatus===null||aiStatusBusy;
@@ -709,7 +791,13 @@ function deliveryPin(t){
   return validDeliveryPoint(p)?p:null;
 }
 function chatQuestionActions(message,last){
-  if(!last||human||aiBusy||message.w!=='IA Prensa')return '';
+  if(!last||aiBusy)return '';
+  const choices=values=>'<div class="chat-choice-actions">'+values.map(value=>'<button type="button" data-choice="'+esc(value)+'" onclick="chatSend(this.dataset.choice)">'+esc(value)+'</button>').join('')+'</div>';
+  if(message.card==='cash')return choices(message.t.endsWith('Precisa de troco?')?['Sim','Sem troco']:['Sem troco']);
+  if(human||message.w!=='IA Prensa')return '';
+  if(/Você quis dizer |Quer (?:alguma bebida|bolo de coco|uma sobremesa)/.test(message.t))return choices(['Sim','Não']);
+  if(/Quantas unidades de .+ você gostaria/.test(message.t))return choices(['1','2','3','4']);
+  if(message.productChoices?.length)return choices([...message.productChoices,'Não']);
   const text=deliveryText(message.t||'');
   if(Array.isArray(message.accompanimentChoices)&&message.accompanimentChoices.length){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha o acompanhamento">'+message.accompanimentChoices.map(item=>'<button type="button" class="pickup-route" onclick="addChatAccompaniment('+Number(item.id)+')">'+esc(item.name)+' · '+money(item.priceCents/100)+'</button>').join('')+'</div>';
@@ -721,7 +809,7 @@ function chatQuestionActions(message,last){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha como receber o pedido"><button type="button" class="pickup-route" onclick="chatSend(\'Entrega\')">Entrega</button><button type="button" class="pickup-route" onclick="chatSend(\'Retirada no balcão\')">Retirada</button></div>';
   }
   if(/\b(pagamento|forma de pagar|forma de pagamento)\b/.test(text)&&/\b(pix|dinheiro|credito|debito|online|cartao)\b/.test(text)&&/[?¿]/.test(message.t||'')){
-    const onlineReady=Boolean(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken);
+    const onlineReady=checkoutOnlineReady();
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha a forma de pagamento">'+
       (onlineReady?'<button type="button" class="pickup-route recommended-payment" onclick="chatSend(\'Online\')">Pagamento online · recomendado</button>':'')+
       '<button type="button" class="pickup-route" onclick="chatSend(\'Pix\')">Pix</button><button type="button" class="pickup-route" onclick="chatSend(\'Dinheiro\')">Dinheiro</button><button type="button" class="pickup-route" onclick="chatSend(\'Débito\')">Maquininha débito</button><button type="button" class="pickup-route" onclick="chatSend(\'Crédito\')">Maquininha crédito</button></div>';
@@ -773,6 +861,7 @@ async function pointCoverage(point){
   return {status:distanceKm<=DELIVERY_LIMIT_KM?'inside':'outside',distanceKm};
 }
 async function coveragePostal(code){
+  if(training)return training.postal(code);
   const res=await fetch('https://viacep.com.br/ws/'+code+'/json/',{signal:AbortSignal.timeout(7000)});
   if(!res.ok)throw Error('CEP');
   return res.json();
@@ -833,6 +922,15 @@ async function answerCoverage(t,pin){
   }finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
 }
 
+function customerCareSignal(value){
+  const text=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+  if(/\b(alergia|alergico|alergica|intolerancia|contaminacao cruzada|risco de saude|passei mal|me fez mal)\b/.test(text))return 'allergy';
+  if(/\b(atendente|atendimento humano|falar com (?:uma )?pessoa|falar com alguem|pessoa real|chama (?:um )?atendente|quero um humano)\b/.test(text))return 'human';
+  if(/\b(reclama|pedido errado|veio errado|nao veio|faltou|faltando|nao chegou|nao recebi|veio frio|chegou frio|demorou demais|muito atrasado|pedido atrasado|decepcionad[oa]|nao gostei|pessim[oa]|horrivel|problema com meu pedido|quero reclamar)\b/.test(text))return 'complaint';
+  if(/\b(amei|adorei|muito bom|muito boa|excelente|delicioso|deliciosa|maravilhoso|maravilhosa|gostei|ficou otimo|ficou otima|parabens|elogio|obrigado|obrigada)\b/.test(text)&&!/(?:quero|manda|envia|adiciona|inclui|mais um|mais uma|pedido|comprar|pedir)/.test(text))return 'compliment';
+  return '';
+}
+
 async function chatSend(message,source='text'){
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))return;
   const e=document.querySelector('#chatText');
@@ -848,16 +946,25 @@ async function chatSend(message,source='text'){
   if(source==='audio'&&pending){
     say('Cliente',t);say('Sistema','Áudio transcrito. Confira o resumo e use o botão Confirmar pedido ou Corrigir pedido.');refreshChat();return;
   }
+  const careSignal=customerCareSignal(t);
+  if(!human&&careSignal==='compliment'){
+    if(e)e.value='';say('Cliente',t);say('IA Prensa','Que bom saber disso! 😊 Obrigado pelo carinho. Posso ajudar com mais alguma coisa no seu pedido?');refreshChat();return;
+  }
+  if(careSignal&&careSignal!=='compliment'){
+    if(e)e.value='';say('Cliente',t);
+    if(careSignal==='complaint'&&confirmedChatOrderId!==null)setCouponComplaint(confirmedChatOrderId,true);
+    const reason=careSignal==='allergy'?'Alergia ou segurança alimentar informada pelo cliente.':careSignal==='complaint'?'O cliente relatou um problema ou insatisfação.':'O cliente pediu atendimento humano.';
+    flagAttention(reason);
+    say('IA Prensa',careSignal==='allergy'
+      ?'Sinto muito. Vou chamar a equipe para confirmar os ingredientes e a segurança antes de continuarmos.'
+      :careSignal==='complaint'
+        ?'Sinto muito pelo problema. Já avisei a equipe e um atendente vai continuar com você por aqui.'
+        :'Claro! Vou chamar um atendente para continuar com você.');
+    refreshChat();return;
+  }
   if(confirmedChatOrderId!==null){
     if(e)e.value='';
     say('Cliente',t);
-    if(/(?:reclama|pedido errado|veio errado|faltou|faltando|não chegou|nao chegou|não recebi|nao recebi|quero reclamar)/i.test(t)){
-      setCouponComplaint(confirmedChatOrderId,true);
-      if(!human)toggleHuman();
-      say('Sistema','Reclamação sinalizada para a equipe. Ofertas automáticas suspensas até a resolução.');
-      refreshChat();return;
-    }
-
     const order=orders.find(entry=>entry.id===confirmedChatOrderId);
     say('Sistema',canEditDrinks(order)
       ? 'O pedido #'+confirmedChatOrderId+' já foi confirmado. A equipe pode ajustar as bebidas antes da saída.'
@@ -872,6 +979,7 @@ async function chatSend(message,source='text'){
     refreshChat();return;
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
+  if(payment==='Dinheiro'&&cashAnswer?.waiting&&cashReply(n)){if(e)e.value='';return;}
   const lastMessage=chat.at(-1);
   if(!human&&lastMessage?.w==='IA Prensa'&&/quer batata frita como acompanhamento/.test(deliveryText(lastMessage.t))&&/^(sim|quero|pode ser|claro)$/.test(n)){
     if(e)e.value='';
@@ -883,31 +991,15 @@ async function chatSend(message,source='text'){
     }else say('IA Prensa','Não encontrei as opções de batata frita no cardápio agora. Um atendente pode ajudar.');
     refreshChat();return;
   }
-  const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)\b/.test(n);
-  if(!human&&lastMessage?.w==='IA Prensa'&&/forma de pagamento|forma de pagar/.test(deliveryText(lastMessage.t))&&paymentChoice&&basket.length&&channel){
+  if(!human&&basket.length&&channel&&/^(?:dinheiro|pix|pagamento online|online|(?:maquininha |cartao (?:de )?)?(?:debito|credito))$/.test(n)&&!question){
     if(e)e.value='';
     say('Cliente',t);
-    payment=n==='pix'?'Pix':n.includes('dinheiro')?'Dinheiro':n.includes('debito')?'Débito':n.includes('credito')?'Crédito':'Online';
-    clearReview();
-    if(channel==='Delivery'&&!deliveryAreaResult(address,cep)){
-      aiBusy=true;refreshChat();
-      try{await fetchDeliveryArea(address,cep)}catch{}
-      finally{aiBusy=false}
+    payment=n==='pix'?'Pix':n==='dinheiro'?'Dinheiro':n.endsWith('debito')?'Débito':n.endsWith('credito')?'Crédito':'Online';
+    clearReview();cashAnswer=null;
+    if(missingDeliveryDetails()){
+      checkout=true;say('IA Prensa','Para calcular a entrega, informe o endereço com CEP.','delivery');refreshChat();return;
     }
-    if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
-      say('IA Prensa','Ainda preciso validar o endereço e o frete para informar o total correto. Toque em “Enviar localização pelo mapa” ou confira o endereço.','checkoutPin');
-      chat.at(-1).checkoutKey=deliveryKey(address,cep);
-      refreshChat();return;
-    }
-    if(channel==='Delivery'&&deliveryFreight(address,cep)===null){
-      say('IA Prensa','A faixa de frete desse endereço ainda não tem valor cadastrado. Nossa equipe precisa confirmar o total.');
-      refreshChat();return;
-    }
-    const quote=chatQuote(),fee=paymentFeeCents(channel,payment);
-    say('IA Prensa',payment==='Dinheiro'
-      ?'O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+(fee?' (inclui '+money(fee/100)+' da maquininha)':'')+'. Vai precisar de troco? Se sim, para qual valor?'
-      :'O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+'.');
-    refreshChat();return;
+    return chatReview();
   }
   if(!human&&typeof offerSite==='function'&&/^(?:(?:oi|ola|bom dia|boa tarde|boa noite) )?(?:(?:me )?(?:manda|envia|quero|tem|pode mandar|pode enviar) )?(?:o |ver o )?(?:cardapio|menu|site|link do cardapio|cardapio digital|pedir pelo site|continuar pelo site)(?: por favor)?$/.test(deliveryText(t))){
     if(e)e.value='';
@@ -942,24 +1034,27 @@ async function chatSend(message,source='text'){
     applyChatReturnCoupon(couponMatch[1]);
     return;
   }
-  if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){alert('Conecte o Workers AI para testar o atendimento inteligente.');return;}
+  if(!training&&!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){alert('Conecte o Workers AI para testar o atendimento inteligente.');return;}
   if(e)e.value='';
   say('Cliente',t);
-  if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
+  if(pending&&/^(?:corrigir|corrigir pedido|alterar pedido|editar pedido|nao)$/.test(n)){
+    clearReview();say(human?'Atendente':'IA Prensa','O que você gostaria de corrigir no pedido?');refreshChat();return;
+  }
+  if(pending&&/^(confirmar pedido|confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
   if(pendingCancel&&n==='cancelar pedido'){
     basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
     say(human?'Atendente':'IA Prensa','Tudo bem, o rascunho do pedido foi cancelado.');refreshChat();return;
   }
   clearReview();
   if(human){refreshChat();return;}
-  if(!(aiStatus?.authenticated&&aiToken)){say('Sistema','IA indisponível. Conecte a IA ou assuma o atendimento.');refreshChat();return;}
+  if(!training&&!(aiStatus?.authenticated&&aiToken)){say('Sistema','IA indisponível. Conecte a IA ou assuma o atendimento.');refreshChat();return;}
   // Preserve the order state while the request is running.
   const epoch=++aiEpoch;aiBusy=true;aiError='';refreshChat();
   try{
     const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,cep,deliveryNotes,payment,question,checkout,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),45000);
     let r;
-    try{r=await fetch('/api/ai/chat',{method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify(payload),signal:controller.signal});}finally{clearTimeout(timer);}
+    try{r=training?await training.chat(payload):await fetch('/api/ai/chat',{method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify(payload),signal:controller.signal});}finally{clearTimeout(timer);}
     const result=await r.json();
     if(epoch!==aiEpoch||human)return;
     if(!r.ok){
@@ -968,16 +1063,16 @@ async function chatSend(message,source='text'){
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
+    if(result.payment!==payment||result.changed||result.channel!==channel||result.address!==address)cashAnswer=null;
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=result.payment;question=result.question;checkout=!!result.checkout;
-    if(result.next==='human'){human=true;}
+    if(result.next==='human')flagAttention(result.intent==='allergy'?'Alergia ou segurança alimentar identificada pela IA.':'A IA sinalizou que o cliente precisa de atendimento humano.',false);
     if(result.next==='cancel')pendingCancel=true;
     if(result.reply&&!(result.next==='review'&&channel==='Delivery')){
-      const reply=/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
-        ?'Quer batata frita como acompanhamento?'
-        :/pagamento|forma de pagar/i.test(result.reply)&&/pix|dinheiro|credito|debito|maquininha/i.test(result.reply)
-          ?'Qual será a forma de pagamento?'+(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken?' O pagamento online via PagBank é nossa opção recomendada.':'')+'\nPagamentos via maquininha acrescentam R$ 2,00.\nDinheiro é isento da taxa de retorno.'
+      const reply=result.next==='payment'&&result.payment!=='Cartão'
+          ?'Qual será a forma de pagamento?'+(checkoutOnlineReady()?(training?'\nRecomendamos o pagamento online (simulado).':'\nO pagamento online via PagBank é nossa opção recomendada.'):'')+(channel==='Delivery'?'\nPagamentos via maquininha acrescentam R$ 2,00.\nDinheiro é isento da taxa de retorno.':'\nTambém aceitamos Pix, dinheiro e cartão.')
           :result.reply;
       say('IA Prensa',reply,['address','cep'].includes(result.next)?'delivery':'');
+      if(result.question==='product'&&result.focus?.length&&!reply.startsWith('Você quis dizer')&&/Temos estas/.test(reply))chat.at(-1).productChoices=result.focus.map(id=>payload.menu.find(p=>p.id===id)?.name).filter(Boolean);
     }
     aiBusy=false;
     if(result.next==='review')await chatReview();
@@ -1168,7 +1263,7 @@ async function lookupChatPostal(form){
   if(digits.length!==8){if(info)info.textContent='Informe os oito dígitos do CEP para buscar o endereço.';return;}
   if(info)info.textContent='Buscando endereço pelo CEP…';
   try{
-    const response=await fetch('https://viacep.com.br/ws/'+digits+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
+    const response=training?Response.json(training.postal(digits)):await fetch('https://viacep.com.br/ws/'+digits+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
     if(!response.ok)throw Error();
     const data=await response.json();
     if(ticket!==chatPostalSequence||!form.isConnected)return;
@@ -1264,8 +1359,8 @@ function chatOrderPanel(locked){
         <label>CEP <input value="${esc(formatCep(cep))}" maxlength="9" inputmode="numeric" placeholder="00000-000" oninput="setManualCep(this.value)"></label>
         <p>Frete por distância <strong id="chatFreight">${freightLabel(address,cep)}</strong></p>`:''}
       ${returnCouponControls()}
-      <label>Pagamento <select onchange="payment=this.value;clearReview();syncChatQuote()">${paymentOptions(channel,payment,true,Boolean(aiStatus?.pagBank?.available&&aiToken))}</select></label>
-      ${!aiStatus?.pagBank?.available?'<small>PagBank online · aguardando o token de teste</small>':''}
+      <label>Pagamento <select onchange="payment=this.value;clearReview();syncChatQuote()">${paymentOptions(channel,payment,true,checkoutOnlineReady())}</select></label>
+      ${!checkoutOnlineReady()?'<small>PagBank online · aguardando o token de teste</small>':''}
       <p id="chatFee" ${fee?'':'hidden'}>${fee?'Maquininha na entrega · '+money(fee/100):''}</p>
       <h3 id="chatTotal">Total interno ${money(total())}</h3>
       <button class="primary" onclick="chatReview()">Enviar resumo para confirmação</button>
@@ -1305,8 +1400,9 @@ function contactRows(){
     if((unreadOnly&&!entry.unread)||!manualSearchKey(entry.name).includes(search))return '';
     const session=contactSessions.get(index);
     const preview=index===contactIndex?chat.at(-1)?.t:session?.chat.at(-1)?.t;
-    return '<button class="board-person '+(index===contactIndex?'current':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
-      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
+    const attention=Boolean(attentionByContact[index]?.active);
+    return '<button class="board-person '+(index===contactIndex?'current ':'')+(attention?'needs-attention':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
+      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+(attention?'<span class="attention-label">🔔 Precisa de atenção</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
   }).join('');
   return rows||'<p>Nenhuma conversa encontrada.</p>';
 }
@@ -1318,13 +1414,14 @@ function filterBoardContacts(search){
 function selectBoardContact(index){
   document.querySelector('.board-inbox')?.classList?.remove('show-contacts');
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
-  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
+  contactSessions.set(contactIndex,{chat,basket,pending,human,needsAttention,attentionReason,address,cep,deliveryNotes,cashAnswer,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
   const contact=demoContacts[index],saved=contactSessions.get(index);
   contact.unread=false;
   aiEpoch++;
   customer=(typeof customerProfile==='function'&&chatCustomerPhone()?customerProfile(chatCustomerPhone())?.name:'')||contact.name;
-  ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  ({chat=[],basket=[],pending=false,human=false,address='',cep='',deliveryNotes='',cashAnswer=null,payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  needsAttention=Boolean(attentionByContact[index]?.active);attentionReason=attentionByContact[index]?.reason||'';if(needsAttention)human=true;
   if(!saved&&contact.seed)say('Cliente',contact.seed);
   boardChatDraft=saved?.draft??'';
   quickOpen=false;
@@ -1353,6 +1450,7 @@ function chatBody(message){
   }).join('\n');
 }
 function chatPaymentAction(message){
+  if(training&&message.practiceId)return paymentActions(orders.find(o=>o.id===message.practiceId));
   if(message.paymentRetryOrderId)return '<button type="button" class="pickup-route" onclick="retryOnlinePayment('+Number(message.paymentRetryOrderId)+')">Tentar pagamento novamente</button>';
   if(!message.paymentUrl)return '';
   try{
@@ -1434,7 +1532,7 @@ function chatView(savedDraft){
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${chatPaymentAction(message)}${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message,index===chat.length-1)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
-    <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
+    <div class="board-chat-title"><h2>WhatsApp</h2><button type="button" onclick="toggleAttentionSound()">${attentionSoundEnabled?'🔔 Som ligado':'🔕 Som desligado'}</button><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
       <h3>Contatos</h3><input type="search" aria-label="Buscar contato" placeholder="Buscar contato" value="${esc(contactSearch)}" oninput="filterBoardContacts(this.value)">
       <div role="group" aria-label="Filtrar conversas">
@@ -1443,10 +1541,11 @@ function chatView(savedDraft){
       </div><div id="boardContactRows">${contactRows()}</div>
     </section><div class="board-thread">
     <div class="board-chat-contact">
-      <div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
+      <div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':training?'Simulador local':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
       ${chatProfileControl()}
       ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
     </div>
+    ${needsAttention?'<div class="attention-notice"><b>🔔 Precisa de atenção</b><span>'+esc(attentionReason)+'</span><button type="button" onclick="markAttentionResolved()">Marcar como atendida</button></div>':''}
     <div class="board-chat-tools">${typeof siteControl==="function"?siteControl():""}
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
@@ -1470,14 +1569,16 @@ function chatView(savedDraft){
     <article>
       <h3>Conversas</h3>
       <p><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}</p>${chatProfileControl()}
-      <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>
+      <small>${human?'Intervenção humana':training?'Simulador local':active?'IA ativa':'IA desconectada'}</small>
+      <p><button type="button" onclick="toggleAttentionSound()">${attentionSoundEnabled?'🔔 Alerta sonoro ligado':'🔕 Alerta sonoro desligado'}</button></p>
+      ${needsAttention?'<p class="attention-notice"><b>🔔 Precisa de atenção</b><br>'+esc(attentionReason)+'<br><button type="button" onclick="markAttentionResolved()">Marcar como atendida</button></p>':''}
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       ${typeof siteControl==="function"?siteControl():""}<button onclick="resetChat()"${locked}>Nova conversa de teste</button>
       ${autoAcceptControl()}
     </article>
     <article>
-      <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
+      <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':training?'Simulador local':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
       <div class="chat-log">${messages}${aiBusy?'<div class="bubble"><small>IA Prensa</small><div>Digitando…</div></div>':''}</div>
       ${typeof audioCompose==='function'?audioCompose():''}
       <input id="chatText" placeholder="Digite uma mensagem de teste…" value="${esc(draft)}"${locked} onkeydown="if(event.key==='Enter')chatSend()">

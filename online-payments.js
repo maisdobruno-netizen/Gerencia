@@ -1,12 +1,22 @@
 const pendingPaymentChecks=new Set();
+if(globalThis.orderPractice)window.addEventListener('storage',event=>{
+  if(event.key?.startsWith('robozeenho-treino-v1:practice-payment:'))refreshPendingPayments();
+});
 
 function awaitingOnlinePayment(order) {
   return Boolean(order?.onlinePaymentId && order.onlineStatus!=='paid');
 }
 
+function practiceCheckoutLink(order){
+  return '<a class="pickup-route" target="_blank" rel="noopener" href="'+esc(training.paymentLink(order.onlinePaymentId))+'">Abrir pagamento simulado</a>';
+}
 function paymentActions(order) {
   if(!order?.onlinePaymentId)return '';
   if(order.onlineStatus==='paid')return '<p><b>Pagamento aprovado · teste</b></p>';
+  if(order.practicePayment&&training){
+    const label=order.onlineStatus==='declined'?'Pagamento simulado recusado. Você pode tentar novamente.':'Aguardando pagamento simulado.';
+    return '<p>'+label+'</p>'+practiceCheckoutLink(order);
+  }
   if(order.onlineStatus==='needs_review'){
     const errors={pagbank_http_401:'O PagBank recusou o token de Sandbox. Confira o Secret PAGBANK_SANDBOX_TOKEN.',pagbank_http_403:'A conta ou o token não tem permissão para criar checkout Sandbox.',pagbank_http_400:'O PagBank rejeitou os dados enviados para criar o checkout.',pagbank_http_429:'O PagBank limitou as tentativas. Aguarde e tente novamente.',pagbank_timeout:'O PagBank Sandbox demorou para responder. Tente novamente; a mesma referência será reutilizada para evitar duplicidade.',pagbank_redirect_blocked:'O PagBank tentou redirecionar a solicitação da API. O redirecionamento foi bloqueado por segurança.',pagbank_dns_error:'O servidor não conseguiu localizar o endereço da API Sandbox do PagBank.',pagbank_tls_error:'Não foi possível validar a conexão segura com o PagBank.',pagbank_connect_error:'O servidor não conseguiu estabelecer conexão com o PagBank.',pagbank_network_error:'A conexão com o PagBank falhou; a mesma cobrança será reutilizada ao tentar de novo.',pagbank_invalid_response:'O PagBank respondeu sem um link de checkout válido.',gerencia_request_failed:'A solicitação ao sistema falhou. O PagBank vai reutilizar a mesma cobrança de teste ao tentar novamente.'};
     const detail=errors[order.onlineErrorCode]||'Não foi possível obter um link de pagamento. Gere um novo checkout de teste.';
@@ -32,6 +42,21 @@ function announceOnlinePaymentFailure(order) {
 async function updateOnlinePayment(id,create=false,showError=false) {
   let order=orders.find(item=>item.id===id);
   if(!awaitingOnlinePayment(order) || pendingPaymentChecks.has(id))return;
+  if(order.practicePayment&&training){
+    const record=training.paymentRecord(order.onlinePaymentId);
+    if(!record||order.onlineStatus===record.status)return;
+    order.onlineStatus=record.status;
+    if(record.status==='paid'){
+      if(autoAcceptEnabled()&&order.stage===1){
+        order.stage=2;recordOrderUpdate(order,'preparing');queuePrint(order);
+      }
+      if(confirmedChatOrderId===id)say('IA Prensa',order.stage===2?'Pagamento simulado aprovado! Seu pedido já está em preparo.':'Pagamento simulado aprovado. Aguardando o aceite da equipe.');
+    }else if(record.status==='declined'&&confirmedChatOrderId===id){
+      say('IA Prensa','Pagamento simulado recusado. Você pode tentar de novo no mesmo pedido.');
+      chat.at(-1).practiceId=id;
+    }
+    save();refreshChat();return;
+  }
   if(!aiToken){if(showError)alert('Conecte a chave do Gerência na aba Atendimento para consultar o PagBank.');return;}
   const paymentId=order.onlinePaymentId;
   const headers={Authorization:'Bearer '+aiToken};
@@ -110,7 +135,7 @@ async function retryOnlinePayment(id) {
 }
 
 function refreshPendingPayments() {
-  if(!aiToken)return;
+  if(!aiToken&&!training)return;
   let migrated=false;
   for(const order of orders){
     if(awaitingOnlinePayment(order)&&order.onlineStatus==='preparing'){order.onlineStatus='creating';migrated=true;}
@@ -119,6 +144,6 @@ function refreshPendingPayments() {
   for(const order of orders){
     if(!awaitingOnlinePayment(order))continue;
     if(order.onlineStatus==='creating')updateOnlinePayment(order.id,true);
-    else if(order.onlineStatus==='pending')updateOnlinePayment(order.id);
+    else if(order.onlineStatus==='pending'||order.practicePayment&&order.onlineStatus==='declined')updateOnlinePayment(order.id);
   }
 }

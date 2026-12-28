@@ -33,7 +33,7 @@ function render(){
   let content='';
   if(!connected){
     content='<section class="card stack login"><h2>Robozeenho · Garçom</h2><p>Pedidos na mesa, consumo e recebimentos compartilhados com a cozinha e o caixa.</p><form class="stack" onsubmit="event.preventDefault();w.login(this)"><label>Chave de acesso<input name="token" type="password" required autocomplete="off" placeholder="Chave do Gerência"></label><button class="primary">Conectar salão</button></form><small>A chave fica apenas nesta página. Use uma conexão protegida.</small></section>';
-  }else if(!state().initialized){content='<div class="notice">Abra <b>Salão</b> no painel principal e conecte o salão compartilhado para publicar o cardápio e a quantidade de mesas.</div><a class="button" href="/">Abrir painel principal</a>';}
+  }else if(!state().initialized){content='<div class="notice">Abra <b>Salão</b> no painel principal e conecte o salão compartilhado para publicar o cardápio e a quantidade de mesas.</div><a class="button" href="/'+(globalThis.orderPractice?'?simulacao=1':'')+'">Abrir painel principal</a>';}
   else{
     content=({map:mapView,categories:categoriesView,products:productsView,edit:editView,cart:cartView,account:accountView,orders:ordersView,checkout:checkoutView,items:itemsView,labels:labelsView,transfer:transferView,join:joinView,settings:settingsView}[ui.view]||mapView)();
   }
@@ -118,7 +118,7 @@ function accountView(){
 function closedView(){return '<div class="notice">Esta conta foi encerrada ou transferida. Atualize a seleção de mesa.</div>'+button('Voltar às mesas',action('map'));}
 function ordersView(){
   const account=currentAccount();if(!account)return closedView();
-  return '<div class="stack">'+ordersFor(account).map(order=>'<section class="card"><div class="row between"><h3>Pedido #M'+order.number+'</h3><span>'+({1:'Aguardando aceite',2:'Em preparo',3:'Pronto para servir',5:'Servido'})[order.stage]+'</span></div>'+order.items.filter(item=>!item.removedAt).map(item=>'<div class="line"><div class="row between"><b>'+item.quantity+'× '+esc(item.name)+'</b><strong>'+money(item.cents)+'</strong></div>'+modifiers(item)+'</div>').join('')+(order.stage===3?button('Confirmar entrega à mesa',action('serve',order.id),'primary'):'')+'</section>').join('')+'</div>'+footer(button('+ Novo pedido',action('newOrder'),'primary'));
+  return '<div class="stack">'+ordersFor(account).map(order=>'<section class="card"><div class="row between"><h3>Pedido #'+order.number+'</h3><span>'+({1:'Aguardando aceite',2:'Em preparo',3:'Pronto para servir',5:'Servido'})[order.stage]+'</span></div>'+order.items.filter(item=>!item.removedAt).map(item=>'<div class="line"><div class="row between"><b>'+item.quantity+'× '+esc(item.name)+'</b><strong>'+money(item.cents)+'</strong></div>'+modifiers(item)+'</div>').join('')+(order.stage===3?button('Confirmar entrega à mesa',action('serve',order.id),'primary'):'')+'</section>').join('')+'</div>'+footer(button('+ Novo pedido',action('newOrder'),'primary'));
 }
 function billSummary(b){return '<section class="card"><h2>'+esc(accountTitle(currentAccount()))+'</h2><div class="bill-values"><span>Subtotal</span><b>'+money(b.total)+'</b><span>Recebido</span><b>'+money(b.paid)+'</b><span>Falta receber</span><b class="total">'+money(b.balance)+'</b></div></section>';}
 function paymentHistory(b){return b.payments.length?'<section class="card wide"><h3>Recebimentos registrados</h3>'+b.payments.map(p=>'<p class="payment-list">'+esc(p.method)+' · <b>'+money(p.amountCents)+'</b> · '+esc(new Date(p.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}))+(p.changeCents?' · Troco '+money(p.changeCents):'')+'</p>').join('')+'</section>':'';}
@@ -157,7 +157,7 @@ function itemsView(){
     const selectAction='w.selectItem('+JSON.stringify(item.id)+',this.checked)';
     const partsAction='w.parts('+JSON.stringify(item.id)+',Number(this.value))';
     const options=Array.from({length:20},(_,index)=>index+1).map(n=>'<option value="'+n+'" '+((ui.selection[item.id]||1)===n?'selected':'')+'>'+n+' parte(s)</option>').join('');
-    return '<div class="line"><label class="remove"><input type="checkbox" '+(item.remaining<=0?'disabled ':'')+(ui.selection[item.id]?'checked ':'')+'onchange="'+esc(selectAction)+'"><span>'+item.quantity+'× '+esc(item.name)+' · Pedido #M'+item.number+'</span></label>'+modifiers(item)+'<div class="row between"><small>Restante: '+money(item.remaining)+'</small><label>Dividir este item em<select class="fraction" '+(item.remaining<=0?'disabled ':'')+'onchange="'+esc(partsAction)+'">'+options+'</select></label></div></div>';
+    return '<div class="line"><label class="remove"><input type="checkbox" '+(item.remaining<=0?'disabled ':'')+(ui.selection[item.id]?'checked ':'')+'onchange="'+esc(selectAction)+'"><span>'+item.quantity+'× '+esc(item.name)+' · Pedido #'+item.number+'</span></label>'+modifiers(item)+'<div class="row between"><small>Restante: '+money(item.remaining)+'</small><label>Dividir este item em<select class="fraction" '+(item.remaining<=0?'disabled ':'')+'onchange="'+esc(partsAction)+'">'+options+'</select></label></div></div>';
   }).join('');
   const selectAllAction='w.selectAll(this.checked)';
   const payment=paymentButtons()+(ui.method==='Dinheiro'?'<label>Dinheiro entregue (R$)<input inputmode="decimal" value="'+esc(ui.tendered)+'" oninput="w.set(&#39;tendered&#39;,this.value)" placeholder="Para calcular o troco"></label>':'');
@@ -227,7 +227,7 @@ window.w={
   },
   removeItem(index){ui.cart.splice(index,1);render();},
   clearCart(){if(!ui.cart.length||confirm('Limpar os itens deste rascunho?'))ui.cart=[];render();},
-  async sendOrder(){if(ui.customerPhone.trim()&&(!/^[1-9]\d$/.test(ui.ddd)||!/^\d{8,9}$/.test(ui.customerPhone.replace(/[ .-]/g,'')))){ui.error='Confira o DDD e o telefone.';render();return;}if(ui.cartTable!==ui.table){ui.error='Confira a mesa deste rascunho.';render();return;}if(!ui.cart.length){ui.error='Inclua pelo menos um item.';render();return;}if(!confirm('Enviar '+ui.cart.reduce((sum,i)=>sum+i.quantity,0)+' item(ns) para a mesa '+ui.table+'? Total '+money(cartTotal())+'.'))return;await perform({type:'createOrder',table:ui.table,accountId:ui.accountId||null,items:ui.cart,quotedCents:cartTotal(),customer:ui.customer,customerPhone:ui.customerPhone.trim()?ui.ddd+' '+ui.customerPhone.trim():'',comanda:ui.comanda},result=>{ui.cart=[];ui.notice='Pedido #M'+result.number+' gerado com sucesso!';openAccount(result.accountId);});},
+  async sendOrder(){if(ui.customerPhone.trim()&&(!/^[1-9]\d$/.test(ui.ddd)||!/^\d{8,9}$/.test(ui.customerPhone.replace(/[ .-]/g,'')))){ui.error='Confira o DDD e o telefone.';render();return;}if(ui.cartTable!==ui.table){ui.error='Confira a mesa deste rascunho.';render();return;}if(!ui.cart.length){ui.error='Inclua pelo menos um item.';render();return;}if(!confirm('Enviar '+ui.cart.reduce((sum,i)=>sum+i.quantity,0)+' item(ns) para a mesa '+ui.table+'? Total '+money(cartTotal())+'.'))return;await perform({type:'createOrder',table:ui.table,accountId:ui.accountId||null,items:ui.cart,quotedCents:cartTotal(),customer:ui.customer,customerPhone:ui.customerPhone.trim()?ui.ddd+' '+ui.customerPhone.trim():'',comanda:ui.comanda},result=>{ui.cart=[];ui.notice='Pedido #'+result.number+' gerado com sucesso!';openAccount(result.accountId);});},
   async checkout(){await perform({type:'requestBill',accountId:ui.accountId},()=>{resetCheckout();ui.view='checkout';});},
   split(number){ui.split=number;ui.amount=currencyInput(Math.ceil(currentBill().balance/number));render();},
   labels(){const a=currentAccount();if(!a)return;ui.people=a.people;ui.customer=a.customer;ui.comanda=a.comanda;ui.view='labels';render();},
@@ -269,7 +269,7 @@ window.w={
   print(){const b=currentBill();if(!currentAccount())return;document.querySelector('#printout').innerHTML='<h1>Prensa Americana</h1><h2>'+esc(accountTitle(currentAccount()))+'</h2><p>Conferência de consumo · sem valor fiscal</p>'+b.items.map(i=>'<div class="line"><b>'+i.quantity+'× '+esc(i.name)+'</b><p>'+money(i.cents)+'</p>'+modifiers(i)+'</div>').join('')+'<p>Consumo: '+money(b.total)+'</p><p>Recebido: '+money(b.paid)+'</p><h2>Saldo: '+money(b.balance)+'</h2>'+b.payments.map(p=>'<p>'+esc(p.method)+': '+money(p.amountCents)+'</p>').join('');window.print();},
   back(){ui.error='';ui.view=({edit:ui.editIndex>=0?'cart':'products',products:'categories',categories:ui.accountId?'account':'map',cart:'categories',checkout:'account',items:'checkout',orders:'account',labels:'account',transfer:'account',join:'account',settings:'map',account:'map'})[ui.view]||'map';render();}
 };
-async function performRetry(type){ui.error='';try{const result=await client.command({},true);if(type==='createOrder'){ui.cart=[];openAccount(result.accountId);ui.notice='Pedido #M'+result.number+' confirmado.';}else if(type==='close'){ui.view='map';ui.notice='Conta encerrada.';}else if(type==='pay'){resetCheckout();ui.view=result.closed?'map':'checkout';ui.notice='Recebimento confirmado.'+(result.closed?' Mesa liberada.':'');}else if(type==='configure'){ui.view='map';ui.notice='Organização do salão salva.';}render();}catch(error){ui.error=error.message;render();}}
+async function performRetry(type){ui.error='';try{const result=await client.command({},true);if(type==='createOrder'){ui.cart=[];openAccount(result.accountId);ui.notice='Pedido #'+result.number+' confirmado.';}else if(type==='close'){ui.view='map';ui.notice='Conta encerrada.';}else if(type==='pay'){resetCheckout();ui.view=result.closed?'map':'checkout';ui.notice='Recebimento confirmado.'+(result.closed?' Mesa liberada.':'');}else if(type==='configure'){ui.view='map';ui.notice='Organização do salão salva.';}render();}catch(error){ui.error=error.message;render();}}
 window.addEventListener('message',async event=>{
   if(window.parent===window||event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='salon-connect')return;
   if(event.data.session!==true&&typeof event.data.token!=='string')return;
@@ -279,5 +279,7 @@ window.addEventListener('message',async event=>{
     client.start();render();
   }catch(error){ui.error=error.message;render();}
 });
-if(window.parent!==window)window.parent.postMessage({type:'salon-ready'},location.origin);
+if(globalThis.orderPractice&&window.parent===window){
+  client.resumeSession().then(()=>{client.start();render()}).catch(error=>{ui.error=error.message;render()});
+}else if(window.parent!==window)window.parent.postMessage({type:'salon-ready'},location.origin);
 render();

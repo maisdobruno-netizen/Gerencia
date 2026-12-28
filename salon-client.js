@@ -3,6 +3,7 @@ export class SalonClient{
   get connected(){return Boolean(this.token||this.session);}
   async connect(token){
     const key=token.trim();
+    if(globalThis.orderPractice)return this.resumeSession();
     if(key.length<20)throw Error('Informe a chave de acesso do Gerência.');
     this.token=key;
     try{await this.read();}catch(error){this.token='';throw error;}
@@ -26,7 +27,7 @@ export class SalonClient{
   async fetch(path,options={}){
     const headers={'content-type':'application/json'};
     if(this.token)headers.Authorization='Bearer '+this.token;
-    const response=await fetch('/api/salon/'+path,{...options,cache:'no-store',headers,signal:AbortSignal.timeout(20000)});
+    const response=globalThis.orderPractice?await globalThis.orderPractice.salon(path,options):await fetch('/api/salon/'+path,{...options,cache:'no-store',headers,signal:AbortSignal.timeout(20000)});
     const body=await response.json();
     if(response.status===401){this.token='';this.session=false;this.online=false;}
     if(!response.ok){this.apply(body.state);const error=new Error(body.error||'Serviço indisponível.');error.confirmedFailure=true;throw error;}
