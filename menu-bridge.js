@@ -4,6 +4,7 @@ function siteDraft(){
   return JSON.stringify([chatCustomerIdentity(),basket,channel,cep,address,payment,attachedReturnCoupon,confirmedChatOrderId]);
 }
 async function siteApi(key,op,fields={}){
+  if(training)return training.menu({key,op,...fields});
   const res=await fetch('/api/menu-session',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify({key,op,...fields}),signal:AbortSignal.timeout(9000)});
   if(!res.ok)throw Error('Não foi possível conectar o cardápio. Continue pelo WhatsApp.');
   return res.json();
@@ -12,11 +13,12 @@ function siteControl(){
   if(confirmedChatOrderId!==null||!storeIsOpen())return '';
   return '<button type="button" onclick="offerSite()" '+(aiBusy?'disabled':'')+'>Continuar pelo site</button>';
 }
+function siteMenuUrl(key){return '/cardapio?v=prensa-3'+(training?'&simulacao=1':'')+'#'+key;}
 function siteCard(message){
   if(!message.siteKey)return '';
   const link=siteLinks.get(chat);
   if(!link||link.key!==message.siteKey||link.expires<Date.now()||confirmedChatOrderId!==null)return '<small>Link encerrado</small>';
-  return '<a class="pickup-route" href="/cardapio?v=prensa-3#'+link.key+'" target="_blank" rel="noopener noreferrer">Abrir cardápio digital</a>';
+  return '<a class="pickup-route" href="'+esc(siteMenuUrl(link.key))+'" target="_blank" rel="noopener noreferrer">Abrir cardápio digital</a>';
 }
 function closeSite(session){
   const link=siteLinks.get(session);
@@ -28,26 +30,26 @@ async function offerSite(openImmediately=false){
   if(aiBusy||confirmedChatOrderId!==null||!storeIsOpen())return;
   const opened=openImmediately?window.open('about:blank','_blank'):null;
   if(opened)opened.opener=null;
-  if(!aiToken){opened?.close();say('Sistema','Conecte o atendimento para gerar um link individual.');refreshChat();return}
+  if(!training&&!aiToken){opened?.close();say('Sistema','Conecte o atendimento para gerar um link individual.');refreshChat();return}
   const session=chat,key=crypto.randomUUID(),draft=siteDraft();
   aiBusy=true;refreshChat();
   try{
-    const products=activeCatalog().map(p=>({...p,photo:menu.find(row=>row.id===p.id)?.photo||''}));
+    const products=activeCatalog().map(p=>({...p,category:typeof categoryLabel==='function'?categoryLabel(p.category):p.category,photo:menu.find(row=>row.id===p.id)?.photo||''}));
     const catalog={products,items:validateLocalCart(basket),channel,payment,storeAddress,whatsapp:chatCustomerPhone(),
-      onlinePaymentAvailable:Boolean(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)};
+      onlinePaymentAvailable:checkoutOnlineReady()};
     const {expires}=await siteApi(key,'create',{catalog});
     if(session!==chat||siteDraft()!==draft){opened?.close();return;}
     closeSite(session);
     const link={key,expires,draft,session,index:contactIndex,identity:chatCustomerIdentity(),phone:chatCustomerPhone(),name:customer};
     siteLinks.set(session,link);
-    if(opened)opened.location.href='/cardapio?v=prensa-3#'+key;
+    if(opened)opened.location.href=siteMenuUrl(key);
     say('IA Prensa',basket.length?'Você pode continuar por aqui ou abrir o cardápio com os itens que já escolheu.':'Você pode pedir por aqui ou pelo nosso cardápio digital.');
     chat.at(-1).siteKey=key;
     let activeUntil=Date.now()+5*60000,nextCheck=0;
     link.timer=setInterval(async()=>{
       if(Date.now()>=expires){closeSite(session);return}
       if(link.running||aiBusy||(!link.answer&&Date.now()<nextCheck))return;
-      nextCheck=Date.now()+(Date.now()>activeUntil?14000:3500);
+      nextCheck=Date.now()+(training?250:Date.now()>activeUntil?14000:3500);
       link.running=true;
       try{
         if(!link.answer){
@@ -62,7 +64,7 @@ async function offerSite(openImmediately=false){
         link.answer=null;
         if(link.done)closeSite(session);
       }catch{}finally{link.running=false}
-    },3500);
+    },training?250:3500);
   }catch(e){opened?.close();say('Sistema',e.message)}
   finally{aiBusy=false;refreshChat()}
 }
@@ -83,7 +85,7 @@ function siteOrderMessage(summary,orderId,whatsapp){
     const options=[...(item.adds||[]).map(add=>'+ '+add.name),...(item.removes||[]).map(remove=>'Sem '+remove)];
     return '• '+item.quantity+'× '+item.name+' — '+moneyCents(item.cents)+(options.length?'\n  '+options.join(', '):'');
   }).join('\n');
-  const parts=['📲 Pedido via cardápio digital'+(orderId?' · #'+orderId:''),'','🧾 Pedido',''+lines,''];
+  const parts=['📲 Pedido via cardápio digital'+(orderId?' · #'+orderId:''),'','🧾 Pedido',...lines,''];
   if(summary.channel==='Delivery'){
     parts.push('🛵 Entrega','📍 '+summary.address,'📮 CEP '+formatCep(summary.cep));
     if(summary.deliveryNotes)parts.push('📝 Motoboy: '+summary.deliveryNotes);
@@ -91,6 +93,7 @@ function siteOrderMessage(summary,orderId,whatsapp){
   if(phoneLabel)parts.push('📱 WhatsApp: '+phoneLabel);
   parts.push('','💳 Pagamento: '+(summary.payment==='Online'?'Online via PagBank · recomendado':summary.payment));
   if(summary.channel==='Delivery')parts.push('🚚 Frete: '+moneyCents(summary.freight));
+  if(summary.payment==='Dinheiro')parts.push(summary.cashTenderedCents?'💵 Troco para '+moneyCents(summary.cashTenderedCents)+' · devolver '+moneyCents(summary.cashTenderedCents-summary.total):'💵 Sem troco');
   if(summary.fee)parts.push('💳 Taxa da maquininha: '+moneyCents(summary.fee));
   if(summary.discount)parts.push('🎟️ Desconto: −'+moneyCents(summary.discount));
   parts.push('💰 Total: '+moneyCents(summary.total));
@@ -128,7 +131,7 @@ async function handleSiteJob(link,job){
     }
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
     if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito','Online'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
-    if(d.payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken))throw Error('O pagamento online está indisponível agora. Escolha Pix, dinheiro ou maquininha.');
+    if(d.payment==='Online'&&!checkoutOnlineReady())throw Error('O pagamento online está indisponível agora. Escolha Pix, dinheiro ou maquininha.');
     const whatsapp=normalizeSiteWhatsApp(d.whatsapp);
     if(!validSiteWhatsApp(whatsapp))throw Error('Informe um celular com DDD. Ex.: (19) 99999-9999.');
     if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
@@ -155,17 +158,25 @@ async function handleSiteJob(link,job){
       return {summary,review:link.review};
     }
     if(job.action!=='confirm'||!link.review||d.review!==link.review||link.quote!==JSON.stringify(summary)||stale())throw Error('O pedido mudou. Confira o resumo novamente.');
+    const reference=link.review;
+    if(d.payment==='Dinheiro'){
+      const cash=d.cashTenderedCents;
+      if(!Number.isSafeInteger(cash)||cash<0||cash>999999999||cash>0&&cash<summary.total)throw Error('Informe se precisa de troco e confira o valor.');
+      summary.cashTenderedCents=cash;
+    }
     link.review=null;
     if(!active){
       const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
-      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
+      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,pendingReviewId:reference,cashTenderedCents:summary.cashTenderedCents,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
       updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},siteOrderMessage(summary,order.id,whatsapp),'IA Prensa');
       updateOther({},order.payment==='Online'?'✅ Pedido recebido. Aguardando a aprovação do pagamento online.':'✅ Pedido recebido. '+(order.stage===2?'Já está em preparo.':'Aguardando o aceite da equipe.'),'IA Prensa');
       chatCustomerPhones[link.index]=whatsapp;
       try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
-      queuePrint(order);
+      if(order.payment!=='Online')queuePrint(order);
       let paymentUrl='',paymentStatus='';
-      if(order.payment==='Online'){
+      if(order.practicePayment&&training){
+        session.at(-1).practiceId=order.id;
+      }else if(order.payment==='Online'){
         await updateOnlinePayment(order.id,true);
         const current=orders.find(entry=>entry.id===order.id);
         paymentUrl=current?.onlineCheckoutUrl||'';
@@ -175,9 +186,10 @@ async function handleSiteJob(link,job){
       }
       if(tab==='Pedidos'&&typeof boardView==='function')boardView();
       return {done:'Pedido #'+order.id+(order.payment==='Online'?' recebido.':' confirmado!')+' Acompanhe pelo WhatsApp.',
-        ...(paymentUrl?{paymentUrl}:{}),...(paymentStatus?{paymentStatus}:{})};
+        ...(order.practicePayment?{practiceId:order.onlinePaymentId}:{}),...(paymentUrl?{paymentUrl}:{}),...(paymentStatus?{paymentStatus}:{})};
     }
     basket=items;channel=d.channel;payment=d.payment;address=dest;cep=code;deliveryNotes=notes;checkout=true;clearReview();
+    cashAnswer=payment==='Dinheiro'?{totalCents:summary.total,cents:summary.cashTenderedCents}:null;
     if(delivery)checkedDeliveryArea={key:deliveryKey(dest,code),result:area};
     aiBusy=false;
     chatReview();
@@ -190,7 +202,7 @@ async function handleSiteJob(link,job){
     refreshChat();
     const finished=orders.find(entry=>entry.id===confirmedChatOrderId);
     return {done:'Pedido #'+confirmedChatOrderId+(finished?.payment==='Online'?' recebido.':' confirmado!')+' Acompanhe pelo WhatsApp.',
-      ...(finished?.onlineCheckoutUrl?{paymentUrl:finished.onlineCheckoutUrl}:{}),
+      ...(finished?.practicePayment?{practiceId:finished.onlinePaymentId}:{}),...(finished?.onlineCheckoutUrl?{paymentUrl:finished.onlineCheckoutUrl}:{}),
       ...(finished?.payment==='Online'?{paymentStatus:finished.onlineStatus||'needs_review'}:{})};
   }catch(e){return {error:e instanceof TypeError?'Revise os itens e as opções.':e.message}}
   finally{aiBusy=false;refreshChat()}

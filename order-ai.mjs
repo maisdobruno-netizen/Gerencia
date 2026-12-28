@@ -67,8 +67,9 @@ const replyText = value => wording(value).replace(/[,!.?]/g,' ').replace(/\s+/g,
 const decision = (intent, fields={}) => ({
   intent, ops:[], focusIds:[], question:'', channel:'', address:'', payment:'', resolved:false, ...fields
 });
-function respond(c, d, reply) {
-  const result = applyDecision(d,c);
+const acceptedOffer=Symbol(),matchedEdit=Symbol();
+function respond(c, d, reply, confirmation) {
+  const result = applyDecision(d,c,confirmation);
   return {...result,reply:reply ?? createReply(result,c)};
 }
 
@@ -119,11 +120,11 @@ function fuzzyProductRequest(c) {
   else {
     const first=text.match(/^([a-z]+)\s+(.+)$/);
     const wordQuantity=first&&quantityOf(first[1]);
-    if(wordQuantity!==undefined){quantity=wordQuantity;text=first[2];}
+    if(first&&wordQuantity!==undefined){quantity=wordQuantity;text=first[2];}
   }
   if(/\b(?:\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\b/.test(text))return null;
-  if(!isInt(quantity,1,99)||!text)return null;
-  const input=fuzzyKey(text);if(input.length<4)return null;
+  if(!isInt(quantity,1,99)||!text||/^(?:nao|sim|cancelar|entrega|retirada|pagamento|dinheiro|credito|debito|online)$/.test(text))return null;
+  const input=fuzzyKey(text);if(input.length<4||input.length>100)return null;
   let ranked=c.menu.map(product=>{
     const variants=uniq([product.name,...product.aliases].flatMap(value=>{
       const normalized=wording(value),noX=normalized.replace(/^x\s+/, '');
@@ -134,7 +135,7 @@ function fuzzyProductRequest(c) {
   }).sort((a,b)=>a.ratio-b.ratio||a.distance-b.distance);
   let best=ranked[0];
   // A category keyword like "bolo" is safe to suggest only when the active menu has one cake.
-  if(/\bbolo\b/.test(wording(text))){
+  if(/^bolo(?: de coco| gelado)?$/.test(wording(text))){
     const cakes=c.menu.filter(product=>product.category==='Sobremesas'&&/\bbolo\b/.test(wording(product.name)));
     if(cakes.length===1)best={product:cakes[0],distance:0,ratio:0};
     else return null;
@@ -145,6 +146,7 @@ function fuzzyProductRequest(c) {
 
 function confirmFuzzyProduct(c) {
   if(c.question!=='product')return null;
+  if(c.history.at(-1)?.role!=='atendente')return null;
   const previous=c.history.at(-1)?.text||'';
   const suggestion=previous.match(/^Você quis dizer (\d{1,2})× (.+)\? Confirma que é esse item\?$/);
   if(!suggestion)return null;
@@ -164,9 +166,10 @@ function confirmFuzzyProduct(c) {
 function compactOrder(c) {
   if (c.question) {
     if (c.question === 'quantity') {
-      const quantity = quantityOf(wording(c.message));
+      const quantity = quantityOf(replyText(c.message));
       const priorQuestion = c.history.at(-1)?.text || '';
-      const candidates = c.menu.filter(product => norm(priorQuestion).includes(norm(product.name)));
+      const candidates = c.menu.filter(product => priorQuestion.endsWith('Quantas unidades de '+product.name+' você gostaria de incluir?'));
+      if(c.history.at(-1)?.role!=='atendente')return null;
       if (!isInt(quantity,1,99) || candidates.length !== 1) return null;
       const product = candidates[0];
       return respond(c,decision('change',{ops:[{type:'add',productId:product.id,quantity,adds:[],removes:[]}],focusIds:[product.id],resolved:true}));
@@ -228,7 +231,7 @@ function compactOrder(c) {
       'Você quer acrescentar um item novo ou ajustar o '+ambiguousProduct.name+' que já está no pedido?');
   }
   if (!ops.length || ops.length>12 || c.cart.length+ops.length>30) return null;
-  return respond(c,decision('change',{ops}));
+  return respond(c,decision('change',{ops,resolved:c.question==='product'}));
 }
 
 function readRemoval(tokens,start,product,total) {
@@ -321,32 +324,36 @@ function correctRemovalCount(c) {
 const declineWords = /^(?:nao|nao obrigado|nao obrigada|nao quero|nao precisa|nao valeu|sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/;
 function offerStage(c) {
   const last=c.history.at(-1);
-  if(last?.role!=='atendente') return '';
-  const text=wording(last.text);
-  if(/batata frita como acompanhamento/.test(text)) return 'side';
-  if(/\b(bebida|refrigerante|suco|agua)\b/.test(text)) return 'drink';
-  if(/bolo de coco|sobremesa/.test(text)) return 'dessert';
-  if(/mais alguma coisa|acrescentar/.test(text)) return upsellStage(c.cart,c.menu);
+  if(last?.role!=='atendente')return '';
+  const text=wording(last.text.split('\n').at(-1));
+  if(/batata frita como acompanhamento|opcoes de batata frita|algum acompanhamento|opcoes de acompanhamento/.test(text))return 'side';
+  if(/quer (?:alguma )?bebida|qual bebida|estas bebidas/.test(text))return 'drink';
+  if(/quer (?:bolo de coco|uma sobremesa)|estas sobremesas/.test(text))return 'dessert';
+  if(/mais alguma coisa|acrescentar mais/.test(text))return 'done';
   return '';
 }
 function hasCategory(cart,menu,category) {
   return cart.some(row=>menu.find(product=>product.id===row.productId)?.category===category);
 }
-function upsellStage(cart,menu) {
-  if(!hasCategory(cart,menu,'Lanches')) return '';
-  if(!hasCategory(cart,menu,'Acompanhamentos')) return 'side';
-  if(!hasCategory(cart,menu,'Bebidas')) return 'drink';
-  if(!hasCategory(cart,menu,'Sobremesas')) return 'dessert';
+function upsellStage(cart,menu,history=[]) {
+  if(!hasCategory(cart,menu,'Lanches')) return 'done';
+  const offered=new Set(history.map((_,i)=>offerStage({history:[history[i]]})));
+  for(const [step,category] of [['side','Acompanhamentos'],['drink','Bebidas'],['dessert','Sobremesas']]){
+    if(!offered.has(step)&&menu.some(p=>p.category===category)&&!hasCategory(cart,menu,category))return step;
+  }
   return 'done';
+}
+function cakeOptions(menu){
+  return menu.filter(p=>p.category==='Sobremesas'&&[p.name,...p.aliases,p.description].some(v=>/\bbolo (?:gelado )?de coco\b/.test(wording(v))));
 }
 function upsellPrompt(stage,menu) {
   if(stage==='side') return 'Quer batata frita como acompanhamento?';
-  if(stage==='drink') return 'Quer alguma bebida? Se sim, me diga qual e quantas unidades.';
-  if(stage==='dessert') return 'Quer bolo de coco como sobremesa?';
-  return 'Anotei! Quer acrescentar mais alguma coisa?';
+  if(stage==='drink') return 'Quer alguma bebida?';
+  if(stage==='dessert') return cakeOptions(menu).length===1?'Quer bolo de coco como sobremesa?':'Quer uma sobremesa?';
+  return 'Quer acrescentar mais alguma coisa?';
 }
 function offerChoices(c,category,intro) {
-  const focus=c.menu.filter(product=>product.category===category);
+  const focus=c.menu.filter(product=>product.category===category).slice(0,12);
   if(!focus.length) return null;
   const result=respond(c,decision('clarify',{question:'product',focusIds:focus.map(product=>product.id)}));
   const question=category==='Bebidas'?'Qual bebida você prefere e quantas unidades?':'Qual opção você prefere?';
@@ -359,12 +366,10 @@ function acceptOffer(c) {
   if(stage==='side') return offerChoices(c,'Acompanhamentos','Claro! Temos estas opções de acompanhamento:');
   if(stage==='drink') return offerChoices(c,'Bebidas','Claro! Temos estas bebidas:');
   if(stage==='dessert') {
-    const desserts=c.menu.filter(product=>product.category==='Sobremesas');
-    const match=desserts.filter(product=>/bolo de coco/.test([product.name,...product.aliases,product.description,product.ingredients].map(wording).join(' ')));
-    const candidates=match.length?match:desserts.filter(product=>/bolo/.test(wording(product.name)));
+    const candidates=cakeOptions(c.menu);
     if(candidates.length===1) {
       const product=candidates[0];
-      const result=respond(c,decision('change',{ops:[{type:'add',productId:product.id,quantity:1,adds:[],removes:[]}]}));
+      const result=respond(c,decision('change',{ops:[{type:'add',productId:product.id,quantity:1,adds:[],removes:[]}]}),undefined,acceptedOffer);
       return {...result,reply:'Perfeito! Incluí '+product.name+' como sobremesa. Quer acrescentar mais alguma coisa?'};
     }
     return offerChoices(c,'Sobremesas','Claro! Temos estas sobremesas:');
@@ -373,15 +378,14 @@ function acceptOffer(c) {
 }
 export function declineOffer(c){
   const message = replyText(c.message);
-  if (!declineWords.test(message) || c.question || !c.cart.length) return null;
+  if(!declineWords.test(message)||!c.cart.length)return null;
   const stage=offerStage(c);
-  if(stage==='side') return respond(c,decision('change'),upsellPrompt(
-    hasCategory(c.cart,c.menu,'Bebidas')?'dessert':'drink',c.menu));
-  if(stage==='drink') return respond(c,decision('change'),upsellPrompt('dessert',c.menu));
-  if(stage==='dessert'||stage==='done') return respond(c,decision('checkout'));
-  const closes = /^(?:sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/.test(message);
-  if(!closes) return null;
-  return respond(c,decision('checkout'));
+  if(c.question&&!(c.question==='product'&&stage))return null;
+  const closes=/^(?:sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/.test(message);
+  if(!stage&&!closes)return null;
+  const next=upsellStage(c.cart,c.menu,c.history);
+  if(closes||stage==='done'||stage==='dessert'||next==='done')return respond(c,decision('checkout',{resolved:true}));
+  return respond(c,decision('change',{resolved:true}),upsellPrompt(next,c.menu));
 }
 
 export function explicitRemoval(c){
@@ -488,17 +492,17 @@ function deliveryDetails(message, awaitingCep=false) {
 function checkoutAnswer(c) {
   const answer = replyText(c.message);
   const delivery = /^(?:(?:e |vai ser |pode ser )?(?:para |pra )?(?:entrega|delivery)|(?:manda|entrega) (?:aqui |la )?em casa|(?:pode |pra |para )entregar)$/;
-  const pickup = /^(?:(?:e |vai ser |pode ser )?(?:para |pra )?(?:retirada|balcao)|(?:vou |passo (?:ai )?(?:pra |para ))(?:buscar|retirar)|(?:buscar|retirar) no balcao)$/;
+  const pickup = /^(?:(?:e |vai ser |pode ser )?(?:para |pra )?(?:retirada(?: no balcao)?|balcao)|(?:vou |passo (?:ai )?(?:pra |para ))(?:buscar|retirar)|(?:buscar|retirar) no balcao)$/;
   const channel = !c.message.endsWith('?') && (delivery.test(answer) ? 'Delivery' : pickup.test(answer) ? 'Balcão' : '');
   if (channel && c.cart.length) {
     return respond(c,decision('checkout',{channel,resolved:c.question==='channel'}));
   }
   if (!c.checkout || !c.cart.length || c.question && c.question!=='payment') return null;
-  const paymentName=answer.replace(/^(?:(?:vou |quero )?pagar (?:no |na |com )?|(?:vai ser|pode ser|prefiro) (?:no |na )?)/,'')
+  const paymentName=answer.replace(/^(dinheiro) (?:qual o valor(?: que ficou)?|quanto (?:deu|ficou))$/,'$1').replace(/^(?:(?:vou |quero )?pagar (?:no |na |com )?|(?:vai ser|pode ser|prefiro) (?:no |na )?)/,'')
     .replace(/^(?:no|na|em) /,'').replace(/ (?:na entrega|no balcao|na maquininha)$/,'').replace(/^cartao (?:de )?/,'');
   const forms={pix:'Pix',cartao:'Cartão',maquininha:'Cartão',credito:'Crédito',debito:'Débito',dinheiro:'Dinheiro',online:'Online',
-    'pix online':'Online','credito online':'Online','debito online':'Online','link de pagamento':'Online','por link':'Online'};
-  const payment=!c.message.endsWith('?') && Object.hasOwn(forms,paymentName) ? forms[paymentName] : '';
+    'pagamento online':'Online','maquininha debito':'Débito','maquininha credito':'Crédito','pix online':'Online','credito online':'Online','debito online':'Online','link de pagamento':'Online','por link':'Online'};
+  const payment=(!c.message.endsWith('?')||/^dinheiro (qual o valor|quanto)/.test(answer)) && Object.hasOwn(forms,paymentName) ? forms[paymentName] : '';
   if(payment) return respond(c,decision('change',{payment,resolved:c.question==='payment'}));
   if(c.question) return null;
   if (c.channel==='Delivery' && (!c.address || !c.cep)) {
@@ -546,9 +550,62 @@ function adjustQuantity(c) {
   return respond(c,decision('change',{ops:[operation]}));
 }
 
-export function knownTurn(c) {
-  return acceptOffer(c) || declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || adjustQuantity(c) || confirmFuzzyProduct(c) || compactOrder(c) || fuzzyProductRequest(c);
+// Only change a single unambiguous line. Never resolve a correction by adding another product.
+function editLine(c){
+  if(!c.cart.length)return null;
+  const text=replyText(c.message).replace(/^(?:pode |quero |por favor )/,'').replace(/ por favor$/,'');
+  const swap=text.match(/^(?:troca|trocar|troque|substitui|substituir) (?:o |a )?(.+?) (?:por|pelo|pela) (?:o |a )?(.+)$/);
+  const remove=text.match(/^(?:excluir|exclua|tira|retira|remover|remove|cancela|cancelar|tirar) (?:o |a )?(.+?)(?: do pedido)?$/);
+  const extra=text.match(/^(?:adiciona|adicione|adicionar|coloca|coloque|colocar|inclui|incluir|acrescenta|acrescente) (?:mais |extra de )?(.+?) (?:no|na|em) (?:o |a )?(.+)$/);
+  if(!swap&&!remove&&!extra)return null;
+  const names=catalogNames(c.menu);
+  const part=extra?extra[2]:(swap||remove)[1];
+  const tokens=part.split(' '),count=quantityOf(tokens[0]);
+  const targets=productFor(count===undefined?part:tokens.slice(1).join(' '),names);
+  const matches=c.cart.flatMap((r,i)=>targets.some(p=>p.id===r.productId)?[i]:[]);
+  if(matches.length!==1)return matches.length?respond(c,decision('human'),'Há versões diferentes desse item. Vou pedir ajuda para ajustar a opção certa.'):null;
+  const index=matches[0],row=c.cart[index],qty=count??row.quantity;
+  if(!isInt(qty,1,row.quantity))return respond(c,decision('info'),'Você tem '+row.quantity+'× '+row.name+'. Quantas unidades desse item devo alterar?');
+  const ops=[];
+  if(extra){
+    const option=targets.find(p=>p.id===row.productId).additions.find(a=>wording(a.name)===extra[1]);
+    if(!option)return null;
+    if(row.adds.some(a=>a.name===option.name)||row.removes.includes(option.name))return respond(c,decision('info'),'Confira os adicionais e as retiradas desse item. Mantive seu pedido como estava.');
+    ops.push({type:'modify',index,quantity:qty,adds:[...row.adds,option]});
+  }else{
+    if(qty<row.quantity)ops.push({type:'replace',index,quantity:row.quantity-qty});
+    else ops.push({type:'remove',index});
+    if(swap){
+      const tokens=swap[2].split(' '),quantity=quantityOf(tokens[0]);
+      const products=productFor(quantity===undefined?swap[2]:tokens.slice(1).join(' '),names);
+      if(products.length!==1||!isInt(quantity??qty,1,99))return null;
+      ops.push({type:'add',productId:products[0].id,quantity:quantity??qty});
+    }
+  }
+  return respond(c,decision('change',{ops,resolved:true}),undefined,matchedEdit);
 }
+
+export function knownTurn(c) {
+  return acceptOffer(c) || declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || adjustQuantity(c) || editLine(c) || confirmFuzzyProduct(c) || compactOrder(c) || fuzzyProductRequest(c);
+}
+// Pure, catalog-based fallback used only for an explicitly local training session.
+export function practiceTurn(data){
+  const menu=validateCatalog(data.menu),cart=validateCart(data.cart,menu);
+  const c=interpret(data,menu,cart),text=replyText(c.message);
+  if(/^(?:oi+|ola|boa noite|boa tarde|bom dia|oi tudo bem)$/.test(text))return respond(c,decision('greeting'));
+  if(/^(?:cancela|cancelar|quero cancelar)(?: o)?(?: pedido| tudo)?$/.test(text)&&cart.length)return respond(c,decision('cancel'));
+  if(/^(?:fechar|finalizar|fechar pedido|finalizar pedido|quero finalizar|concluir|terminar|acabou)$/.test(text))return respond(c,decision('checkout'));
+  const inquiry=text.match(/^(quanto custa|qual (?:o )?preco d[oa]|o que (?:vai|vem) n[oa]|ingredientes d[oa]|tem) (?:o |a |um |uma )?(.+)$/);
+  if(inquiry){
+    const choices=productFor(inquiry[2],catalogNames(menu));
+    if(choices.length)return respond(c,decision(inquiry[1]==='quanto custa'||inquiry[1].includes('preco')?'price':'info',{focusIds:choices.slice(0,12).map(p=>p.id)}));
+  }
+  const result=knownTurn(c);
+  if(result)return result;
+  if(c.history.at(-1)?.text?.startsWith('Não entendi esse trecho'))return respond(c,decision('human'));
+  return respond(c,decision('other'),'Não entendi esse trecho. Pode escrever o nome e a quantidade, como “2 X-Bacon”, ou pedir um atendente? Mantive seu pedido.');
+}
+
 export function interpret(data,menu,cart) {
   const message=clean(data.message,800);if(!message)fail();
   const history=Array.isArray(data.history)?data.history.slice(-16).map(x=>({role:x?.role==='customer'?'cliente':'atendente',text:clean(x?.text,400)})):[];
@@ -561,7 +618,7 @@ export function interpret(data,menu,cart) {
   const snapshot={menu,cart:cart.map((x,index)=>({index,productId:x.productId,name:x.name,quantity:x.quantity,adds:x.adds.map(a=>a.name),removes:x.removes})),channel,address,cep,payment,question,checkout,history,message};
   return {menu,cart,channel,address,cep,payment,question,checkout,message,history,messages:[{role:'system',content:GUIDE},{role:'user',content:JSON.stringify(snapshot)}]};
 }
-export function applyDecision(d,c){
+export function applyDecision(d,c,confirmation){
   if(!d||!allowed(d.intent,intents)||!Array.isArray(d.ops)||d.ops.length>12||!Array.isArray(d.focusIds)||d.focusIds.length>12||!allowed(d.question,questions)||!allowed(d.channel,channels)||!allowed(d.payment,payments)||typeof d.address!=='string'||typeof d.resolved!=='boolean')fail('decision');
   const focus=uniq(d.focusIds.map(id=>{if(!c.menu.some(p=>p.id===id))fail();return id;}));
   if(!['change','checkout','clarify'].includes(d.intent)&&d.ops.length)fail();
@@ -587,13 +644,13 @@ export function applyDecision(d,c){
       appended.push(modified);
     }
   }
-  const confirmedSuggestion=c.question==='product'&&/^Você quis dizer \d{1,2}× .+\? Confirma que é esse item\?$/.test(c.history.at(-1)?.text||'');
-  if(d.ops.length && !confirmedSuggestion && (declineWords.test(replyText(c.message)) || /^(?:sim|ok|obrigado|obrigada)$/.test(replyText(c.message))))fail();
+  const confirmedSuggestion=c.history.at(-1)?.role==='atendente'&&c.question==='product'&&/^Você quis dizer \d{1,2}× .+\? Confirma que é esse item\?$/.test(c.history.at(-1)?.text||'');
+  if(d.ops.length && confirmation!==acceptedOffer && !confirmedSuggestion && (declineWords.test(replyText(c.message)) || /^(?:sim|ok|obrigado|obrigada)$/.test(replyText(c.message))))fail();
   const resultCart=cart.filter((_,i)=>!removed.has(i)).concat(appended);if(resultCart.length>30)fail();
   // Ingredient-only edits must preserve quantities for every product.
   const text=norm(c.message);
   const removesUnits=/^(?:tira|retira|remove) \w+ (?:dos|das)\b/.test(text) && !/\bsem\b/.test(text);
-  if(c.cart.length && d.ops.length && !removesUnits && /^(?:(?:quero|pode|da pra) )?(?:tirar|tira|retirar|retira|remover|remove)\b/.test(text) && !/\b(?:adicionar|acrescentar|trocar|cancelar|inclui|incluir|mais|tambem)\b/.test(text)){
+  if(confirmation!==matchedEdit && c.cart.length && d.ops.length && !removesUnits && /^(?:(?:quero|pode|da pra) )?(?:tirar|tira|retirar|retira|remover|remove)\b/.test(text) && !/\b(?:adicionar|acrescentar|trocar|cancelar|inclui|incluir|mais|tambem)\b/.test(text)){
     const counts=a=>JSON.stringify(Object.entries(a.reduce((m,x)=>(m[x.productId]=(m[x.productId]||0)+x.quantity,m),{})).sort());
     if(counts(c.cart)!==counts(resultCart))fail();
   }
@@ -651,7 +708,7 @@ export function createReply(r,c){
   if(r.next==='review')return '';
   if(r.intent==='greeting')return 'Olá! 😊 Tudo bem? Aqui é o Prensa Americana. O que você vai querer hoje? Posso mostrar nosso cardápio.';
   if(r.changed){
-    const offer=upsellPrompt(upsellStage(r.cart,c.menu),c.menu);
+    const offer=upsellPrompt(upsellStage(r.cart,c.menu,c.history),c.menu);
     return 'Anotado! Seu pedido está assim:\n'+(r.cart.map(line).join('\n')||'Nenhum item por enquanto.')+'\n'+offer;
   }
   if(r.channel!==c.channel||r.address!==c.address||r.payment!==c.payment)return 'Certo, já anotei essa informação. Quer acrescentar mais alguma coisa ou finalizar?';

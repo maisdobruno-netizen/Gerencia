@@ -64,7 +64,7 @@ test('the Prensa catalog replaces the old menu and keeps edits made to the new c
   const end=html.indexOf('const fields=',start);
   const initialCode=html.slice(start,end).replace('const menuSeed=','const currentSeed=')
     .replace('let menu=menuSeed.map','menu=currentSeed.map');
-  app.run(initialCode);
+  app.run('{'+initialCode+'}');
   const catalog=validateCatalog(app.get('activeCatalog()'));
   assert.deepEqual(catalog.map(p=>[p.name,p.priceCents]),[
     ['X-Burger',1990],['X-Salada',3290],['X-Samburá',3590],['X-Bacon',3890],['X-Carrinho',4590],
@@ -168,7 +168,7 @@ const env={GERENCIA_AI_TOKEN:token,AI:{run:async()=>({choices:[{message:{content
 const mockReq=(path,auth=true,body)=>new Request('https://gerencia.example'+path,body?{method:'POST',headers:auth?{authorization:'Bearer '+token,'content-type':'application/json'}:{'content-type':'application/json'},body:JSON.stringify(body)}:{headers:auth?{authorization:'Bearer '+token}:{}});
 test('real Worker routing with controlled model mock, access and quota',async()=>{
   let r=await worker.fetch(mockReq('/api/ai/status'),env);assert.equal((await r.json()).authenticated,true);
-  let data={message:'Bacon',menu,cart:[]};
+  let data={message:'quero o especial de bacon da casa',menu,cart:[]};
   r=await worker.fetch(mockReq('/api/ai/chat',false,data),env);assert.equal(r.status,401);
   r=await worker.fetch(mockReq('/api/ai/chat',true,data),{...env,GERENCIA_AI_TOKEN:undefined});assert.equal(r.status,503);
   r=await worker.fetch(mockReq('/api/ai/chat',true,data),env);assert.equal(r.status,200);assert.equal((await r.json()).cart[0].name,'Bacon Burger');
@@ -255,7 +255,9 @@ test('declining an offer advances checkout without changing the draft',()=>{
   const cart=[add(1,2),add(9)];
   const history=[{role:'assistant',text:'Anotado! Vai querer algum acompanhamento?'}];
   const r=knownTurn(context({message:'Não, obrigado!',history,cart}));
-  assert.equal(r.next,'channel');assert.equal(r.changed,false);
+  assert.match(r.reply,/sobremesa/);assert.equal(r.changed,false);
+  const finish=knownTurn(context({message:'Não',history:[...history,{role:'assistant',text:r.reply}],cart}));
+  assert.equal(finish.next,'channel');
   assert.deepEqual(r.cart,validateCart(cart,menu));
   assert.equal(knownTurn(context({message:'Não',history:[{role:'assistant',text:'Deseja cancelar o pedido?'}],cart})),null);
   assert.equal(knownTurn(context({message:'Não',history,cart,question:'option'})),null);
@@ -264,7 +266,7 @@ test('declining an offer advances checkout without changing the draft',()=>{
 
 test('delivery or pickup can skip an optional offer and never rewrites the basket',()=>{
   const initial=knownTurn(context({message:'2 Classic 1 bacon.'}));
-  assert.match(initial.reply,/acompanhamento ou bebida/);
+  assert.match(initial.reply,/Quer batata frita como acompanhamento\?/);
   const history=[{role:'assistant',text:initial.reply}];
   const cart=initial.cart;
   for(const message of ['Entrega','Entrega.','É pra entrega','Pode ser delivery','Manda aqui em casa','Pode entregar']){
@@ -406,16 +408,17 @@ test('the chat UI corrects the reported order, then waits for explicit approval'
   assert.equal(state.basket.reduce((sum,row)=>sum+row.quantity,0),3);
   assert.deepEqual(state.basket.filter(row=>row.removes.length).map(row=>[row.quantity,row.removes]),[[1,['Queijo']]]);
   state=await say('Não');
+  // The cart already contains a drink and the earlier offer has been answered.
   assert.match(state.last.t,/entrega ou retirada/);
   state=await say('Entrega');
   assert.match(state.last.t,/rua, o número, o bairro e o CEP/);
-  assert.match(runInContext('deliveryCard()',sandbox),/Preencher endereço/);
-  assert.match(runInContext('deliveryCard()',sandbox),/name="street" required/);
+  assert.match(runInContext('deliveryCard()',sandbox),/Informar endereço/);
+  assert.match(runInContext('deliveryCard()',sandbox),/name="street"[^>]*readonly/);
   await assert.rejects(()=>runInContext("sendDeliveryCard({cep:'1234',street:'Rua de Teste',number:'42',district:'Centro'})",sandbox),/8 dígitos/);
   assert.equal(runInContext('cep',sandbox),'');
-  await runInContext("sendDeliveryCard({cep:'13465000',street:'Rua de Teste',number:'42',district:'Centro',extra:'Apto 3'})",sandbox);
+  await runInContext("sendDeliveryCard({cep:'13465000',street:'Rua de Teste',number:'42',district:'Centro',city:'Americana - SP',extra:'Apto 3'})",sandbox);
   assert.equal(runInContext('cep',sandbox),'13465000');
-  assert.equal(runInContext('address',sandbox),'Rua de Teste, 42, Centro, Apto 3');
+  assert.equal(runInContext('address',sandbox),'Rua de Teste, 42, Centro, Americana - SP, Apto 3');
   assert.match(runInContext('chat.at(-1).t',sandbox),/forma de pagamento|pagamento:/i);
   state=await say('Pix');
   assert.equal(state.pending,true);
@@ -499,6 +502,7 @@ function simulatedApp(paymentEnv={},fixtureDelivery=true,externalFetch,browser={
   run(readFileSync(new URL('./customer-ui.js',import.meta.url),'utf8'));
   run('aiStatus={available:true,authenticated:true,model:"test",limit:50}; aiToken='+JSON.stringify(token));
   run(pos);
+  if(!run('readCash()'))run("openCash({elements:{opening:{value:'0'},operator:{value:'Teste'}}},true)");
   if(fixtureDelivery)run("deliveryAreaResult=()=>({status:'inside',distanceKm:4});freightRates.fill(0)");
 
   return {run,alerts,stored,poll:delay=>Promise.all([...intervals.values()].filter(timer=>timer.delay===delay).map(timer=>timer.fn())),clock:value=>{time=value;},dialog:value=>{acceptDialog=value;},say:message=>run('chatSend('+JSON.stringify(message)+')'),get:expression=>JSON.parse(run('JSON.stringify('+expression+')'))};
@@ -522,14 +526,14 @@ test('manual takeover keeps the existing cart and supports quick adds, single-un
   assert.match(app.run('manualCartRows()'),/SEM Queijo/);
   assert.doesNotMatch(app.run("chat.map(message=>message.t).join(' ')"),/R\$/);
   app.run("channel='Balcão';payment='Pix';chatReview()");
-  assert.match(app.run('chat.at(-1).t'),/Total R\$ 83,50/);
+  assert.match(app.run('chat.at(-1).t'),/TOTAL: R\$ 83,50/);
   assert.equal(app.run('orders.length'),0);
   const staleReview=app.run("pendingReviewId+':confirm'");
   app.run('stepManualItem(1,-1)');
   app.run('simulateReviewButton('+JSON.stringify(staleReview)+')');
   assert.equal(app.run('orders.length'),0);
   app.run('chatReview()');
-  assert.match(app.run('chat.at(-1).t'),/Total R\$ 75,60/);
+  assert.match(app.run('chat.at(-1).t'),/TOTAL: R\$ 75,60/);
   app.run("simulateReviewButton(pendingReviewId+':confirm');addManualItem(7)");
   assert.deepEqual(app.get('[orders.length,orders[0].items.length,orders[0].total,basket.length]'),[1,4,75.6,0]);
   assert.match(app.run('screen.innerHTML'),/Itens da cozinha travados/);
@@ -900,14 +904,14 @@ test('delivery card needs a credit or debit choice and a revised quote when paym
   assert.match(app.run('chat.at(-1).t'),/crédito ou débito.*R\$ 2,00/);
   await app.say('No crédito na entrega');
   const old=app.run('pendingReviewId');
-  assert.match(app.run('chat.at(-1).t'),/Crédito na entrega\nMaquininha na entrega: R\$ 2,00\nTotal R\$ 36,80/);
+  assert.match(app.run('chat.at(-1).t'),/Crédito na entrega\n💳 Taxa da maquininha: R\$ 2,00\n\n💰 \*TOTAL: R\$ 36,80/);
   await app.say('Pode ser Pix');
-  assert.match(app.run('chat.at(-1).t'),/Pix\nTotal R\$ 34,80/);
+  assert.match(app.run('chat.at(-1).t'),/Pix\n\n💰 \*TOTAL: R\$ 34,80/);
   app.run(`simulateReviewButton('${old}:confirm')`);
   assert.equal(app.run('orders.length'),0);
   await app.say('Vou pagar no débito');
   const current=app.run('pendingReviewId');
-  assert.match(app.run('chat.at(-1).t'),/Débito na entrega\nMaquininha na entrega: R\$ 2,00\nTotal R\$ 36,80/);
+  assert.match(app.run('chat.at(-1).t'),/Débito na entrega\n💳 Taxa da maquininha: R\$ 2,00\n\n💰 \*TOTAL: R\$ 36,80/);
   app.run(`simulateReviewButton('${current}:confirm');advance(1);advance(1)`);
   assert.deepEqual(app.get('[orders[0].paymentFeeCents,orders[0].total,orders[0].stage]'),[200,36.8,3]);
   assert.match(app.run('card(orders[0])'),/Solicitar moto com maquininha/);
@@ -937,7 +941,10 @@ test('changing delivery card to cash removes the fee and courier card reader req
   for(const message of ['1 Classic 1 coca','Entrega','Rua Teste, 42, Centro, CEP 13465-000','Crédito na entrega']) await app.say(message);
   const cardSummary=app.run('pendingReviewId');
   await app.say('Vou pagar em dinheiro');
-  assert.match(app.run('chat.at(-1).t'),/Dinheiro na entrega \(sem taxa de retorno\)\nTotal R\$ 34,80/);
+  assert.match(app.run('chat.at(-1).t'),/com frete é R\$ 34,80\. Precisa de troco\?/);
+  assert.equal(app.run('pending'),false);
+  await app.say('Não');
+  assert.match(app.run('chat.at(-1).t'),/Dinheiro na entrega[\s\S]*Sem troco[\s\S]*TOTAL: R\$ 34,80/);
   app.run(`simulateReviewButton('${cardSummary}:confirm')`);
   assert.equal(app.run('orders.length'),0);
   const cashSummary=app.run('pendingReviewId');
@@ -1331,8 +1338,8 @@ test('shared waiter orders reach the existing Kanban, KDS and print queue once a
   await app.run('connectSharedSalon(aiToken)');
   assert.equal(app.run('shared.state.initialized'),true);
   await app.run("shared.command({type:'createOrder',table:1,items:[{productId:1,quantity:1,adds:[],removes:[],notes:'Cortar ao meio'}],quotedCents:2690})");
-  assert.equal(app.run('orders.length'),1);assert.equal(app.run('orders[0].salonNumber'),'M1');assert.equal(app.run('orders[0].stage'),2);
-  assert.match(app.run('kanbanOrderInfo(orders[0])'),/Pedido #M1/);
+  assert.equal(app.run('orders.length'),1);assert.equal(app.run('orders[0].salonNumber'),'1');assert.equal(app.run('orders[0].stage'),2);
+  assert.match(app.run('kanbanOrderInfo(orders[0])'),/Pedido #1/);
   const printed=app.run('printJobs.length');assert.ok(printed>0);
   await app.run('shared.read()');assert.equal(app.run('printJobs.length'),printed);
   await app.run('advance(orders[0].id)');assert.equal(app.run('orders[0].stage'),3);
@@ -1363,7 +1370,7 @@ test('a reopened desktop receives an order placed from a separate waiter client 
   assert.equal(desktop.run('orders.length'),0);
   await desktop.poll(2000);
   assert.equal(desktop.run('orders.length'),1);
-  assert.match(desktop.run("document.querySelector('#kanbanColumns').innerHTML"),/Pedido #M1/);
+  assert.match(desktop.run("document.querySelector('#kanbanColumns').innerHTML"),/Pedido #1/);
   assert.equal(desktop.run('screen.innerHTML'),boardBefore);
   assert.equal(desktop.run("document.querySelector('#chatText').value"),'Mensagem em digitação');
   const printCount=desktop.run('printJobs.length');
@@ -1492,7 +1499,7 @@ test('manual open overrides schedule; automatic mode and manual close remain dis
 test('catalog terminal groups products, searches accents and preserves the complete product record',()=>{
   const app=simulatedApp();
   app.run("tab='Cardápio';render()");
-  assert.match(app.run('screen.innerHTML'),/catalog-product-grid/);
+  assert.match(app.run('screen.innerHTML'),/catalog-table/);
   assert.match(app.run('catalogProducts()'),/Lanches/);
   app.run("catalogCategory='Bebidas';catalogQuery='refrigerante'");
   assert.match(app.run('catalogProducts()'),/Refrigerante cola/);
@@ -1503,11 +1510,11 @@ test('catalog terminal groups products, searches accents and preserves the compl
   assert.match(app.run('catalogProducts()'),/Classic Burger/);
   assert.doesNotMatch(app.run('catalogProducts()'),/Bacon Burger/);
   assert.equal(app.run('menu[0].active'),false);
-  app.run("var catalogDialog=document.querySelector('#catalogEditor');catalogDialog.showModal=function(){this.open=true};catalogDialog.close=function(){this.open=false};openCatalogEditor(0)");
+  app.run("var catalogDialog=document.querySelector('#catalogEditor');catalogDialog.querySelector=()=>({addEventListener(){}});catalogDialog.showModal=function(){this.open=true};catalogDialog.close=function(){this.open=false};openCatalogEditor(0)");
   assert.equal(app.run('catalogDialog.open'),true);
   assert.match(app.run('catalogDialog.innerHTML'),/Ingredientes/);
   assert.match(app.run('catalogDialog.innerHTML'),/Orientações para IA/);
-  app.run("var catalogForm={elements:Object.fromEntries(Object.keys(fields).map(k=>[k,{value:String(menu[0][k]??'')}]))};catalogForm.elements.active={checked:true};catalogForm.elements.price.value='28.90';catalogForm.elements.description.value='Descrição revisada';saveCatalogEditor(0,catalogForm)");
+  app.run("var catalogForm={querySelector:()=>({classList:{add(){}}}),elements:Object.fromEntries(Object.keys(fields).map(k=>[k,{value:String(menu[0][k]??'')}]))};catalogForm.elements.active={checked:true};catalogForm.elements.price.value='28.90';catalogForm.elements.description.value='Descrição revisada';saveCatalogEditor(0,catalogForm)");
   assert.equal(app.run('menu[0].price'),28.9);
   assert.equal(app.run('menu[0].description'),'Descrição revisada');
   assert.equal(app.run('menu[0].active'),true);
@@ -1638,6 +1645,8 @@ test('Amizade checkout distinguishes Rua and Avenida, confirms the odd segment a
   assert.equal(app.run('cep'),'13455166');
   assert.equal(app.run('chat.at(-1).card'),'checkoutPin');
   await app.say('-22.754000,-47.339191');
+  assert.match(app.run('chat.at(-1).t'),/66,10\. Precisa de troco/);
+  await app.say('Sem troco');
   assert.match(app.run('chat.at(-1).t'),/Frete: R\$ 12,30/);
   assert.equal(app.run('pending'),true);
   mapped=true;
@@ -1650,7 +1659,7 @@ test('Amizade checkout distinguishes Rua and Avenida, confirms the odd segment a
 test('private menu continues the cart, rechecks prices and creates one order only after confirmation',async()=>{
   const app=simulatedApp();
   app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
-  app.run("basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}]);const web={draft:siteDraft(),key:crypto.randomUUID(),expires:Date.now()+60000};siteLinks.set(chat,web);const payload={items:[{...basket[0],cents:1}],channel:'Balcão',payment:'Pix'}");
+  app.run("basket=validateLocalCart([{productId:1,quantity:2,adds:[],removes:[]}]);const web={draft:siteDraft(),key:crypto.randomUUID(),expires:Date.now()+60000};siteLinks.set(chat,web);const payload={items:[{...basket[0],cents:1}],channel:'Balcão',payment:'Pix',whatsapp:'19987654321'}");
   const quote=await app.run("handleSiteJob(web,{action:'quote',at:Date.now(),data:payload})");
   assert.equal(quote.summary.total,app.run('basket[0].cents'));
   assert.equal(app.run('orders.length'),0);
@@ -1674,13 +1683,13 @@ test('private menu can return to chat and cannot overwrite subsequent changes',a
 test('site delivery stays attached to the original contact while another conversation is open',async()=>{
   const app=simulatedApp();
   app.run(readFileSync(new URL('./menu-bridge.js',import.meta.url),'utf8'));
-  app.run("chatCustomerPhones[0]='987654321';const web={session:chat,index:0,identity:chatCustomerIdentity(),name:customer,phone:chatCustomerPhone(),draft:siteDraft()};siteLinks.set(chat,web);selectBoardContact(1);freightRates.fill(1150);fetchDeliveryArea=async()=>({status:'inside',distanceKm:3});const webData={items:[{productId:1,quantity:1,adds:[],removes:[]}],channel:'Delivery',payment:'Crédito',address:'Rua de Teste, 123',cep:'13465-000'}");
+  app.run("chatCustomerPhones[0]='987654321';const web={session:chat,index:0,identity:chatCustomerIdentity(),name:customer,phone:chatCustomerPhone(),draft:siteDraft()};siteLinks.set(chat,web);selectBoardContact(1);freightRates.fill(1150);fetchDeliveryArea=async()=>({status:'inside',distanceKm:3});const webData={items:[{productId:1,quantity:1,adds:[],removes:[]}],channel:'Delivery',payment:'Crédito',address:'Rua de Teste, 123',cep:'13465-000',whatsapp:'19987654321'}");
   const quote=await app.run("handleSiteJob(web,{action:'quote',at:Date.now(),data:webData})");
   assert.equal(quote.summary.freight,1150);assert.equal(quote.summary.fee,200);
   app.run('webData.review=web.review');
   const result=await app.run("handleSiteJob(web,{action:'confirm',at:Date.now(),data:webData})");
   assert.match(result.done,/confirmado/);
-  assert.deepEqual(app.get('[contactIndex,confirmedChatOrderId,orders[0].customerPhone,contactSessions.get(0).confirmedChatOrderId]'),[1,null,'987654321',1]);
+  assert.deepEqual(app.get('[contactIndex,confirmedChatOrderId,orders[0].customerPhone,contactSessions.get(0).confirmedChatOrderId]'),[1,null,'19987654321',1]);
 });
 
 test('reset across two already-open tabs keeps #12 and #13 archived without deleting orders or new notifications',()=>{
@@ -1738,7 +1747,7 @@ test('Prensa sandwiches derive all removals from ingredients and preserve every 
     'Pão;Frango empanado;Queijo;Alface;Tomate;Milho','Pão;Salsicha;Queijo;Tomate;Batata palha;Ketchup;Mostarda;Maionese'
   ];
   const products=app.get('menu'),catalog=validateCatalog(app.get('activeCatalog()'));
-  const source=JSON.parse(html.split('const menuSeed=')[1].split(';let menu=')[0]);
+  const source=JSON.parse(html.split('const menuSeed=')[1].split('];')[0]+']');
   for(const [i,p] of products.entries()){
     assert.equal(p.additions,source[i].additions);
     assert.equal(p.removals,expected[i]??source[i].removals);
@@ -1778,7 +1787,7 @@ test('dispatch keeps tracking without promising an arrival time',()=>{
 });
 
 test('WhatsApp price leaders adapt to product names and preserve the actual catalog prices',()=>{
-  const products=JSON.parse(html.split('const menuSeed=')[1].split(';let menu=')[0]).map(p=>({...p,priceCents:Math.round(p.price*100)}));
+  const products=JSON.parse(html.split('const menuSeed=')[1].split('];')[0]+']').map(p=>({...p,priceCents:Math.round(p.price*100)}));
   const lines=globalThis.prensaMenuText(products).split('\n');
   const snacks=lines.filter(line=>line.startsWith('X-'));
   assert.equal(snacks.length,9);

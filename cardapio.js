@@ -20,6 +20,7 @@ function formatBrazilWhatsApp(value){
 }
 let catalog,items=[],search='',details={},busy=false;
 async function api(op,fields={}){
+  if(globalThis.orderPractice)return globalThis.orderPractice.menu({key,op,...fields});
   const res=await fetch('/api/menu-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,op,...fields}),signal:AbortSignal.timeout(12000)});
   const result=await res.json();
   if(!res.ok||result.error)throw Error(result.error||'Não foi possível acessar o pedido.');
@@ -203,7 +204,7 @@ const deliveryForm = `
   </div>`;
 let destination={};
 async function lookupPostal(code){
-  const response=await fetch('https://viacep.com.br/ws/'+code+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
+  const response=globalThis.orderPractice?Response.json(globalThis.orderPractice.postal(code)):await fetch('https://viacep.com.br/ws/'+code+'/json/',{signal:AbortSignal.timeout(7000),referrerPolicy:'no-referrer'});
   if(!response.ok)throw Error('unavailable');
   const data=await response.json();
   if(data.erro||code==='00000000')return null;
@@ -302,7 +303,7 @@ function checkout(){
   const paymentChoices=(catalog.onlinePaymentAvailable?'<option value="Online">Pagamento online via PagBank · recomendado</option>':'')+
     '<option value="Pix">Pix</option><option value="Dinheiro">Dinheiro</option><option value="Crédito">Maquininha crédito</option><option value="Débito">Maquininha débito</option>';
   page('<button id="menu">‹ Cardápio</button><section id="cart"><h2>Sua sacola</h2>'+lines(items,true)+'<div class="row total">Produtos <span>'+money(subtotal())+'</span></div></section>'+
-    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
+    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>'+(globalThis.orderPractice?'Use um celular fictício com DDD. As atualizações aparecem no painel de testes.':'Usaremos esse número para as atualizações do pedido.')+'</small></section><button id="reviewOrder" class="wide primary">Enviar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
   $('menu').onclick=browse;
   $('cart').onclick=e=>{const d=e.target.dataset;if(d.edit!=null)customize(product(items[d.edit].productId),Number(d.edit));if(d.delete!=null){items.splice(Number(d.delete),1);items.length?checkout():browse()}};
   const form=$('form');
@@ -321,7 +322,21 @@ function review(result){
   page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.payment==='Online'?'Pagamento online via PagBank':s.payment+' ao receber')+'</p>'+
     [['Produtos',s.subtotal],['Frete',s.freight],['Maquininha',s.fee],['Desconto',-s.discount]].filter(([k,v])=>v||k==='Frete'&&s.channel==='Delivery').map(([k,v])=>'<div class="row">'+k+'<span>'+money(v)+'</span></div>').join('')+
     '<div class="row total">Total <span>'+money(s.total)+'</span></div></section><button class="wide primary" id="confirm">Confirmar pedido</button><button class="wide" id="edit">Alterar pedido</button>');
-  $('confirm').onclick=()=>submit('confirm',result.review);$('edit').onclick=checkout;
+  if(s.payment==='Dinheiro'){
+    $('confirm').insertAdjacentHTML('beforebegin','<label>Precisa de troco?<select id="changeChoice"><option value="">Selecione</option><option value="no">Sem troco</option><option value="yes">Sim, preciso</option></select></label><label id="cashField" hidden>Troco para quanto? (R$)<input id="cashAmount" inputmode="decimal" placeholder="100,00"></label>');
+    $('changeChoice').onchange=()=>{$('cashField').hidden=$('changeChoice').value!=='yes'};
+  }
+  $('confirm').onclick=()=>{
+    if(s.payment==='Dinheiro'){
+      const choice=$('changeChoice').value,raw=$('cashAmount').value.trim();
+      if(!choice){notice.textContent='Selecione se precisa de troco.';$('changeChoice').focus();return}
+      if(choice==='yes'&&(!/^\d{1,7}(?:[.,]\d{1,2})?$/.test(raw)||Math.round(Number(raw.replace(',','.'))*100)<s.total)){
+        notice.textContent='O valor entregue precisa cobrir o total de '+money(s.total)+'.';$('cashAmount').focus();return;
+      }
+      details.cashTenderedCents=choice==='yes'?Math.round(Number(raw.replace(',','.'))*100):0;
+    }
+    submit('confirm',result.review);
+  };$('edit').onclick=checkout;
 }
 function safePagBankUrl(value){
   try{
@@ -330,16 +345,17 @@ function safePagBankUrl(value){
     return url.protocol==='https:'&&hosts.includes(url.hostname)&&!url.username&&!url.password&&!url.port?url.href:'';
   }catch{return ''}
 }
-function done(text,paymentUrl='',paymentStatus=''){
+function done(text,paymentUrl='',paymentStatus='',practiceId=''){
   const href=safePagBankUrl(paymentUrl);
-  const paymentNote=href?'<p>Depois de pagar, aguarde a confirmação do PagBank.</p><a class="wide primary" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">Pagar agora pelo PagBank</a>':
+  const simulated=globalThis.orderPractice&&/^[a-f0-9-]{36}$/.test(practiceId);
+  const paymentNote=simulated?'<a class="wide primary" href="'+esc(globalThis.orderPractice.paymentLink(practiceId))+'" target="_blank" rel="noopener">Abrir pagamento simulado</a>':href?'<p>Depois de pagar, aguarde a confirmação do PagBank.</p><a class="wide primary" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">Pagar agora pelo PagBank</a>':
     paymentStatus==='needs_review'?'<p role="status">O pedido está salvo, mas o link não ficou pronto. Não refaça o pedido; a loja vai verificar o pagamento.</p>':'';
-  page('<section><h2>'+esc(text)+'</h2>'+paymentNote+'<p>Você pode fechar esta página. Acompanhe as atualizações pelo WhatsApp informado.</p></section>')
+  page('<section><h2>'+esc(text)+'</h2>'+paymentNote+'<p>Você pode fechar esta página. '+(globalThis.orderPractice?'Acompanhe as atualizações no painel de testes.':'Acompanhe as atualizações pelo WhatsApp informado.')+'</p></section>')
 }
 async function sendJob(action,data){
   const id=crypto.randomUUID();
   let result=await api('send',{action,id,data});
-  for(let n=0;result.waiting&&n<24;n++){await new Promise(r=>setTimeout(r,1800));result=await api('result',{id})}
+  for(let n=0;result.waiting&&n<24;n++){await new Promise(r=>setTimeout(r,globalThis.orderPractice?250:1800));result=await api('result',{id})}
   if(result.waiting)throw Error('A loja ainda não respondeu. Confira a conversa antes de tentar novamente.');
   if(result.error)throw Error(result.error);
   return result;
@@ -349,18 +365,21 @@ async function submit(action,reviewId){
   busy=true;view.inert=true;notice.textContent='Enviando o pedido ao Prensa…';window.scrollTo(0,0);
   try{
     let result=await sendJob(action,{...details,items,review:reviewId});
+    if(action==='quote'&&result.review&&details.payment==='Dinheiro'){
+      notice.textContent='Confira o total e informe se precisa de troco.';review(result);return;
+    }
     if(action==='quote'&&result.review){
       notice.textContent='Pedido enviado. Aguardando o aceite da equipe…';
       result=await sendJob('confirm',{...details,items,review:result.review});
     }
-    if(result.done)done(result.done,result.paymentUrl,result.paymentStatus);else if(result.error)throw Error(result.error);else throw Error('Não foi possível concluir o pedido. Volte à conversa do WhatsApp.');
+    if(result.done)done(result.done,result.paymentUrl,result.paymentStatus,result.practiceId);else if(result.error)throw Error(result.error);else throw Error('Não foi possível concluir o pedido. Volte à conversa do WhatsApp.');
   }catch(e){notice.textContent=e.message;if(e.message.includes('Fora da área')){const a=document.createElement('a');a.href='/api/rota';a.target='_blank';a.rel='noopener';a.textContent='Como chegar lá';notice.append(a)}}
   finally{busy=false;view.inert=false}
 }
 // Preview uses only the public demonstration menu. It never opens an order session.
 async function sampleMenu(){
   const html=await (await fetch('/',{cache:'no-store'})).text();
-  const match=html.match(/const menuSeed=(\[[\s\S]*?\]);let menu=/);
+  const match=html.match(/const menuSeed=(\[[\s\S]*?\]);/);
   if(!match)throw Error('Prévia indisponível. Abra o link da conversa.');
   const products=JSON.parse(match[1]).filter(p=>p.active).map(p=>({...p,priceCents:Math.round(p.price*100),
     additions:p.additions.split(';').filter(Boolean).map(a=>{const [name,price]=a.split('|');return {name,cents:Math.round(Number(price)*100)}}),
@@ -371,10 +390,11 @@ async function start(){
   if(!preview&&!/^[a-f0-9-]{36}$/.test(key)){notice.textContent='Peça o link do cardápio na conversa do WhatsApp.';return}
   try{
     catalog=preview?await sampleMenu():await api('read');
-    if(catalog.done)return done(catalog.done.done,catalog.done.paymentUrl,catalog.done.paymentStatus);
+    if(catalog.done)return done(catalog.done.done,catalog.done.paymentUrl,catalog.done.paymentStatus,catalog.done.practiceId);
     items=catalog.items;
     details={channel:catalog.channel||'Delivery',payment:catalog.onlinePaymentAvailable?'Online':['Pix','Dinheiro','Crédito','Débito'].includes(catalog.payment)?catalog.payment:'Pix'};
-    if(preview)$('status').textContent='Prévia';
+    if(globalThis.orderPractice)$('status').textContent='Simulação local';
+    else if(preview)$('status').textContent='Prévia';
     window.addEventListener('scroll',trackCategory,{passive:true});
     document.addEventListener('error',e=>{if(e.target.matches?.('.tile img'))e.target.remove()},true);
     browse();
