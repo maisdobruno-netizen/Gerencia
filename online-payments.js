@@ -26,6 +26,7 @@ function announceOnlinePaymentFailure(order) {
   if(!order||order.onlineFailureAnnounced||confirmedChatOrderId!==order.id)return false;
   order.onlineFailureAnnounced=true;
   say('IA Prensa','Não consegui abrir o pagamento agora. Seu pedido está salvo e não foi enviado para a produção. Toque abaixo para tentar novamente. Se o problema continuar, não refaça o pedido.', 'payment');
+  window.whatsappAttention?.('O pagamento online falhou. O pedido está salvo, mas precisa de conferência antes de seguir.');
   if(chat.at(-1))chat.at(-1).paymentRetryOrderId=order.id;
   return true;
 }
