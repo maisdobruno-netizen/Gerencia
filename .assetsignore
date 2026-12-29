@@ -17,6 +17,7 @@
 
 !app-theme.css
 !customer-ui.js
+!supabase-store.js
 
 !robozeenho-logo.png
 !robozeenho-icon.png
