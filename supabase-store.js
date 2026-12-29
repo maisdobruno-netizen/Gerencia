@@ -3,6 +3,7 @@
   'use strict';
   const SUPABASE_URL='https://exxelgvorordzjkjgvfu.supabase.co';
   const SUPABASE_KEY='sb_publishable_5L45aN17CovYY2J_Rvfa-Q_QWc_BSnx';
+  const TEMP_LOCAL_DEMO_MODE=true;
   const SESSION_KEY='robo-supabase-session-v1';
   const RECOVERY_SESSION_KEY='robo-supabase-recovery-access-v1';
   const BACKUP_KEY='robo-supabase-local-backup-v1';
@@ -20,7 +21,7 @@
   const originalRemove=Storage.prototype.removeItem;
   const revisions=new Map(),pending=new Map(),timers=new Map();
   let session=null,user=null,restaurantId='',role='',restaurantName='Prensa Americana';
-  let ready=false,starting=false,blocked=false,pollTimer=0,lastError='';
+  let ready=false,starting=false,blocked=false,localOnly=false,pollTimer=0,lastError='';
   const gate=()=>document.getElementById('supabase-auth-gate');
   const statusNode=()=>document.getElementById('supabase-sync-status');
   const inScope=key=>stateKeys.has(String(key));
@@ -180,6 +181,7 @@
     revisions.set(key,Number(row.revision));return row;
   }
   function enqueue(key,value){
+    if(localOnly)return;
     pending.set(key,value);clearTimeout(timers.get(key));timers.set(key,setTimeout(()=>flushKey(key),280));
   }
   async function flushKey(key){
@@ -220,7 +222,7 @@
     }
   }
   async function poll(){
-    if(!ready||blocked||document.hidden)return;
+    if(localOnly||!ready||blocked||document.hidden)return;
     try{
       const rows=await request('/rest/v1/restaurant_state?select=state_key,revision&restaurant_id=eq.'+encodeURIComponent(restaurantId),{method:'GET'},session.access_token);
       const changed=rows.some(row=>Number(row.revision)>(revisions.get(row.state_key)||0));
@@ -230,6 +232,13 @@
   async function start(){
     if(starting)return false;starting=true;
     try{
+      if(TEMP_LOCAL_DEMO_MODE){
+        session=null;user=null;restaurantId='';role='';localOnly=true;ready=true;blocked=false;
+        const box=gate();if(box){box.hidden=true;box.textContent='';}
+        document.documentElement.classList.remove('auth-locked');
+        status('Modo de teste local: dados e alterações ficam apenas neste navegador; não sincronizam com o Supabase.','info');
+        return true;
+      }
       if(preparePasswordRecovery()){
         if(recoveryAccessToken)setGateMode('reset');
         else{setGateMode('login');gateMessage(recoveryLinkError||'Não foi possível validar o link. Solicite uma nova recuperação de senha.');}
@@ -250,10 +259,12 @@
     }finally{starting=false;}
   }
   async function reloadCloud(){
+    if(localOnly){status('Modo local ativo: os dados não estão sincronizados com o Supabase.','info');return;}
     blocked=false;pending.clear();for(const timer of timers.values())clearTimeout(timer);timers.clear();
     try{await syncState();location.reload();}catch(error){blocked=true;status('Falha ao atualizar: '+error.message,'error','window.roboStore.reloadCloud()');}
   }
   async function signOut(){
+    if(localOnly){status('O modo local continua ativo neste navegador.','info');return;}
     try{if(session?.access_token)await request('/auth/v1/logout',{method:'POST'},session.access_token);}catch{}
     rawRemove(SESSION_KEY);session=null;user=null;restaurantId='';role='';ready=false;location.reload();
   }
