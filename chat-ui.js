@@ -753,7 +753,10 @@ function splitOrderOffers(reply){
   while((match=pattern.exec(text))){
     const before=text.slice(cursor,match.index).trim();
     if(before)parts.push(before);
-    if(match[0].trim())parts.push(match[0].trim());
+    const offer=deliveryText(match[0]);
+    if(/\b(?:bebida|bebidas)\b/.test(offer))parts.push('Deseja adicionar bebida ao pedido?');
+    else if(/\b(?:sobremesa|sobremesas|doce|doces)\b/.test(offer))parts.push('Deseja adicionar sobremesa ao pedido?');
+    else parts.push(match[0].trim());
     cursor=pattern.lastIndex;
   }
   const after=text.slice(cursor).trim();
@@ -802,7 +805,8 @@ function addChatAccompaniment(productId){
     basket=appendManualItem(basket,{productId:product.id,quantity:1,adds:[],removes:[]});
     clearReview();
     say('Cliente',product.name);
-    say('IA Prensa','Adicionei '+product.name+' ao pedido. Quer alguma bebida? Se sim, me diga qual e quantas unidades.');
+    say('IA Prensa','Adicionei '+product.name+' ao pedido.');
+    say('IA Prensa','Deseja adicionar bebida ao pedido?');
     refreshChat();
   }catch(error){say('Sistema',error.message);refreshChat();}
 }
