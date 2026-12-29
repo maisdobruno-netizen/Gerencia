@@ -6,7 +6,7 @@ import {createHash,webcrypto} from 'node:crypto';
 import {test} from 'node:test';
 import {createContext,runInContext} from 'node:vm';
 import worker,{AIQuota,PagBankCheckout} from './worker.mjs';
-import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTurn} from './order-ai.mjs';
+import {validateCatalog,validateCart,interpret,applyDecision,createReply,knownTurn,declineOffer} from './order-ai.mjs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const workflow=readFileSync(new URL('./order-workflow.js',import.meta.url),'utf8');
 const returnCoupons=readFileSync(new URL('./return-coupons.js',import.meta.url),'utf8');
@@ -718,6 +718,63 @@ test('inactive regulars get one recovery coupon after missing their usual interv
   app.run('processReturnCoupons()');
   assert.deepEqual(app.get('orders.filter(order=>order.reactivationCoupon).map(order=>order.customer)'),['Semanal','Quinzenal']);
   assert.equal(app.run("orders.find(order=>order.customer==='Semanal'&&order.reactivationCoupon).reactivationCoupon.code"),code);
+});
+
+test('validated item changes clear an old availability doubt and reply from the updated cart',()=>{
+  const unavailableContext=context({message:'Quero uma pizza de calabresa grande'});
+  const unavailable=applyDecision(dec({intent:'clarify',question:'availability'}),unavailableContext);
+  assert.match(createReply(unavailable,unavailableContext),/Não encontrei essa opção/);
+  const validContext=context({message:'manda um classic pra mim ae, pfv',question:'availability'});
+  const valid=applyDecision(dec({intent:'change',ops:[add(1)],focusIds:[1]}),validContext);
+  assert.equal(valid.question,'');
+  assert.equal(valid.cart[0].name,'Classic Burger');
+  assert.match(createReply(valid,validContext),/Pedido atualizado:[\s\S]*Classic Burger[\s\S]*Subtotal dos itens: R\$ 26,90/);
+  assert.doesNotMatch(createReply(valid,validContext),/Não encontrei/);
+  const replacement=applyDecision(dec({intent:'change',ops:[{type:'replace',index:0,productId:2,quantity:1,adds:[],removes:[]}],channel:'Balcão'}),context({message:'Troca por Bacon Burger e é pra retirada',question:'availability',cart:[add(1)]}));
+  const reply=createReply(replacement,context({message:'Troca por Bacon Burger e é pra retirada',question:'availability',cart:[add(1)]}));
+  assert.equal(replacement.question,'');
+  assert.equal(replacement.cart[0].name,'Bacon Burger');
+  assert.match(reply,/Bacon Burger/);assert.match(reply,/retirada|total/i);assert.doesNotMatch(reply,/Não encontrei/);
+});
+
+test('compound ingredient removal and extra are recorded together on one item',()=>{
+  const menuWithOptions=validateCatalog(menu.map(product=>product.id===1?{...product,removals:['Cebola'],additions:[{name:'Bacon extra',cents:600}]}:product));
+  const cart=validateCart([add(1)],menuWithOptions);
+  const c=interpret({message:'Tira a cebola e coloca bacon extra',menu:menuWithOptions,cart,channel:'Balcão'},menuWithOptions,cart);
+  const result=knownTurn(c);
+  assert.deepEqual(result.cart[0].removes,['Cebola']);
+  assert.deepEqual(result.cart[0].adds.map(option=>option.name),['Bacon extra']);
+  assert.match(result.reply,/Classic Burger \+ Bacon extra sem Cebola/);
+  assert.match(result.reply,/Total atual: R\$ 32,90/);
+});
+
+test('total and catalog price are both answered when asked together',()=>{
+  const cart=validateCart([add(1)],menu);
+  const c=context({message:'Quanto ficou tudo até agora? E quanto custa o Classic Burger?',cart,channel:'Balcão'});
+  const result=knownTurn(c);
+  assert.equal(result.intent,'price');
+  assert.match(result.reply,/Total atual: R\$ 26,90/);
+  assert.match(result.reply,/Classic Burger — R\$ 26,90/);
+});
+
+test('declined side and drink offers stay remembered after a quantity correction',()=>{
+  const cart=validateCart([add(1,2)],menu);
+  const declined=declineOffer(context({message:'Não, obrigado',cart,history:[{role:'atendente',text:'Quer batata frita como acompanhamento?'}]}));
+  assert.ok(declined.declinedOffers.includes('side'));
+  const correctionContext=context({message:'Na verdade deixa só 1 Classic Burger mesmo, e sem bebida',cart:declined.cart,declinedOffers:declined.declinedOffers});
+  const corrected=applyDecision(dec({intent:'change',ops:[{type:'replace',index:0,quantity:1}],focusIds:[1]}),correctionContext);
+  corrected.reply=createReply(corrected,correctionContext);
+  assert.equal(corrected.cart[0].quantity,1);
+  assert.ok(corrected.declinedOffers.includes('side'));
+  assert.ok(corrected.declinedOffers.includes('drink'));
+  assert.doesNotMatch(corrected.reply,/batata frita|alguma bebida/i);
+});
+
+test('delivery payment prompt is held until the frontend verifies address and freight',()=>{
+  const source=readFileSync(new URL('./chat-ui.js',import.meta.url),'utf8');
+  assert.match(source,/result\.next==='payment'&&channel==='Delivery'[\s\S]*fetchDeliveryArea\(address,cep\)/);
+  assert.match(source,/area\?\.status==='inside'&&freight!==null[\s\S]*total atual com entrega[\s\S]*Qual será a forma de pagamento/);
+  assert.match(source,/Ainda preciso validar o endereço e calcular o frete antes de pedir a forma de pagamento/);
 });
 
 test('a valid post-delivery coupon defers recovery until it expires',()=>{
@@ -1721,3 +1778,4 @@ test('WhatsApp price leaders adapt to product names and preserve the actual cata
   assert.ok(lines.includes('• Bebidas (R$)'));
   assert.match(globalThis.prensaMenuText([{...products[0],priceCents:989}],true),/X-Burger -+ 9,89/);
 });
+
