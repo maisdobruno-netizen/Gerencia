@@ -11,7 +11,7 @@ function customerProfile(phone){
   const saved=readCustomers()[key]||{};
   const last=entries.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];
   const addresses=[...new Set([...(saved.addresses||[]),...entries.filter(o=>o.address).map(o=>[o.address,o.cep].filter(Boolean).join(' · '))])];
-  const purchases=entries.filter(o=>o.stage===5&&!o.cancelledAt&&(o.channel!=='Mesa'||o.tableClosedAt));
+  const purchases=entries.filter(o=>o.stage===5&&!o.cancelledAt);
   const total=purchases.reduce((s,o)=>s+(Number.isFinite(o.total)?Math.round(o.total*100):0),0);
   const favorites=new Map();
   for(const order of purchases)for(const item of order.items||[])favorites.set(item.name,(favorites.get(item.name)||0)+(item.quantity||1));
@@ -150,3 +150,4 @@ function changeCustomerDDD(original,key){
   if(typeof chatCustomerPhones!=='undefined')chatCustomerPhones=contacts;
   if(typeof coupons!=='undefined')coupons=moved;
 }
+
