@@ -10,11 +10,13 @@ function paymentFeeCents(channel,payment) {
 
 function paymentLabel(channel,payment) {
   if(payment==='Online') return 'Online via PagBank';
+  if(channel==='Balcão'&&payment==='Na loja') return 'Pagamento na loja';
   if(channel==='Delivery' && payment==='Dinheiro') return 'Dinheiro na entrega';
   return needsCardReader(channel,payment) ? payment+' na entrega' : payment;
 }
 
 function paymentOptions(channel,selected,placeholder=false,online=false) {
+  if(channel==='Balcão')return '<option value="Na loja" selected>Pagamento na loja · escolhido ao retirar</option>';
   const methods=placeholder ? ['','Pix','Crédito','Débito','Dinheiro'] : ['Pix','Crédito','Débito','Dinheiro'];
   if(selected==='Cartão') methods.push(selected);
   if(online) methods.unshift('Online');
