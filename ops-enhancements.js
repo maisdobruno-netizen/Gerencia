@@ -7,6 +7,7 @@
   const safeWrite=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
   const minutesSince=value=>Number.isFinite(value)?Math.max(0,Math.floor((Date.now()-value)/60000)):0;
   const when=value=>Number.isFinite(value)?new Date(value).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'—';
+  const phoneLabel=value=>{const digits=String(value||'').replace(/\D/g,'');return digits.length>=10?'('+digits.slice(0,2)+') '+digits.slice(2,-4)+'-'+digits.slice(-4):(value||'Não informado')};
   const displayStages=['Novos','Novos','Em preparo','Pronto para entrega','Em entrega','Finalizados'];
   stages.splice(0,stages.length,...displayStages);
   window.money=moneyPt;
@@ -115,7 +116,7 @@
     const lanes=[...grid.children].filter(item=>item.tagName==='SECTION');
     const existing=$('.ops-mobile-lanes');existing?.remove();
     lanes.forEach((lane,index)=>lane.dataset.laneIndex=String(index));
-    const counts=lanes.map(lane=>lane.querySelectorAll('[data-kanban-order]:not([hidden])').length);
+    const counts=stageNames.map((_,index)=>orders.filter(order=>!order.cancelledAt&&(index===0?order.stage<=1:order.stage===index+1)).length);
     const root=document.createElement('div');root.className='ops-mobile-lanes';root.setAttribute('role','tablist');root.setAttribute('aria-label','Etapas do pedido');
     root.innerHTML=stageNames.map((name,index)=>'<button type="button" role="tab" data-lane="'+index+'" aria-selected="'+(index===activeLane)+'"><span>'+name+'</span><b>'+counts[index]+'</b></button>').join('');
     root.querySelectorAll('[data-lane]').forEach(button=>button.onclick=()=>selectLane(Number(button.dataset.lane)));
@@ -153,6 +154,7 @@
   function enhanceBoard(){
     const workspace=$('.order-workspace');if(!workspace)return;
     attentionChips();mobileLaneTabs();sortLaneCards();
+    const reopen=$('.board-chat-reopen');if(reopen){const unread=Array.isArray(demoContacts)?demoContacts.filter(contact=>contact.unread).length:0;reopen.innerHTML='‹ WhatsApp'+(unread?' <b class="ops-nav-badge">'+unread+'</b>':'')}
     const status=$('#kanbanSalonStatus');if(status){const label=document.createElement('span');label.id='kanbanSalonStatus';label.className='ops-status-pill';label.setAttribute('role','status');label.textContent=salonSyncLabel();status.replaceWith(label)}
     document.querySelectorAll('.auto-accept').forEach(label=>{
       const input=$('input',label),count=pendingOrders().length;
@@ -205,7 +207,7 @@
   window.cashView=function(...args){const result=baseCashView.apply(this,args),cash=readCash();if(cash?.status!=='open')return result;
     const sales=cashSales(cash),totals={Pix:0,Cartão:0,Dinheiro:0};sales.forEach(order=>{const pay=String(order.payment||'').toLowerCase(),key=pay==='pix'?'Pix':pay==='dinheiro'||pay==='cash'?'Dinheiro':['cartao','crédito','credito','débito','debito'].some(word=>pay.includes(word))?'Cartão':'';if(key)totals[key]+=Math.round((Number(order.total)||0)*100)});
     const expected=cashExpectedCents(cash),open=orders.filter(order=>order.stage<5&&!order.cancelledAt&&localBusinessDate(order.createdAt||Date.now())===cash.businessDate);
-    const panel=$('.cash-panel');if(panel){const form=panel.querySelector('form:last-child');if(form){const summary=document.createElement('section');summary.className='ops-cash-review';summary.innerHTML='<h3>Fechamento por pagamento</h3><p><span>Pix</span><b>'+moneyPt(totals.Pix/100)+'</b></p><p><span>Cartão</span><b>'+moneyPt(totals['Cartão']/100)+'</b></p><p><span>Dinheiro</span><b>'+moneyPt(totals.Dinheiro/100)+'</b></p><p><span>Dinheiro esperado</span><b>'+moneyPt(expected/100)+'</b></p><div class="ops-cash-open">'+(open.length?'<b>'+open.length+' pedido(s) ainda em aberto</b><span>Ficarão fora deste caixa. O fechamento continua disponível.</span>':'Nenhum pedido em aberto.')+'</div>';form.before(summary)}}
+    const panel=$('.cash-panel');if(panel){const form=panel.querySelector('form:last-child');if(form){const summary=document.createElement('section');summary.className='ops-cash-review';summary.innerHTML='<h3>Fechamento por pagamento</h3><p><span>Pix</span><b>'+moneyPt(totals.Pix/100)+'</b></p><p><span>Cartão</span><b>'+moneyPt(totals['Cartão']/100)+'</b></p><p><span>Dinheiro</span><b>'+moneyPt(totals.Dinheiro/100)+'</b></p><p><span>Dinheiro esperado</span><b>'+moneyPt(expected/100)+'</b></p><p><span>Divergência com o valor contado</span><b id="opsCashDiff">Informe o valor contado</b></p><div class="ops-cash-open">'+(open.length?'<b>'+open.length+' pedido(s) ainda em aberto</b><span>Ficarão fora deste caixa. O fechamento continua disponível.</span>':'Nenhum pedido em aberto.')+'</div>';form.before(summary);const counted=form.elements.counted;counted?.addEventListener('input',()=>{const cents=Math.round((Number(String(counted.value).replace(',','.'))||0)*100)-expected;$('#opsCashDiff').textContent=moneyPt(cents/100)})}}
     return result};
   const baseCloseCash=window.closeCash;
   window.closeCash=function(form,...args){const c=readCash(),open=c?orders.filter(order=>order.stage<5&&!order.cancelledAt&&localBusinessDate(order.createdAt||Date.now())===c.businessDate):[];if(open.length&&!confirm('Há '+open.length+' pedido(s) ainda em aberto. Eles ficarão fora deste caixa. Deseja continuar com o fechamento?'))return;return baseCloseCash.call(this,form,...args)};
@@ -281,7 +283,7 @@
   const baseRender=window.render;
   let rendering=false,lastRoute='';
   window.render=function(...args){
-    if(rendering)return baseRender.apply(this,args);rendering=true;
+    if(rendering)return baseRender.apply(this,args);rendering=true;if(tab==='Pedidos'&&window.matchMedia('(max-width: 900px)').matches)boardChatOpen=false;
     try{
       const result=baseRender.apply(this,args);const title=$('#screenTitle');if(title)title.textContent='Robozeenho';
       if(tab==='KDS')renderKds();else if(tab==='Expedição')renderDispatch();else if(tab==='Pedidos')enhanceBoard();
@@ -308,6 +310,7 @@
   function initialize(){
     installResponsiveStyles();
     const target=byRoute.get(location.hash.replace(/^#\/?/,''));if(target)tab=target;
+    boardFinalOpen=true;boardNewOverride=true;
     lastRoute=tab;
     render();
     notificationPass();
