@@ -543,13 +543,16 @@ function chatReview(){
   if(channel==='Delivery'&&deliveryFreight(address,cep)===null){
     const message='A faixa de distância desse endereço está sem valor na tabela de frete.';
     if(chat.at(-1)?.t!==message)say('Sistema',message);
+    window.whatsappAttention?.('O frete desse endereço não tem valor configurado. Confirme o total com o cliente.');
     refreshChat();return;
   }
   if(payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken)){
-    say('Sistema','O pagamento on-line depende da configuração de teste do PagBank.');refreshChat();return;
+    say('Sistema','O pagamento on-line depende da configuração de teste do PagBank.');
+    window.whatsappAttention?.('O cliente escolheu pagamento online, mas o PagBank não está disponível. Ajude a escolher como continuar.');
+    refreshChat();return;
   }
   let quote;
-  try{basket=validateLocalCart(basket);quote=chatQuote(basket,true);pendingFingerprint=fingerprint(basket,quote);}catch(e){alert(e.message);return;}
+  try{basket=validateLocalCart(basket);quote=chatQuote(basket,true);pendingFingerprint=fingerprint(basket,quote);}catch(e){say('Sistema','Não foi possível validar o pedido: '+e.message);window.whatsappAttention?.('Não foi possível validar o pedido para continuar. Ajude o cliente a revisar os dados.');refreshChat();return;}
   checkout=true;pending=true;pendingCancel=false;pendingReviewId=crypto.randomUUID();
   const itemLabels=basket.map(item=>item.quantity+'× '+item.name+item.adds.map(add=>' + '+add.name).join('')+item.removes.map(remove=>' SEM '+remove).join(''));
   const labelWidth=Math.max(18,...itemLabels.map(label=>label.length))+2;
@@ -627,7 +630,7 @@ function finishChatOrder(phoneOverride,siteOrder=false){
   let order;
   try{
     order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
-  }catch(error){say('Sistema',error.message);refreshChat();return}
+  }catch(error){say('Sistema',error.message);window.whatsappAttention?.('O pedido não pôde ser finalizado por um erro ao salvar. Confira a conversa antes de pedir uma nova tentativa.');refreshChat();return}
   const {id}=order,online=order.payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
@@ -847,7 +850,7 @@ async function answerCoverage(t,pin){
     if(validCep(code))chat.at(-1).coverageCep=code;
     if(!code&&/\d/.test(raw))chat.at(-1).coverageStreet=raw;
   }catch{
-    if(epoch===aiEpoch)say('IA Prensa','Não consegui consultar o endereço agora. Pode marcar o ponto no mapa ou chamar um atendente?','coverage');
+    if(epoch===aiEpoch){say('IA Prensa','Não consegui consultar o endereço agora. Pode marcar o ponto no mapa ou chamar um atendente?','coverage');window.whatsappAttention?.('Não foi possível consultar o endereço e o frete. Ajude o cliente a concluir essa etapa.');}
   }finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
 }
 
@@ -871,7 +874,7 @@ async function chatSend(message,source='text'){
     say('Cliente',t);
     if(/(?:reclama|pedido errado|veio errado|faltou|faltando|não chegou|nao chegou|não recebi|nao recebi|quero reclamar)/i.test(t)){
       setCouponComplaint(confirmedChatOrderId,true);
-      if(!human)toggleHuman();
+      if(!human){toggleHuman();window.whatsappAttention?.('O cliente informou um problema no pedido e precisa de ajuda da equipe.');}
       say('Sistema','Reclamação sinalizada para a equipe. Ofertas automáticas suspensas até a resolução.');
       refreshChat();return;
     }
@@ -960,7 +963,7 @@ async function chatSend(message,source='text'){
     applyChatReturnCoupon(couponMatch[1]);
     return;
   }
-  if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){alert('Conecte o Workers AI para testar o atendimento inteligente.');return;}
+  if(!human&&!pending&&!pendingCancel&&!(aiStatus?.authenticated&&aiToken)){window.whatsappAttention?.('A IA não está conectada. O cliente não consegue continuar o atendimento automático.');return;}
   if(e)e.value='';
   say('Cliente',t);
   if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
@@ -990,7 +993,7 @@ async function chatSend(message,source='text'){
     if(channel==='Balcão'&&result.next==='payment'){result.next='review';result.reply='';}
     else if(channel==='Balcão'&&result.reply&&/forma de pagamento|forma de pagar|como vai pagar|qual.*pagamento/i.test(result.reply))result.reply='Você escolhe a forma de pagamento quando chegar à loja.';
     if(Array.isArray(result.declinedOffers))declinedOffers=result.declinedOffers.filter(stage=>['side','drink','dessert'].includes(stage));
-    if(result.next==='human'){human=true;}
+    if(result.next==='human'){human=true;window.whatsappAttention?.('Um cliente pediu para falar com um atendente. Abra a conversa para assumir o atendimento.');}
     if(result.next==='cancel')pendingCancel=true;
     let deliveryReply=null,deliveryCard='';
     if(result.next==='payment'&&channel==='Delivery'){
@@ -1028,6 +1031,7 @@ async function chatSend(message,source='text'){
     if(epoch!==aiEpoch)return;
     aiError=err.name==='AbortError'?'A resposta demorou demais. Tente novamente.':err.message;
     say('Sistema',aiError+' Nenhum pedido foi confirmado.');
+    window.whatsappAttention?.('O atendimento automático não conseguiu concluir esta etapa. Abra a conversa para ajudar o cliente.');
   }finally{
     if(epoch===aiEpoch){aiBusy=false;refreshChat();}
   }
