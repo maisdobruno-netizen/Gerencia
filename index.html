@@ -719,7 +719,26 @@ function posView(){
   refreshPosTotals();
 }
 
-let printJobs=[];try{printJobs=JSON.parse(localStorage.getItem('gerencia-print-v1')||'[]')}catch{};let stationMap={Lanches:'Chapa',Acompanhamentos:'Produção',Bebidas:'Bar',Sobremesas:'Produção'};try{stationMap=JSON.parse(localStorage.getItem('gerencia-stations-v2')||'null')||stationMap}catch{};function printSave(){localStorage.setItem('gerencia-print-v1',JSON.stringify(printJobs))}function queuePrint(o){if(o.stage!==2||!o.items?.length)return;const groups={};for(const item of o.items){const station=stationMap[itemCategory(item)]||'Produção';(groups[station]??=[]).push(item);if(station==='Chapa')(groups['Produção']??=[]).push(item)}groups['Caixa']=o.items.slice();if(o.channel==='Delivery')groups['Delivery']=o.items.slice();for(const [station,items] of Object.entries(groups)){if(!printJobs.some(j=>j.orderId===o.id&&j.station===station&&!j.drinkUpdate))printJobs.push({id:nextPrintJobId(),orderId:o.id,station,items,channel:o.channel,table:o.table||'',address:o.address||'',cep:o.cep||'',deliveryNotes:o.deliveryNotes||'',payment:o.payment||'',paymentFeeCents:o.paymentFeeCents||0,freightCents:o.freightCents||0,freightDiscountCents:o.freightDiscountCents||0,couponCode:o.couponCode||'',total:o.total||0,status:'Pendente',created:Date.now()})}printSave()}function drinkTicketHeader(job){
+let printJobs=[];try{printJobs=JSON.parse(localStorage.getItem('gerencia-print-v1')||'[]')}catch{};let stationMap={Lanches:'Chapa',Acompanhamentos:'Produção',Bebidas:'Bar',Sobremesas:'Produção'};try{stationMap=JSON.parse(localStorage.getItem('gerencia-stations-v2')||'null')||stationMap}catch{};function printSave(){localStorage.setItem('gerencia-print-v1',JSON.stringify(printJobs))}function queuePrint(o){
+  if(o.stage!==2||!o.items?.length)return;
+  const food=o.items.filter(item=>['Lanches','Acompanhamentos'].includes(itemCategory(item)));
+  const bar=o.items.filter(item=>['Bebidas','Sobremesas'].includes(itemCategory(item)));
+  const groups={
+    'Chapa':food,
+    'Produção':food,
+    'Bar':o.channel==='Mesa'?bar:[],
+    'Caixa':o.channel==='Mesa'?o.items.slice():[],
+    'Delivery':o.channel==='Delivery'?o.items.slice():[]
+  };
+  for(const [station,items] of Object.entries(groups)){
+    if(!items.length)continue;
+    if(!printJobs.some(j=>j.orderId===o.id&&j.station===station&&!j.drinkUpdate)){
+      printJobs.push({id:nextPrintJobId(),orderId:o.id,station,items,channel:o.channel,table:o.table||'',address:o.address||'',cep:o.cep||'',deliveryNotes:o.deliveryNotes||'',payment:o.payment||'',paymentFeeCents:o.paymentFeeCents||0,freightCents:o.freightCents||0,freightDiscountCents:o.freightDiscountCents||0,couponCode:o.couponCode||'',total:o.total||0,status:'Pendente',created:Date.now()});
+    }
+  }
+  printSave();
+}
+function drinkTicketHeader(job){
   if(!job.drinkUpdate)return '';
   const previous=job.beforeDrinks.map(item=>item.quantity+'× '+esc(item.name)).join('<br>')||'Sem bebidas';
   return '<h2>Ajuste de bebidas</h2><p>Antes:<br>'+previous+'</p><p>Agora:</p>'+(job.items.length?'':'<p>Sem bebidas</p>');
@@ -731,7 +750,26 @@ function ticketCharges(job){
   if(job.paymentFeeCents)lines.push('Maquininha na entrega: '+money(job.paymentFeeCents/100));
   return lines.length?'<br>'+lines.join('<br>'):'';
 }
-function printTicket(id){const j=printJobs.find(x=>x.id===id);if(!j)return;const w=window.open('','_blank','width=420,height=600');if(!w){alert('Permita a abertura da janela de impressão.');return}w.document.write('<html><head><title>Comanda '+j.orderId+'</title><style>body{font:15px monospace;width:72mm;margin:4mm}h1{font-size:24px}hr{border:0;border-top:1px dashed black}p{white-space:pre-wrap}</style></head><body><h1>#'+esc(j.salonNumber||j.orderId)+' · '+esc(j.station)+'</h1><p>'+esc(j.channel)+' '+esc(j.table)+'</p>'+(j.station==='Delivery'?'<p>Endereço: '+esc(j.address)+(j.cep?'<br>CEP: '+esc(j.cep):'')+(j.deliveryNotes?'<br><b>OBS. MOTOBOY: '+esc(j.deliveryNotes)+'</b>':'')+'</p>':'')+(['Caixa','Delivery'].includes(j.station)?'<p>Pagamento: '+esc(paymentLabel(j.channel,j.payment))+' · '+money(j.total||0)+ticketCharges(j)+'</p>':'')+'<hr>'+drinkTicketHeader(j)+j.items.map(x=>'<p><b>'+(x.quantity||1)+'× '+esc(x.name)+'</b>'+x.adds.map(a=>'<br><b>+ '+esc(a.name)+'</b>').join('')+x.removes.map(a=>'<br><b>!!! SEM '+esc(a)+'</b>').join('')+(x.notes?'<br><b>OBS: '+esc(x.notes)+'</b>':'')+'</p><hr>').join('')+'</body></html>');w.document.close();w.focus();w.print();j.status='Enviada ao diálogo';printSave();render()}function printView(){screen.innerHTML='<h2>Impressão por estação</h2><div class="notice">Demonstração: impressão pelo navegador. Confirme a saída física manualmente.</div><article><h3>Distribuição de categorias</h3>'+[...new Set(menu.map(p=>p.category))].map(c=>'<label>'+esc(c)+' <select data-category="'+esc(c)+'" onchange="stationMap[this.dataset.category]=this.value;localStorage.setItem(\'gerencia-stations-v2\',JSON.stringify(stationMap))">'+['Chapa','Produção','Bar'].map(s=>'<option '+(stationMap[c]===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label>').join('')+'</article><div class="menu-grid">'+printJobs.slice().reverse().map(j=>'<article><h3>#'+j.orderId+' · '+esc(j.station)+'</h3><small>'+esc(j.status)+'</small>'+(['Caixa','Delivery'].includes(j.station)&&ticketCharges(j)?'<p>'+esc(paymentLabel(j.channel,j.payment))+' · '+money(j.total)+ticketCharges(j)+'</p>':'')+drinkTicketHeader(j)+j.items.map(x=>'<p>'+(x.quantity||1)+'× '+esc(x.name)+x.adds.map(a=>'<br>+ '+esc(a.name)).join('')+x.removes.map(a=>'<br><b style="color:#b91c1c">SEM '+esc(a)+'</b>').join('')+'</p>').join('')+'<button class="primary" onclick="printTicket('+j.id+')">Imprimir / reimprimir</button><button onclick="printJobs.find(j=>j.id==='+j.id+').status=\'Impressão confirmada\';printSave();render()">Confirmar impressão física</button></article>').join('')+'</div>'}
+function printTicket(id){const j=printJobs.find(x=>x.id===id);if(!j)return;const w=window.open('','_blank','width=420,height=600');if(!w){alert('Permita a abertura da janela de impressão.');return}w.document.write('<html><head><title>Comanda '+j.orderId+'</title><style>body{font:15px monospace;width:72mm;margin:4mm}h1{font-size:24px}hr{border:0;border-top:1px dashed black}p{white-space:pre-wrap}</style></head><body><h1>#'+esc(j.salonNumber||j.orderId)+' · '+esc(j.station)+'</h1><p>'+esc(j.channel)+' '+esc(j.table)+'</p>'+(j.station==='Delivery'?'<p>Endereço: '+esc(j.address)+(j.cep?'<br>CEP: '+esc(j.cep):'')+(j.deliveryNotes?'<br><b>OBS. MOTOBOY: '+esc(j.deliveryNotes)+'</b>':'')+'</p>':'')+(['Caixa','Delivery'].includes(j.station)?'<p>Pagamento: '+esc(paymentLabel(j.channel,j.payment))+' · '+money(j.total||0)+ticketCharges(j)+'</p>':'')+'<hr>'+drinkTicketHeader(j)+j.items.map(x=>'<p><b>'+(x.quantity||1)+'× '+esc(x.name)+'</b>'+x.adds.map(a=>'<br><b>+ '+esc(a.name)+'</b>').join('')+x.removes.map(a=>'<br><b>!!! SEM '+esc(a)+'</b>').join('')+(x.notes?'<br><b>OBS: '+esc(x.notes)+'</b>':'')+'</p><hr>').join('')+'</body></html>');w.document.close();w.focus();w.print();j.status='Enviada ao diálogo';printSave();render()}function printTestAllStations(){
+  const w=window.open('','_blank','width=500,height=700');
+  if(!w){alert('Permita a abertura da janela para gerar o teste.');return;}
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Teste de impressão</title><style>@page{size:80mm auto;margin:0}body{margin:0}.test{height:72mm;display:grid;place-items:center;font:900 48pt Arial,sans-serif;page-break-after:always}.test:last-child{page-break-after:auto}</style></head><body>'+Array.from({length:5},()=>'<div class="test">TESTE</div>').join('')+'</body></html>');
+  w.document.close();w.focus();w.print();
+}
+function printerStationCards(){
+  const stations=[
+    ['Chapa','Lanches e batatas'],
+    ['Produção','Lanches e batatas'],
+    ['Delivery','Comanda completa de entrega'],
+    ['Bar','Bebidas e sobremesas das mesas'],
+    ['Caixa','Fechamento de mesa e conferência']
+  ];
+  return '<div class="menu-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:16px 0">'+stations.map(([name,role])=>'<article style="min-height:145px"><div style="font-size:42px;line-height:1">🖨️</div><h3 style="margin:10px 0 4px">'+name+'</h3><p style="margin:0 0 12px;color:#64748b">'+role+'</p><b style="color:#b42318">● Não conectada</b><small style="display:block;margin-top:6px">Integração de rede não configurada</small></article>').join('')+'</div>';
+}
+function printView(){
+  screen.innerHTML='<h2>Impressão por estação</h2><div class="notice">As filas estão definidas por etapa. Neste ambiente, o navegador não detecta impressoras de rede nem confirma a conexão física.</div><article><h3>Impressoras</h3>'+printerStationCards()+'<button class="primary" type="button" onclick="printTestAllStations()">Teste de impressão · 5 folhas “TESTE”</button><p><small>O teste abre uma única janela de impressão do navegador com cinco folhas. Para enviar cada folha automaticamente à impressora correspondente e mostrar “Conectada”, falta configurar um agente local de impressão.</small></p></article><h3>Fila de impressão</h3><div class="menu-grid">'+printJobs.slice().reverse().map(j=>'<article><h3>#'+j.orderId+' · '+esc(j.station)+'</h3><small>'+esc(j.status)+'</small>'+(['Caixa','Delivery'].includes(j.station)&&ticketCharges(j)?'<p>'+esc(paymentLabel(j.channel,j.payment))+' · '+money(j.total)+ticketCharges(j)+'</p>':'')+drinkTicketHeader(j)+j.items.map(x=>'<p>'+(x.quantity||1)+'× '+esc(x.name)+x.adds.map(a=>'<br>+ '+esc(a.name)).join('')+x.removes.map(a=>'<br><b style="color:#b91c1c">SEM '+esc(a)+'</b>').join('')+'</p>').join('')+'<button class="primary" onclick="printTicket('+j.id+')">Imprimir / reimprimir</button><button onclick="printJobs.find(j=>j.id==='+j.id+').status=\'Impressão confirmada\';printSave();render()">Confirmar impressão física</button></article>').join('')+'</div>';
+}
+
 let kanbanQuery='',kanbanChannel='';
 function kanbanMatches(order){
   const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
