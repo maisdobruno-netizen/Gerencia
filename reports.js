@@ -1,9 +1,9 @@
 function reportsView(){
-  const all=orders.filter(o=>o.stage===5&&Number.isFinite(o.completedAt));
+  const all=orders.filter(o=>o.stage===5&&Number.isFinite(o.completedAt)&&!o.demoBatch&&!o.training&&!o.simulation);
   const now=new Date(),iso=d=>{const x=new Date(d);return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10)};
   const startOf=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
   const saved=window.reportFilters||{start:iso(new Date(startOf(now)-6*86400000)),end:iso(now),compare:true};window.reportFilters=saved;
-  const stamp=(s,end)=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],end?23:0,end?59:0,end?59:0).getTime()};
+  const stamp=(s,end)=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],end?23:0,end?59:0,end?59:0,end?999:0).getTime()};
   const start=stamp(saved.start,false),end=stamp(saved.end,true),span=end-start+1;
   const current=all.filter(o=>o.completedAt>=start&&o.completedAt<=end),previous=all.filter(o=>o.completedAt>=start-span&&o.completedAt<start);
   const cents=o=>Math.round((Number(o.total)||0)*100),sum=a=>a.reduce((s,o)=>s+cents(o),0),freight=a=>a.reduce((s,o)=>s+(Number(o.freightCents)||0),0),avg=a=>a.length?Math.round(sum(a)/a.length):0;

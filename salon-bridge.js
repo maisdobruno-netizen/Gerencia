@@ -64,9 +64,11 @@ function applySharedState(){
       const account=remote.accounts.find(a=>a.id===source.accountId);
       const payments=remote.payments.filter(p=>p.accountId===source.accountId);
       const paid=payments.reduce((sum,p)=>sum+p.amountCents,0);
+      const itemIds=new Set(source.items.map(item=>item.id));
+      const receipts=payments.flatMap(p=>{const cents=(p.allocations||[]).filter(a=>itemIds.has(a.itemId)).reduce((sum,a)=>sum+a.cents,0);return cents?[{id:p.id,method:p.method,cents,at:p.at}]:[];});
       const total=remote.orders.filter(o=>o.accountId===source.accountId).reduce((sum,o)=>sum+Math.round(o.total*100),0);
       Object.assign(local,{...source,id:internalId,salonOrderId:source.id,salonNumber:String(source.number),salonAccountId:source.accountId,
-        table:String(source.table),customer:source.customerPhone?source.customer:(account?.customer||'Mesa '+(account?.tables.join(' + ')||source.table)),payment:'Na mesa',paymentStatus:paid>=total?'paid':'pending',
+        table:String(source.table),customer:source.customerPhone?source.customer:(account?.customer||'Mesa '+(account?.tables.join(' + ')||source.table)),payment:'Na mesa',receipts,paymentStatus:paid>=total?'paid':'pending',
         tableClosedAt:account?.closedAt,items:source.items.map(item=>({...item,adds:item.adds.map(a=>({...a,name:a.name+(a.quantity>1?' ×'+a.quantity:'')}))}))});
       if(local.crmPhoneOverride)local.customerPhone=local.crmPhoneOverride;
       if(source.stage===2&&previousStage!==2)queuePrint(local);

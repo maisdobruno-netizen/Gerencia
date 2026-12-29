@@ -126,13 +126,15 @@ async function handleSiteJob(link,job){
       else updateOther({basket:items},text);
       return {done:'Carrinho atualizado. Volte à conversa para continuar.'};
     }
+    if(active?needsAttention:saved?.needsAttention)throw Error('A equipe precisa resolver a solicitação de atendimento antes de confirmar.');
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
     const selectedPayment=d.channel==='Balcão'?'Na loja':String(d.payment||'');
     if(!['Delivery','Balcão'].includes(d.channel)||d.channel==='Delivery'&&!['Pix','Dinheiro','Crédito','Débito','Online'].includes(selectedPayment))throw Error('Confira a modalidade e o pagamento.');
     if(selectedPayment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken))throw Error('O pagamento online está indisponível agora. Escolha Pix, dinheiro ou maquininha.');
     const whatsapp=normalizeSiteWhatsApp(d.whatsapp);
     if(!validSiteWhatsApp(whatsapp))throw Error('Informe um celular com DDD. Ex.: (19) 99999-9999.');
-    if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
+    const phoneKey=normalizeCustomerPhone(whatsapp);
+    if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===phoneKey))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
     const delivery=d.channel==='Delivery';
     const dest=delivery?String(d.address||'').trim():'',code=delivery?String(d.cep||'').replace(/\D/g,''):'';
     let area,freight=0;
@@ -150,7 +152,10 @@ async function handleSiteJob(link,job){
     const discount=returnCouponDiscount(codeCoupon,identity,d.channel,subtotal,freight);
     const notes=String(d.deliveryNotes||'').trim();
     if(notes.length>300)throw Error('A observação para o motoboy deve ter até 300 caracteres.');
-    const summary={items,channel:d.channel,payment:selectedPayment,whatsapp,address:dest,cep:code,deliveryNotes:notes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
+    const total=subtotal+freight+fee-discount;
+    const tender=delivery&&selectedPayment==='Dinheiro'?d.cashTenderCents:null;
+    if(delivery&&selectedPayment==='Dinheiro'&&(!Number.isSafeInteger(tender)||tender<0||tender>100000000||tender!==0&&tender<total))throw Error('Informe 0 se não precisar de troco ou um valor que cubra o total do pedido.');
+    const summary={cashTenderCents:tender,items,channel:d.channel,payment:selectedPayment,whatsapp,address:dest,cep:code,deliveryNotes:notes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
     if(job.action==='quote'){
       link.quote=JSON.stringify(summary);link.review=crypto.randomUUID();
       return {summary,review:link.review};
@@ -159,10 +164,10 @@ async function handleSiteJob(link,job){
     link.review=null;
     if(!active){
       const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
-      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:selectedPayment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
+      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:selectedPayment,customer:link.name,phone:phoneKey,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount},cashTenderCents:tender,pendingReviewId:crypto.randomUUID()});
       updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},siteOrderMessage(summary,order.id,whatsapp),'IA Prensa');
       updateOther({},order.payment==='Online'?'✅ Pedido recebido. Aguardando a aprovação do pagamento online.':'✅ Pedido recebido. '+(order.stage===2?'Já está em preparo.':'Aguardando o aceite da equipe.'),'IA Prensa');
-      chatCustomerPhones[link.index]=whatsapp;
+      chatCustomerPhones[link.index]=phoneKey;
       try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
       queuePrint(order);
       let paymentUrl='',paymentStatus='';
@@ -178,7 +183,7 @@ async function handleSiteJob(link,job){
       return {done:'Pedido #'+order.id+(order.payment==='Online'?' recebido.':' confirmado!')+' Acompanhe pelo WhatsApp.',
         ...(paymentUrl?{paymentUrl}:{}),...(paymentStatus?{paymentStatus}:{})};
     }
-    basket=items;channel=d.channel;payment=d.payment;address=dest;cep=code;deliveryNotes=notes;checkout=true;clearReview();
+    basket=items;channel=d.channel;payment=selectedPayment;cashTenderCents=tender;address=dest;cep=code;deliveryNotes=notes;checkout=true;clearReview();
     if(delivery)checkedDeliveryArea={key:deliveryKey(dest,code),result:area};
     aiBusy=false;
     chatReview();
@@ -186,7 +191,7 @@ async function handleSiteJob(link,job){
     say('IA Prensa',siteOrderMessage(summary,'',whatsapp));
     await finishChatOrder(whatsapp,true);
     if(confirmedChatOrderId===null)throw Error('Confira o pedido no WhatsApp.');
-    chatCustomerPhones[link.index]=whatsapp;
+    chatCustomerPhones[link.index]=phoneKey;
     try{localStorage.setItem('gerencia-chat-customer-phones',JSON.stringify(chatCustomerPhones))}catch{}
     refreshChat();
     const finished=orders.find(entry=>entry.id===confirmedChatOrderId);
