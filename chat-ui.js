@@ -264,7 +264,7 @@ function clearReview(){pending=false;pendingFingerprint='';pendingReviewId='';pe
 const validCep = value => typeof value==='string' && /^\d{8}$/.test(value) && value!=='00000000';
 const formatCep = value => validCep(value) ? value.slice(0,5)+'-'+value.slice(5) : '';
 function missingDeliveryDetails(){return channel==='Delivery' && (!address.trim() || !validCep(cep));}
-function missingPaymentDetails(){return !payment||channel==='Delivery'&&payment==='Cartão';}
+function missingPaymentDetails(){return channel!=='Balcão'&&(!payment||channel==='Delivery'&&payment==='Cartão');}
 function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)){
   return JSON.stringify([items,channel,address,cep,deliveryNotes,payment,attachedReturnCoupon,quote]);
 }
@@ -554,12 +554,13 @@ function chatReview(){
   const labelWidth=Math.max(18,...itemLabels.map(label=>label.length))+2;
   const itemLines=itemLabels.map((label,index)=>label.padEnd(labelWidth,' ')+money(basket[index].cents/100)).join('\n');
   const fee=paymentFeeCents(channel,payment);
+  if(channel==='Balcão')payment='Na loja';
   const paymentDetail=fee?'\n💳 Taxa da maquininha: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?'\n💵 Sem taxa de retorno para pagamento em dinheiro':'';
   const deliverySummary=channel==='Delivery'
     ?'\n\n📍 *Endereço de entrega*\n'+address+'\nCEP: '+formatCep(cep)+'\n🚚 Frete: '+money(quote.freightCents/100)+(deliveryNotes?'\n📝 Observação para o motoboy: '+deliveryNotes:'')
     :'\n\n📦 *Retirada no balcão*';
   const couponSummary=quote.discountCents?'\n🎟️ Cupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
-  const text='🧾 *RESUMO DO PEDIDO*\n\n```\n'+itemLines+'\n```'+deliverySummary+couponSummary+'\n\n💳 *Pagamento:* '+paymentLabel(channel,payment)+paymentDetail+'\n\n💰 *TOTAL: '+money(quote.total)+'*'+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\n\nApós a confirmação, apenas bebidas podem ser alteradas.';
+  const text='🧾 *RESUMO DO PEDIDO*\n\n```\n'+itemLines+'\n```'+deliverySummary+couponSummary+'\n\n💳 *Pagamento:* '+(channel==='Balcão'?'Escolhido na loja ao retirar':paymentLabel(channel,payment))+paymentDetail+'\n\n💰 *TOTAL: '+money(quote.total)+'*+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\n\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
     say(human?'Atendente':'IA Prensa',message.text?.body??message.interactive.body.text,'review',message.interactive?.action.buttons);
   }
@@ -592,8 +593,9 @@ function renderReviewButtons(buttons) {
 
 function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon}){
   const id=Math.max(0,...orders.map(o=>o.id))+1;
-  const online=payment==='Online';
-  const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment,paymentFeeCents:paymentFeeCents(channel,payment),freightCents:quote.freightCents};
+  const orderPayment=channel==='Balcão'?'Na loja':payment;
+  const online=channel==='Delivery'&&orderPayment==='Online';
+  const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment:orderPayment,paymentFeeCents:paymentFeeCents(channel,orderPayment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'creating'});
   if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
@@ -626,7 +628,7 @@ function finishChatOrder(phoneOverride,siteOrder=false){
   try{
     order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
   }catch(error){say('Sistema',error.message);refreshChat();return}
-  const {id}=order,online=payment==='Online';
+  const {id}=order,online=order.payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
   say(human?'Atendente':'IA Prensa',online?'Pedido #'+id+' recebido. Para concluir, pague pelo link seguro do PagBank. O pedido só seguirá para a produção após a aprovação.':'Pedido #'+id+' confirmado! '+(order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
@@ -984,7 +986,9 @@ async function chatSend(message,source='text'){
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
-    basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=result.payment;question=result.question;checkout=!!result.checkout;
+    basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=channel==='Balcão'?'Na loja':result.payment;question=result.question;checkout=!!result.checkout;
+    if(channel==='Balcão'&&result.next==='payment'){result.next='review';result.reply='';}
+    else if(channel==='Balcão'&&result.reply&&/forma de pagamento|forma de pagar|como vai pagar|qual.*pagamento/i.test(result.reply))result.reply='Você escolhe a forma de pagamento quando chegar à loja.';
     if(Array.isArray(result.declinedOffers))declinedOffers=result.declinedOffers.filter(stage=>['side','drink','dessert'].includes(stage));
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
@@ -1295,14 +1299,14 @@ function chatOrderPanel(locked){
         <div class="manual-cart-heading"><b>Itens do pedido</b><small id="manualCartCount" role="status">${manualCartCount()}</small></div>
         <div id="manualCart">${manualCartRows()}</div>
       </div>
-      <label>Modalidade <select onchange="channel=this.value;if(channel!=='Delivery'){address='';cep='';}clearReview();chatView()">
+      <label>Modalidade <select onchange="channel=this.value;if(channel!=='Delivery'){address='';cep='';}payment=channel==='Balcão'?'Na loja':'';clearReview();chatView()">
         ${[['','Selecione'],['Delivery','Entrega'],['Balcão','Retirada']].map(([value,label])=>`<option value="${value}" ${channel===value?'selected':''}>${label}</option>`).join('')}
       </select></label>
       ${channel==='Delivery'?`<label>Endereço fictício <input value="${esc(address)}" oninput="setChatAddress(this.value)"></label>
         <label>CEP <input value="${esc(formatCep(cep))}" maxlength="9" inputmode="numeric" placeholder="00000-000" oninput="setManualCep(this.value)"></label>
         <p>Frete por distância <strong id="chatFreight">${freightLabel(address,cep)}</strong></p>`:''}
       ${returnCouponControls()}
-      <label>Pagamento <select onchange="payment=this.value;clearReview();syncChatQuote()">${paymentOptions(channel,payment,true,Boolean(aiStatus?.pagBank?.available&&aiToken))}</select></label>
+      ${channel==='Balcão'?'<p class="pickup-payment-note">Pagamento escolhido ao chegar à loja.</p>':'<label>Pagamento <select onchange="payment=this.value;clearReview();syncChatQuote()">'+paymentOptions(channel,payment,true,Boolean(aiStatus?.pagBank?.available&&aiToken))+'</select></label>'}
       ${!aiStatus?.pagBank?.available?'<small>PagBank online · aguardando o token de teste</small>':''}
       <p id="chatFee" ${fee?'':'hidden'}>${fee?'Maquininha na entrega · '+money(fee/100):''}</p>
       <h3 id="chatTotal">Total interno ${money(total())}</h3>
