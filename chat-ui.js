@@ -205,7 +205,7 @@ function freightLabel(address,cep){
 }
 let attachedReturnCoupon='';
 let manualCategory='',manualSearch='',manualSelection=null;
-const money=n=>'R$ '+n.toFixed(2).replace('.',',');
+const money=n=>'R$ '+new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
 function say(w,t,card,buttons){chat.push({w,t,card,buttons,time:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})})}
 function chatQuote(items=basket,requireDiscount=false){
   const subtotalCents=items.reduce((sum,item)=>sum+item.cents,0);
