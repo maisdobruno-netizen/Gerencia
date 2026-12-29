@@ -1058,6 +1058,16 @@ function orderEtaMinutes(channel,now=Date.now()){
   const extra=channel==='Delivery'&&typeof window.orderMovementExtraMinutes==='function'?Number(window.orderMovementExtraMinutes())||0:0;
   return Math.max(1,Math.round(base+extra));
 }
+function alignMesaDeadlines(){
+  let changed=false;
+  for(const order of orders){
+    if(order.channel!=='Mesa'||order.stage>=5||order.cancelledAt||!Number.isFinite(order.createdAt))continue;
+    const deadline=order.createdAt+15*60000;
+    if(order.deadline!==deadline){order.deadline=deadline;changed=true;}
+  }
+  if(changed){try{localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));}catch{}}
+}
+alignMesaDeadlines();
 function orderWindowLabel(channel){
   if(channel==='Mesa')return 'até 15 min';
   const configured=orderWindows[channel];
@@ -1088,7 +1098,7 @@ function saveOrderWindows(form){
   if(!Object.values(next).every(window=>validOrderWindow(...window))){alert('O prazo máximo deve ser igual ou maior que o mínimo.');return;}
   if(!saveOperationSetting('gerencia-order-windows',next))return;
   orderWindows=next;
-  document.querySelector('#windowStatus').textContent='Prazos salvos.';
+  document.querySelector('#windowStatus').textContent='Prazos salvos. '+deliveryTimingSummary();
 }
 function saveOperationSetting(key,value){
   try{localStorage.setItem(key,JSON.stringify(value));return true;}
