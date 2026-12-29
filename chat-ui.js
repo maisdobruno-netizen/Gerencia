@@ -1,4 +1,4 @@
-let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='';
+let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='',declinedOffers=[];
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
 try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
@@ -214,6 +214,22 @@ function chatQuote(items=basket,requireDiscount=false){
   try{discountCents=returnCouponDiscount(attachedReturnCoupon,chatCustomerIdentity(),channel,subtotalCents,freightCents);}
   catch(error){if(requireDiscount)throw error;}
   return {freightCents,discountCents,total:(subtotalCents+freightCents-discountCents+paymentFeeCents(channel,payment))/100};
+}
+function customerOrderAmountLine(){
+  const subtotalCents=basket.reduce((sum,item)=>sum+item.cents,0);
+  if(channel==='Delivery'){
+    const area=deliveryAreaResult(address,cep),freight=deliveryFreight(address,cep);
+    return area?.status==='inside'&&freight!==null
+      ?'Total atual com entrega: '+money(chatQuote().total)+'.'
+      :'Subtotal dos itens, sem entrega: '+money(subtotalCents/100)+'.';
+  }
+  return channel==='Balcão'
+    ?'Total atual: '+money(chatQuote().total)+'.'
+    :'Subtotal dos itens: '+money(subtotalCents/100)+'. A modalidade e o frete ainda não foram definidos.';
+}
+function replaceCustomerOrderAmount(reply){
+  if(typeof reply!=='string')return reply;
+  return reply.replace(/(?:Subtotal dos itens(?:, sem entrega)?|Total atual(?: com entrega)?): R\$ [\d.,]+\./,customerOrderAmountLine());
 }
 function total(){return chatQuote().total;}
 function refreshChat(){if(tab==='Atendimento'||tab==='Pedidos'&&document.querySelector('#boardChat'))chatView()}
@@ -614,7 +630,7 @@ function finishChatOrder(phoneOverride,siteOrder=false){
   confirmedChatOrderId=id;
   queuePrint(order);
   say(human?'Atendente':'IA Prensa',online?'Pedido #'+id+' recebido. Para concluir, pague pelo link seguro do PagBank. O pedido só seguirá para a produção após a aprovação.':'Pedido #'+id+' confirmado! '+(order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
-  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';
+  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';declinedOffers=[];
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
 }
@@ -660,7 +676,7 @@ function resetChat(){
   if(typeof boardCartOpen!=='undefined')boardCartOpen=false;
   contactSessions.delete(contactIndex);
   aiEpoch++;
-  chat=[];basket=[];human=false;address='';cep='';deliveryNotes='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';clearReview();aiError='';refreshChat();
+  chat=[];basket=[];human=false;address='';cep='';deliveryNotes='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';declinedOffers=[];clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
   if(typeof cancelVoice==='function'&&voiceBusy())cancelVoice();
@@ -947,7 +963,7 @@ async function chatSend(message,source='text'){
   say('Cliente',t);
   if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
   if(pendingCancel&&n==='cancelar pedido'){
-    basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';
+    basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';declinedOffers=[];
     say(human?'Atendente':'IA Prensa','Tudo bem, o rascunho do pedido foi cancelado.');refreshChat();return;
   }
   clearReview();
@@ -956,7 +972,7 @@ async function chatSend(message,source='text'){
   // Preserve the order state while the request is running.
   const epoch=++aiEpoch;aiBusy=true;aiError='';refreshChat();
   try{
-    const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,cep,deliveryNotes,payment,question,checkout,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
+    const payload={message:t,menu:activeCatalog(),cart:validateLocalCart(basket),channel,address,cep,deliveryNotes,payment,question,checkout,declinedOffers,history:chat.slice(0,-1).slice(-16).map(m=>({role:m.w==='Cliente'?'customer':'assistant',text:m.t}))};
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),45000);
     let r;
     try{r=await fetch('/api/ai/chat',{method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+aiToken},body:JSON.stringify(payload),signal:controller.signal});}finally{clearTimeout(timer);}
@@ -969,15 +985,37 @@ async function chatSend(message,source='text'){
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=result.payment;question=result.question;checkout=!!result.checkout;
+    if(Array.isArray(result.declinedOffers))declinedOffers=result.declinedOffers.filter(stage=>['side','drink','dessert'].includes(stage));
     if(result.next==='human'){human=true;}
     if(result.next==='cancel')pendingCancel=true;
+    let deliveryReply=null,deliveryCard='';
+    if(result.next==='payment'&&channel==='Delivery'){
+      let area=deliveryAreaResult(address,cep);
+      if(!area)area=await fetchDeliveryArea(address,cep);
+      if(epoch!==aiEpoch||human)return;
+      const freight=deliveryFreight(address,cep);
+      if(area?.status==='inside'&&freight!==null){
+        const quote=chatQuote(),fee=paymentFeeCents(channel,payment);
+        deliveryReply='Endereço validado. O frete é '+money(quote.freightCents/100)+' e o total atual com entrega é '+money(quote.total)+(fee?' (inclui '+money(fee/100)+' da maquininha)':'')+'. '+
+          (payment==='Cartão'?'Na entrega, você prefere crédito ou débito?':'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank. Também aceitamos Pix, dinheiro, crédito ou débito na entrega.');
+      }else if(area?.status==='outside')deliveryReply='Esse endereço fica fora do raio de entrega de 8 km. Podemos continuar com retirada no balcão.';
+      else if(area?.status==='postal_mismatch')deliveryReply='O CEP informado não corresponde ao endereço. Confira a rua e o CEP antes de escolher o pagamento.';
+      else if(area?.status==='ambiguous_freight'){
+        deliveryReply='Ainda preciso confirmar a localização e o frete antes de pedir a forma de pagamento. Envie o ponto pelo mapa ou confira o endereço.';
+        deliveryCard='checkoutPin';
+      }else{
+        deliveryReply='Ainda preciso validar o endereço e calcular o frete antes de pedir a forma de pagamento. Toque em “Enviar localização pelo mapa” ou confira o endereço.';
+        deliveryCard='checkoutPin';
+      }
+    }
     if(result.reply&&!(result.next==='review'&&channel==='Delivery')){
-      const reply=/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
+      const reply=deliveryReply||(/\bacompanhamento\b/i.test(result.reply)&&! /\bbatata frita\b/i.test(result.reply)
         ?'Quer batata frita como acompanhamento?'
         :/pagamento|forma de pagar/i.test(result.reply)&&/pix|dinheiro|credito|debito|maquininha/i.test(result.reply)
           ?'Qual será a forma de pagamento?'+(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken?' O pagamento online via PagBank é nossa opção recomendada.':'')+'\nPagamentos via maquininha acrescentam R$ 2,00.\nDinheiro é isento da taxa de retorno.'
-          :result.reply;
-      say('IA Prensa',reply,['address','cep'].includes(result.next)?'delivery':'');
+          :replaceCustomerOrderAmount(result.reply));
+      say('IA Prensa',reply,deliveryCard||(['address','cep'].includes(result.next)?'delivery':''));
+      if(deliveryCard==='checkoutPin')chat.at(-1).checkoutKey=deliveryKey(address,cep);
     }
     aiBusy=false;
     if(result.next==='review')await chatReview();
@@ -1318,13 +1356,13 @@ function filterBoardContacts(search){
 function selectBoardContact(index){
   document.querySelector('.board-inbox')?.classList?.remove('show-contacts');
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
-  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
+  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,declinedOffers,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
   const contact=demoContacts[index],saved=contactSessions.get(index);
   contact.unread=false;
   aiEpoch++;
   customer=(typeof customerProfile==='function'&&chatCustomerPhone()?customerProfile(chatCustomerPhone())?.name:'')||contact.name;
-  ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',declinedOffers=[],manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
   if(!saved&&contact.seed)say('Cliente',contact.seed);
   boardChatDraft=saved?.draft??'';
   quickOpen=false;
@@ -1493,4 +1531,5 @@ function chatView(savedDraft){
   else if(log)log.scrollTop=log.scrollHeight;
   if(aiStatus===null&&!aiStatusBusy)checkAi();
 }
+
 
