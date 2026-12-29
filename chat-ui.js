@@ -922,6 +922,7 @@ async function chatSend(message,source='text'){
     }
     if(channel==='Delivery'&&deliveryFreight(address,cep)===null){
       say('IA Prensa','A faixa de frete desse endereço ainda não tem valor cadastrado. Nossa equipe precisa confirmar o total.');
+      window.whatsappAttention?.('O frete desse endereço não tem valor configurado. Confirme o total com o cliente.');
       refreshChat();return;
     }
     const quote=chatQuote(),fee=paymentFeeCents(channel,payment);
