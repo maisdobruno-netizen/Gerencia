@@ -731,7 +731,7 @@ function deliveryPin(t){
 }
 function splitOrderOffers(reply){
   const text=String(reply||'');
-  const pattern=/(?:quer batata frita como acompanhamento\\?|quer alguma bebida\\?(?:\\s*se sim,\\s*me diga qual e quantas unidades\\.?)?|(?:deseja|(?:voc[eê]\\s+)?gostaria de) adicionar(?: (?:uma|alguma))? bebida(?:s)? ao pedido\\??(?:\\s*se sim[^\\n.!?]*(?:[.!?]|$))?)/gi;
+  const pattern=/(?:quer batata frita como acompanhamento\?|quer alguma bebida\?(?:\s*se sim,\s*me diga qual e quantas unidades\.?)?|(?:deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido\??(?:\s*se sim[^\n.!?]*(?:[.!?]|$))?)/gi;
   const parts=[];let cursor=0,match;
   while((match=pattern.exec(text))){
     const before=text.slice(cursor,match.index).trim();
@@ -743,14 +743,15 @@ function splitOrderOffers(reply){
   if(after)parts.push(after);
   return parts.length?parts:[text];
 }
+
 function chatQuestionActions(message,last){
   if(!last||human||aiBusy||message.w!=='IA Prensa')return '';
   const text=deliveryText(message.t||'');
   if(Array.isArray(message.accompanimentChoices)&&message.accompanimentChoices.length){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha o acompanhamento">'+message.accompanimentChoices.map(item=>'<button type="button" class="pickup-route" onclick="addChatAccompaniment('+Number(item.id)+')">'+esc(item.name)+' · '+money(item.priceCents/100)+'</button>').join('')+'</div>';
   }
-  if(/\\b(?:quer alguma bebida|(?:deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido)\\b/.test(text)){
-    return '<div class="chat-choice-actions" role="group" aria-label="Deseja adicionar bebida ao pedido?"><button type="button" class="pickup-route" onclick="chatSend(\\'Sim\\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\\'Não\\')">Não</button></div>';
+  if(/\b(?:quer alguma bebida|(?:deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido)\b/.test(text)){
+    return '<div class="chat-choice-actions" role="group" aria-label="Deseja adicionar bebida ao pedido?"><button type="button" class="pickup-route" onclick="chatSend(\'Sim\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\'Não\')">Não</button></div>';
   }
   if(/quer batata frita como acompanhamento/.test(text)){
     return '<div class="chat-choice-actions" role="group" aria-label="Deseja batata frita como acompanhamento?"><button type="button" class="pickup-route" onclick="chatSend(\'Sim\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\'Não\')">Não</button></div>';
@@ -911,14 +912,14 @@ async function chatSend(message,source='text'){
   }
   const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.!?\s]+$/,'').trim();
   const lastMessage=chat.at(-1);
-  if(!human&&lastMessage?.w==='IA Prensa'&&/\\b(?:quer alguma bebida|(?:deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido)\\b/.test(deliveryText(lastMessage.t))&&/^(?:sim(?: por favor)?|quero|pode(?: ser)?|claro|isso)$/.test(n)){
+  if(!human&&lastMessage?.w==='IA Prensa'&&/\b(?:quer alguma bebida|(?:deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido)\b/.test(deliveryText(lastMessage.t))&&/^(?:sim(?: por favor)?|quero|pode(?: ser)?|claro|isso)$/.test(n)){
     if(e)e.value='';
     say('Cliente',t);
     const drinks=activeCatalog().filter(item=>item.category==='Bebidas');
     if(drinks.length){
       question='product';
-      const list=drinks.map(item=>'• '+item.name+' — '+money(item.priceCents/100)).join('\\n');
-      say('IA Prensa','Claro! Estas são as bebidas disponíveis:\\n'+list+'\\n\\nQual bebida você quer e quantas unidades?');
+      const list=drinks.map(item=>'• '+item.name+' — '+money(item.priceCents/100)).join('\n');
+      say('IA Prensa','Claro! Estas são as bebidas disponíveis:\n'+list+'\n\nQual bebida você quer e quantas unidades?');
     }else{
       question='';
       declinedOffers=[...new Set([...declinedOffers,'drink'])];
