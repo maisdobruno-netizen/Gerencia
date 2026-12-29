@@ -1,8 +1,8 @@
 /* Supabase-backed login and persistence for the existing localStorage UI. */
 (()=>{
   'use strict';
-  const SUPABASE_URL='https://wacsttgumpuvnbonlnan.supabase.co';
-  const SUPABASE_KEY='sb_publishable_9r1C1VIkRRBvuMPAwl_SBQ_e-AQAXjN';
+  const SUPABASE_URL='https://exxelgvorordzjkjgvfu.supabase.co';
+  const SUPABASE_KEY='sb_publishable_5L45aN17CovYY2J_Rvfa-Q_QWc_BSnx';
   const SESSION_KEY='robo-supabase-session-v1';
   const BACKUP_KEY='robo-supabase-local-backup-v1';
   const LAST_RESTAURANT_KEY='robo-supabase-restaurant-v1';
