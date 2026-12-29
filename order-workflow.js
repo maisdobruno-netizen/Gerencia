@@ -207,6 +207,15 @@ function trackingUrl(value){
     return url.protocol==='https:'&&!url.username&&!url.password?url.href:'';
   }catch{return '';}
 }
+function averageDeliveryLegMinutes(now=Date.now()){
+  const cutoff=now-14*24*60*60*1000;
+  const samples=orders.filter(order=>order.channel==='Delivery'&&order.stage===5&&!order.cancelledAt&&!order.demoBatch&&!order.testOrder&&Number.isFinite(order.completedAt)&&order.completedAt<=now&&order.completedAt>=cutoff)
+    .map(order=>{const update=order.customerUpdates?.find(entry=>entry.event==='out_for_delivery');return update&&Number.isFinite(update.at)?{completedAt:order.completedAt,minutes:(order.completedAt-update.at)/60000}:null})
+    .filter(sample=>sample&&sample.minutes>=1&&sample.minutes<=240)
+    .sort((a,b)=>b.completedAt-a.completedAt)
+    .slice(0,20);
+  return samples.length>=3?Math.ceil(samples.reduce((sum,sample)=>sum+sample.minutes,0)/samples.length):null;
+}
 function recordOrderUpdate(order,event){
   const messages={
     preparing:'Seu pedido está sendo preparado!',
@@ -214,6 +223,7 @@ function recordOrderUpdate(order,event){
     courier_requested:'Já solicitamos a moto para a entrega do seu pedido. Estamos aguardando o motoboy.',
     out_for_delivery:'O motoboy recolheu seu pedido e ele saiu para entrega.'
   };
+  if(event==='out_for_delivery'){const estimate=averageDeliveryLegMinutes();if(estimate)messages.out_for_delivery+='\n⏱️ Previsão até você: cerca de '+estimate+' min, baseada no tempo médio real das entregas recentes.';}
   if(!messages[event])return;
   if(event==='ready_for_pickup'&&order.channel!=='Balcão')return;
   if(['courier_requested','out_for_delivery'].includes(event)&&order.channel!=='Delivery')return;
