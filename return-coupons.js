@@ -100,7 +100,7 @@ function completeOrder(order,now=Date.now(),history=orders) {
     order.customerUpdates??=[];
     if(!order.customerUpdates.some(update=>update.event==='purchase_thanks')){
       const elapsed=deliveryElapsed(order.createdAt,now);
-      order.customerUpdates.push({event:'purchase_thanks',text:'Obrigado por pedir no Prensa! ❤️\\n⏱️ O tempo total, do pedido até a entrega, foi de '+elapsed+'.\\nBom apetite e uma ótima noite! 🌙',at:now});
+      order.customerUpdates.push({event:'purchase_thanks',text:'❤️ Obrigado por pedir no Prensa!\n⏱️ O tempo total, do pedido até a entrega, foi de '+elapsed+'.\n🌙 Bom apetite e uma ótima noite!',at:now});
     }
   }
   if(order.channel!=='Delivery' || order.stage!==5 || !customerIdentity(order) || order.returnCoupon) return;
