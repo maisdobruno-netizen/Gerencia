@@ -1515,12 +1515,12 @@ function render(){if(window.roboStore&&!window.roboStore.isReady())return;const 
     const finalLane=$('#kanbanColumns>section:nth-child(5)');if(finalLane){let older=finalLane.querySelector('.ops-older-toggle');if(!older){older=document.createElement('button');older.className='ops-older-toggle';older.type='button';finalLane.append(older)}const today=localBusinessDate();let oldCount=0;finalLane.querySelectorAll('[data-kanban-order]').forEach(card=>{const order=orders.find(item=>String(item.id)===card.dataset.kanbanOrder),isToday=localBusinessDate(order?.completedAt||order?.createdAt||Date.now())===today;if(!isToday)oldCount++;card.hidden=!isToday&&!showOlderFinalized});older.hidden=!oldCount;older.textContent=showOlderFinalized?'Ocultar anteriores':'Ver anteriores ('+oldCount+')';older.onclick=()=>{showOlderFinalized=!showOlderFinalized;enhanceBoard()};}
   }
   function deliveryNeedsSpecialCheck(order){
-    const channel=String(order?.channel||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+    const channel=String(order?.channel||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     if(channel!=='delivery'&&channel!=='entrega')return false;
     return (order.items||[]).some(item=>{
-      const category=String(itemCategory(item)||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
-      const name=String(item.name||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
-      return category.includes('bebida')||/\\bbolo\\b/.test(name);
+      const category=String(itemCategory(item)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      const name=String(item.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      return category.includes('bebida')||/\bbolo\b/.test(name);
     });
   }
   function deliveryAttentionBadge(){
