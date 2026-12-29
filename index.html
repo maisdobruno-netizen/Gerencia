@@ -106,7 +106,11 @@ body:has(#kanbanColumns) .notice{display:none}
 .board-chat-tools details,.board-cart summary{cursor:pointer}
 .board-chat-compose{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .board-chat-compose input{flex:1;min-width:110px;padding:8px;border:1px solid #dce3ee;border-radius:7px}
-.board-chat-reopen{align-self:start}
+.board-chat-reopen{align-self:start;transition:background-color .18s ease,color .18s ease,border-color .18s ease}
+.board-chat-reopen.chat-attention{background:#b42318!important;color:#fff!important;border-color:#991b1b!important}
+.board-chat-reopen.chat-active{background:#c45113!important;color:#fff!important;border-color:#a83f0d!important}
+.board-chat-reopen.chat-idle{background:#e8f6ed!important;color:#17683b!important;border-color:#93c9a5!important}
+.board-chat-reopen:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
 .board-cart{background:#f5f7fb;padding:9px;border-radius:8px}
 .board-cart summary{font-weight:700}
 .board-cart label{display:block;margin:8px 0}
@@ -1314,10 +1318,21 @@ function render(){const title=document.querySelector('#screenTitle');if(title)ti
       });cards.forEach(card=>lane.append(card));
     });
   }
+  function updateBoardChatAttention(){
+    const button=$('.board-chat-reopen');if(!button)return;
+    const unread=Array.isArray(demoContacts)?demoContacts.filter(contact=>contact.unread).length:0;
+    const state=unread?'attention':(Boolean(human||aiBusy||pending)?'active':'idle');
+    button.classList.toggle('chat-attention',state==='attention');
+    button.classList.toggle('chat-active',state==='active');
+    button.classList.toggle('chat-idle',state==='idle');
+    button.dataset.chatState=state;
+    button.title=state==='attention'?'WhatsApp: mensagens precisam de atenção':state==='active'?'WhatsApp: atendimento em andamento':'WhatsApp: sem mensagens pendentes';
+    button.setAttribute('aria-label',button.title);
+  }
   function enhanceBoard(){
     const workspace=$('.order-workspace');if(!workspace)return;
     attentionChips();mobileLaneTabs();sortLaneCards();
-    const reopen=$('.board-chat-reopen');if(reopen){const unread=Array.isArray(demoContacts)?demoContacts.filter(contact=>contact.unread).length:0;reopen.innerHTML='‹ WhatsApp'+(unread?' <b class="ops-nav-badge">'+unread+'</b>':'')}
+    const reopen=$('.board-chat-reopen');if(reopen){const unread=Array.isArray(demoContacts)?demoContacts.filter(contact=>contact.unread).length:0;reopen.innerHTML='‹ WhatsApp'+(unread?' <b class="ops-nav-badge">'+unread+'</b>':'')};updateBoardChatAttention()
     if(highlightedOrderId){const highlighted=[...document.querySelectorAll('#kanbanColumns [data-kanban-order]')].find(card=>card.dataset.kanbanOrder===highlightedOrderId);if(highlighted){highlighted.classList.add('ops-order-highlight');setTimeout(()=>highlighted.classList.remove('ops-order-highlight'),4500);highlightedOrderId=''}}
     const status=$('#kanbanSalonStatus');if(status){const label=document.createElement('span');label.id='kanbanSalonStatus';label.className='ops-status-pill';label.setAttribute('role','status');label.textContent=salonSyncLabel();status.replaceWith(label)}
     document.querySelectorAll('.auto-accept').forEach(label=>{
