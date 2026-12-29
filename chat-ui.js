@@ -526,9 +526,9 @@ async function validateChatDelivery(){
   if(result.status==='inside'){return chatReview();}
   if(result.status==='outside'){inviteToStore();refreshChat();return;}
   if(result.status==='postal_mismatch'){explainPostalConflict(result,key);refreshChat();return;}
-  const message='Não consegui localizar o número com precisão. Marque o endereço no mapa para eu calcular o frete.';
-  say('IA Prensa',message,'checkoutPin');
-  chat.at(-1).checkoutKey=key;
+  const message='Recebi seu endereço, mas ainda não consegui confirmar o valor do frete. A equipe vai validar isso antes de fechar o pedido.';
+  say('IA Prensa',message);
+  window.whatsappAttention?.('O endereço foi recebido, mas o frete ainda precisa ser confirmado antes de fechar o pedido.');
   refreshChat();
 }
 function chatReview(){
@@ -972,8 +972,11 @@ async function chatSend(message,source='text'){
       finally{aiBusy=false}
     }
     if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
-      say('IA Prensa','Ainda preciso validar o endereço e o frete para informar o total correto. Toque em “Enviar localização pelo mapa” ou confira o endereço.','checkoutPin');
-      chat.at(-1).checkoutKey=deliveryKey(address,cep);
+      const area=deliveryAreaResult(address,cep);
+      if(area?.status==='outside'){inviteToStore();refreshChat();return;}
+      if(area?.status==='postal_mismatch'){explainPostalConflict(area,deliveryKey(address,cep));refreshChat();return;}
+      say('IA Prensa','Anotei a forma de pagamento. O endereço está registrado, mas a equipe ainda precisa confirmar o valor do frete antes de concluir o pedido.');
+      window.whatsappAttention?.('Pagamento escolhido, mas o frete do endereço ainda precisa ser confirmado antes de concluir o pedido.');
       refreshChat();return;
     }
     if(channel==='Delivery'&&deliveryFreight(address,cep)===null){
@@ -1064,12 +1067,9 @@ async function chatSend(message,source='text'){
           (payment==='Cartão'?'Na entrega, você prefere crédito ou débito?':'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank. Também aceitamos Pix, dinheiro, crédito ou débito na entrega.');
       }else if(area?.status==='outside')deliveryReply='Esse endereço fica fora do raio de entrega de 8 km. Podemos continuar com retirada no balcão.';
       else if(area?.status==='postal_mismatch')deliveryReply='O CEP informado não corresponde ao endereço. Confira a rua e o CEP antes de escolher o pagamento.';
-      else if(area?.status==='ambiguous_freight'){
-        deliveryReply='Ainda preciso confirmar a localização e o frete antes de pedir a forma de pagamento. Envie o ponto pelo mapa ou confira o endereço.';
-        deliveryCard='checkoutPin';
-      }else{
-        deliveryReply='Ainda preciso validar o endereço e calcular o frete antes de pedir a forma de pagamento. Toque em “Enviar localização pelo mapa” ou confira o endereço.';
-        deliveryCard='checkoutPin';
+      else{
+        deliveryReply='Recebi o endereço. O frete ainda precisa ser confirmado pela equipe antes de fechar o pedido. Qual será a forma de pagamento? Recomendamos pagamento online via PagBank; também aceitamos Pix, dinheiro, crédito ou débito na entrega.';
+        window.whatsappAttention?.('Endereço recebido, mas o frete não pôde ser confirmado. A equipe precisa validar o valor antes de fechar o pedido.');
       }
     }
     if(result.reply&&!(result.next==='review'&&channel==='Delivery')){
