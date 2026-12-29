@@ -523,7 +523,24 @@ async function validateChatDelivery(){
   const epoch=aiEpoch;
   const result=deliveryAreaResult(address,cep)??await fetchDeliveryArea(address,cep);
   if(epoch!==aiEpoch||channel!=='Delivery'||deliveryKey(address,cep)!==key||confirmedChatOrderId!==null||pending)return;
-  if(result.status==='inside'){return chatReview();}
+  if(result.status==='inside'){
+    if(missingPaymentDetails()){
+      const freight=deliveryFreight(address,cep);
+      if(freight===null){
+        say('IA Prensa','O endereço está dentro da área de entrega, mas essa faixa de frete ainda não tem valor cadastrado. A equipe precisa confirmar o total antes de fechar o pedido.');
+        window.whatsappAttention?.('O endereço foi validado, mas não há valor de frete cadastrado para essa faixa. Confirme o total antes de fechar o pedido.');
+        refreshChat();return;
+      }
+      const quote=chatQuote(),fee=paymentFeeCents(channel,payment);
+      const amount='Endereço validado. O frete é '+money(freight/100)+' e o total atual com entrega é '+money(quote.total)+(fee?' (inclui '+money(fee/100)+' da maquininha)':'')+'. ';
+      const nextPayment=payment==='Cartão'
+        ?'Na entrega, você prefere crédito ou débito? O pagamento na maquininha acrescenta R$ 2,00.'
+        :'Qual será a forma de pagamento? Recomendamos pagamento online via PagBank. Também aceitamos Pix, dinheiro, crédito ou débito na entrega.';
+      say('IA Prensa',amount+nextPayment);
+      refreshChat();return;
+    }
+    return chatReview();
+  }
   if(result.status==='outside'){inviteToStore();refreshChat();return;}
   if(result.status==='postal_mismatch'){explainPostalConflict(result,key);refreshChat();return;}
   const message='Recebi seu endereço, mas ainda não consegui confirmar o valor do frete. A equipe vai validar isso antes de fechar o pedido.';
