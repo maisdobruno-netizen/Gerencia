@@ -221,7 +221,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     for(const k of fields)destination[k]=f[k].value.trim();
     destination.deliveryNotes=f.deliveryNotes.value.trim();
     const {street,houseNumber,district,city,extra}=destination;
-    details={channel:f.channel.value,payment:f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?normalizeBrazilWhatsApp(f.whatsapp.value):details.whatsapp||''};
+    details={channel:f.channel.value,payment:f.channel.value==='Balcão'?'Na loja':f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?normalizeBrazilWhatsApp(f.whatsapp.value):details.whatsapp||''};
     if(details.channel==='Delivery'){
       details.cep=destination.code;
       details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
@@ -230,6 +230,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
   function renderAddress(){
     const delivery=f.channel.value==='Delivery';
     const ready=delivery&&destination.status==='ready';
+    $('paymentField').hidden=!delivery;$('pickupPayment').hidden=delivery;
     $('delivery').hidden=!delivery;$('pickup').hidden=delivery;
     f.cep.required=delivery;f.cep.disabled=!delivery;
     $('house').hidden=!ready;
@@ -302,7 +303,7 @@ function checkout(){
   const paymentChoices=(catalog.onlinePaymentAvailable?'<option value="Online">Pagamento online via PagBank · recomendado</option>':'')+
     '<option value="Pix">Pix</option><option value="Dinheiro">Dinheiro</option><option value="Crédito">Maquininha crédito</option><option value="Débito">Maquininha débito</option>';
   page('<button id="menu">‹ Cardápio</button><section id="cart"><h2>Sua sacola</h2>'+lines(items,true)+'<div class="row total">Produtos <span>'+money(subtotal())+'</span></div></section>'+
-    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label>Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
+    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label id="paymentField">Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><p id="pickupPayment" hidden>Pagamento escolhido ao chegar à loja.</p><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
   $('menu').onclick=browse;
   $('cart').onclick=e=>{const d=e.target.dataset;if(d.edit!=null)customize(product(items[d.edit].productId),Number(d.edit));if(d.delete!=null){items.splice(Number(d.delete),1);items.length?checkout():browse()}};
   const form=$('form');
@@ -318,7 +319,7 @@ function checkout(){
 }
 function review(result){
   const s=result.summary;
-  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.payment==='Online'?'Pagamento online via PagBank':s.payment+' ao receber')+'</p>'+
+  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.channel==='Balcão'?'Pagamento escolhido ao chegar à loja.':s.payment==='Online'?'Pagamento online via PagBank':s.payment+' ao receber')+'</p>'+
     [['Produtos',s.subtotal],['Frete',s.freight],['Maquininha',s.fee],['Desconto',-s.discount]].filter(([k,v])=>v||k==='Frete'&&s.channel==='Delivery').map(([k,v])=>'<div class="row">'+k+'<span>'+money(v)+'</span></div>').join('')+
     '<div class="row total">Total <span>'+money(s.total)+'</span></div></section><button class="wide primary" id="confirm">Confirmar pedido</button><button class="wide" id="edit">Alterar pedido</button>');
   $('confirm').onclick=()=>submit('confirm',result.review);$('edit').onclick=checkout;
