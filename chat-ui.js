@@ -560,7 +560,7 @@ function chatReview(){
     ?'\n\n📍 *Endereço de entrega*\n'+address+'\nCEP: '+formatCep(cep)+'\n🚚 Frete: '+money(quote.freightCents/100)+(deliveryNotes?'\n📝 Observação para o motoboy: '+deliveryNotes:'')
     :'\n\n📦 *Retirada no balcão*';
   const couponSummary=quote.discountCents?'\n🎟️ Cupom '+attachedReturnCoupon+': −'+money(quote.discountCents/100):'';
-  const text='🧾 *RESUMO DO PEDIDO*\n\n```\n'+itemLines+'\n```'+deliverySummary+couponSummary+'\n\n💳 *Pagamento:* '+(channel==='Balcão'?'Escolhido na loja ao retirar':paymentLabel(channel,payment))+paymentDetail+'\n\n💰 *TOTAL: '+money(quote.total)+'*+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\n\nApós a confirmação, apenas bebidas podem ser alteradas.';
+  const text='🧾 *RESUMO DO PEDIDO*\n\n```\n'+itemLines+'\n```'+deliverySummary+couponSummary+'\n\n💳 *Pagamento:* '+(channel==='Balcão'?'Escolhido na loja ao retirar':paymentLabel(channel,payment))+paymentDetail+'\n\n💰 *TOTAL: '+money(quote.total)+'*'+(typeof orderWindowLabel==='function'&&orderWindowLabel(channel)?'\n⏱️ Prazo estimado: '+orderWindowLabel(channel):'')+'\n\nApós a confirmação, apenas bebidas podem ser alteradas.';
   for(const message of reviewMessages(text,pendingReviewId)){
     say(human?'Atendente':'IA Prensa',message.text?.body??message.interactive.body.text,'review',message.interactive?.action.buttons);
   }
