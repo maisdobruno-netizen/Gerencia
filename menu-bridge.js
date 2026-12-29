@@ -89,7 +89,7 @@ function siteOrderMessage(summary,orderId,whatsapp){
     if(summary.deliveryNotes)parts.push('📝 Motoboy: '+summary.deliveryNotes);
   }else parts.push('🏪 Retirada no balcão','📍 '+storeAddress);
   if(phoneLabel)parts.push('📱 WhatsApp: '+phoneLabel);
-  parts.push('','💳 Pagamento: '+(summary.payment==='Online'?'Online via PagBank · recomendado':summary.payment));
+  parts.push('','💳 Pagamento: '+(summary.channel==='Balcão'?'Escolhido ao retirar na loja':summary.payment==='Online'?'Online via PagBank · recomendado':summary.payment));
   if(summary.channel==='Delivery')parts.push('🚚 Frete: '+moneyCents(summary.freight));
   if(summary.fee)parts.push('💳 Taxa da maquininha: '+moneyCents(summary.fee));
   if(summary.discount)parts.push('🎟️ Desconto: −'+moneyCents(summary.discount));
@@ -127,8 +127,9 @@ async function handleSiteJob(link,job){
       return {done:'Carrinho atualizado. Volte à conversa para continuar.'};
     }
     if(active?question:saved.question)throw Error('Resolva a dúvida pendente no WhatsApp antes de finalizar.');
-    if(!['Delivery','Balcão'].includes(d.channel)||!['Pix','Dinheiro','Crédito','Débito','Online'].includes(d.payment))throw Error('Confira a modalidade e o pagamento.');
-    if(d.payment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken))throw Error('O pagamento online está indisponível agora. Escolha Pix, dinheiro ou maquininha.');
+    const selectedPayment=d.channel==='Balcão'?'Na loja':String(d.payment||'');
+    if(!['Delivery','Balcão'].includes(d.channel)||d.channel==='Delivery'&&!['Pix','Dinheiro','Crédito','Débito','Online'].includes(selectedPayment))throw Error('Confira a modalidade e o pagamento.');
+    if(selectedPayment==='Online'&&!(aiStatus?.authenticated&&aiStatus.pagBank?.available&&aiToken))throw Error('O pagamento online está indisponível agora. Escolha Pix, dinheiro ou maquininha.');
     const whatsapp=normalizeSiteWhatsApp(d.whatsapp);
     if(!validSiteWhatsApp(whatsapp))throw Error('Informe um celular com DDD. Ex.: (19) 99999-9999.');
     if(Object.entries(chatCustomerPhones).some(([i,p])=>Number(i)!==link.index&&normalizeCustomerPhone(p)===whatsapp))throw Error('Esse WhatsApp já está associado a outra conversa de teste.');
@@ -145,11 +146,11 @@ async function handleSiteJob(link,job){
       if(freight==null)throw Error('Não consegui confirmar o frete. Confira o endereço ou continue pelo WhatsApp para marcar no mapa.');
     }
     const subtotal=items.reduce((s,i)=>s+i.cents,0);
-    const fee=paymentFeeCents(d.channel,d.payment);
+    const fee=paymentFeeCents(d.channel,selectedPayment);
     const discount=returnCouponDiscount(codeCoupon,identity,d.channel,subtotal,freight);
     const notes=String(d.deliveryNotes||'').trim();
     if(notes.length>300)throw Error('A observação para o motoboy deve ter até 300 caracteres.');
-    const summary={items,channel:d.channel,payment:d.payment,whatsapp,address:dest,cep:code,deliveryNotes:notes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
+    const summary={items,channel:d.channel,payment:selectedPayment,whatsapp,address:dest,cep:code,deliveryNotes:notes,subtotal,freight,fee,discount,total:subtotal+freight+fee-discount};
     if(job.action==='quote'){
       link.quote=JSON.stringify(summary);link.review=crypto.randomUUID();
       return {summary,review:link.review};
@@ -158,7 +159,7 @@ async function handleSiteJob(link,job){
     link.review=null;
     if(!active){
       const coupon=codeCoupon?findReturnCoupon(codeCoupon,identity):null;
-      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:d.payment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
+      const order=persistConfirmedOrder({basket:items,channel:d.channel,address:dest,cep:code,payment:selectedPayment,customer:link.name,phone:whatsapp,deliveryNotes:notes,simContact:identity.startsWith('sim:')?identity:'',point:area?.point,attachedReturnCoupon:codeCoupon,coupon,quote:{total:summary.total/100,freightCents:freight,discountCents:discount}});
       updateOther({basket:[],channel:'',cep:'',address:'',payment:'',attachedReturnCoupon:'',confirmedChatOrderId:order.id},siteOrderMessage(summary,order.id,whatsapp),'IA Prensa');
       updateOther({},order.payment==='Online'?'✅ Pedido recebido. Aguardando a aprovação do pagamento online.':'✅ Pedido recebido. '+(order.stage===2?'Já está em preparo.':'Aguardando o aceite da equipe.'),'IA Prensa');
       chatCustomerPhones[link.index]=whatsapp;
