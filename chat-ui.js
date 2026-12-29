@@ -1,7 +1,7 @@
 let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='',declinedOffers=[];
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
-try{auto=localStorage.getItem('gerencia-auto-accept')==='true';}catch{}
+try{auto=localStorage.getItem('gerencia-auto-accept')==='true';aiToken=localStorage.getItem('gerencia-ai-access-token')||'';}catch{}
 function setAutoAccept(enabled){
   try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
   catch{alert('Não foi possível salvar a configuração do aceite automático.');render();return;}
@@ -701,17 +701,17 @@ async function checkAi(token=aiToken){
     const s=await r.json();
     if(s.version!=='workers-ai-v1')throw Error('status');
     aiStatus=s;
-    if(token&&s.authenticated){aiToken=token;aiError='';if(typeof processLoyalty==='function')processReturnCoupons();if(typeof refreshVoiceUsage==='function')refreshVoiceUsage();}
-    else if(token){aiToken='';aiError=s.available?'Chave de acesso incorreta.':'IA ainda não configurada na Cloudflare.';}
+    if(token&&s.authenticated){aiToken=token;aiError='';try{localStorage.setItem('gerencia-ai-access-token',token);}catch{}if(typeof processLoyalty==='function')processReturnCoupons();if(typeof refreshVoiceUsage==='function')refreshVoiceUsage();}
+    else if(token){aiToken='';try{if(localStorage.getItem('gerencia-ai-access-token')===token)localStorage.removeItem('gerencia-ai-access-token');}catch{}aiError=s.available?'Chave de acesso incorreta.':'IA ainda não configurada na Cloudflare.';}
   }catch{aiStatus={available:false};aiError='O serviço de IA ainda não está publicado ou está indisponível.';}
   finally{aiStatusBusy=false;refreshChat();}
 }
-function connectAi(){const e=document.querySelector('#aiAccessToken');const token=e?.value.trim();if(!token||token.length<20){alert('Informe a chave de acesso configurada na Cloudflare.');return;}e.value='';checkAi(token);}
+function connectAi(){const e=document.querySelector('#aiAccessToken');const token=e?.value.trim();if(!token||token.length<20){alert('Informe a chave de acesso configurada na Cloudflare.');return;}checkAi(token);}
 function aiPanel(){
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
   if(active)return '<div class="ai-state ai-online"><b>● Workers AI conectada</b><small>'+esc(aiStatus.model)+' · cota do plano Cloudflare</small>'+(typeof voiceUsageLabel==='function'?voiceUsageLabel():'')+'</div>';
   const waiting=aiStatus===null||aiStatusBusy;
-  return '<div class="ai-state"><b>'+(waiting?'Verificando conexão…':aiStatus?.available?'IA disponível · acesso protegido':'IA ainda não ativada')+'</b><small>'+(aiStatus?.available?'Insira a chave de acesso do robozeenho.':'O Worker precisa estar publicado com a ligação AI e a chave secreta.')+'</small>'+(aiError?'<small style="color:#b91c1c">'+esc(aiError)+'</small>':'')+(aiStatus?.available?'<input type="password" id="aiAccessToken" placeholder="Chave de acesso" autocomplete="off"><button onclick="connectAi()" '+(waiting?'disabled':'')+'>Conectar IA</button>':'')+'<button onclick="checkAi()" '+(waiting?'disabled':'')+'>Verificar conexão</button></div>';
+  return '<div class="ai-state"><b>'+(waiting?'Verificando conexão…':aiStatus?.available?'IA disponível · acesso protegido':'IA ainda não ativada')+'</b><small>'+(aiStatus?.available?'Insira a chave de acesso do robozeenho.':'O Worker precisa estar publicado com a ligação AI e a chave secreta.')+'</small>'+(aiError?'<small style="color:#b91c1c">'+esc(aiError)+'</small>':'')+(aiStatus?.available?'<input type="password" id="aiAccessToken" placeholder="Chave de acesso" autocomplete="current-password" value="${esc(aiToken)}"><button onclick="connectAi()" '+(waiting?'disabled':'')+'>Conectar IA</button>':'')+'<button onclick="checkAi()" '+(waiting?'disabled':'')+'>Verificar conexão</button></div>';
 }
 function deliveryInquiry(t){
   const n=deliveryText(t);
