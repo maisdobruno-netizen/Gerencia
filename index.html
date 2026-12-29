@@ -655,7 +655,7 @@ function saveCatalogEditor(i,form){
   menu=next;dialog.close();menuView();
 }
 
-let coupons=JSON.parse(localStorage.getItem('gerencia-coupons-v1')||'[]');function couponSave(){localStorage.setItem('gerencia-coupons-v1',JSON.stringify(coupons))}function couponCreate(){const v=Number(document.querySelector('#couponValue').value),d=document.querySelector('#couponDate').value,m=document.querySelector('#couponReason').value.trim();if(!Number.isFinite(v)||v<=0||!m||(d&&d<new Date().toLocaleDateString('sv-SE')))return alert('Confira valor, motivo e validade.');coupons.push({id:Date.now(),customer,customerKey:chatCustomerIdentity(),cents:Math.round(v*100),expiry:d||null,reason:m,status:'Disponível'});couponSave();say('Simulador','Disponibilizamos um crédito de '+money(v)+' para seu próximo pedido. '+(d?'Válido até '+d.split('-').reverse().join('/')+'.':'Sem vencimento.'));chatView()}function couponPanel(){return '<details><summary>+ Cupom Express</summary><label>Valor (R$)<input id="couponValue" type="number" min="0.01" step="0.01" value="10"></label><label>Validade (deixe em branco para não vencer)<input id="couponDate" type="date"></label><label>Motivo interno<input id="couponReason"></label><button onclick="couponCreate()">Conceder crédito</button>'+coupons.filter(c=>(c.customerKey||c.customer)===chatCustomerIdentity()).map(c=>'<p>'+money(c.cents/100)+' · '+esc(c.status)+' · '+esc(c.expiry||'Sem validade')+' '+(c.status==='Disponível'?'<button onclick="couponCancel('+c.id+')">Cancelar</button>':'')+'</p>').join('')+'</details>'}function couponCancel(id){const c=coupons.find(c=>c.id===id);if(c&&(c.customerKey||c.customer)===chatCustomerIdentity()&&c.status==='Disponível'){c.status='Cancelado';couponSave();chatView()}}</script><script src="/order-workflow.js?v=delivery-eta-1"></script><script src="/return-coupons.js?v=ddd-1"></script><script src="/menu-text.js?v=1"></script><script src="/chat-ui.js?v=delivery-eta-1"></script><script src="/menu-bridge.js?v=pickup-payment-2"></script><script src="/customer-ui.js?v=ddd-1"></script><script src="/loyalty-rules.js?v=1"></script><script src="/loyalty.js?v=ddd-1"></script><script src="/audio-ui.js?v=voice-1"></script><script src="/online-payments.js?v=whatsapp-attention-1"></script><script>
+let coupons=JSON.parse(localStorage.getItem('gerencia-coupons-v1')||'[]');function couponSave(){localStorage.setItem('gerencia-coupons-v1',JSON.stringify(coupons))}function couponCreate(){const v=Number(document.querySelector('#couponValue').value),d=document.querySelector('#couponDate').value,m=document.querySelector('#couponReason').value.trim();if(!Number.isFinite(v)||v<=0||!m||(d&&d<new Date().toLocaleDateString('sv-SE')))return alert('Confira valor, motivo e validade.');coupons.push({id:Date.now(),customer,customerKey:chatCustomerIdentity(),cents:Math.round(v*100),expiry:d||null,reason:m,status:'Disponível'});couponSave();say('Simulador','Disponibilizamos um crédito de '+money(v)+' para seu próximo pedido. '+(d?'Válido até '+d.split('-').reverse().join('/')+'.':'Sem vencimento.'));chatView()}function couponPanel(){return '<details><summary>+ Cupom Express</summary><label>Valor (R$)<input id="couponValue" type="number" min="0.01" step="0.01" value="10"></label><label>Validade (deixe em branco para não vencer)<input id="couponDate" type="date"></label><label>Motivo interno<input id="couponReason"></label><button onclick="couponCreate()">Conceder crédito</button>'+coupons.filter(c=>(c.customerKey||c.customer)===chatCustomerIdentity()).map(c=>'<p>'+money(c.cents/100)+' · '+esc(c.status)+' · '+esc(c.expiry||'Sem validade')+' '+(c.status==='Disponível'?'<button onclick="couponCancel('+c.id+')">Cancelar</button>':'')+'</p>').join('')+'</details>'}function couponCancel(id){const c=coupons.find(c=>c.id===id);if(c&&(c.customerKey||c.customer)===chatCustomerIdentity()&&c.status==='Disponível'){c.status='Cancelado';couponSave();chatView()}}</script><script src="/order-workflow.js?v=delivery-eta-1"></script><script src="/return-coupons.js?v=ddd-1"></script><script src="/menu-text.js?v=1"></script><script src="/chat-ui.js?v=message-blocks-2"></script><script src="/menu-bridge.js?v=pickup-payment-2"></script><script src="/customer-ui.js?v=optional-order-customer-2"></script><script src="/loyalty-rules.js?v=1"></script><script src="/loyalty.js?v=ddd-1"></script><script src="/audio-ui.js?v=voice-1"></script><script src="/online-payments.js?v=whatsapp-attention-1"></script><script>
 
 let posEditIndex=-1;function posEdit(i){const x=posItems[i];const p=menu.find(p=>p.id===x.productId&&p.active);if(!p){alert('Produto indisponível para edição.');return}posEditIndex=i;posSelected=p;posView();document.querySelector('#posQty').value=x.quantity;document.querySelectorAll('.pos-add').forEach(e=>e.checked=x.adds.some(a=>a.name===e.dataset.name));document.querySelectorAll('.pos-remove').forEach(e=>e.checked=x.removes.includes(e.value))}let posItems=[],posCategory='Todos',posChannel='Mesa',posTable='',posAddress='',posCep='',posPayment='Pix',posSelected=null;function posOpen(table=''){if(!cashIsOpen()){alert('Abra o caixa para iniciar pedidos.');tab='Caixa';render();return;}if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}posDDD='19';posCustomerPhone='';posCustomerName='';posEditIndex=-1;posItems=[];posSelected=null;posCategory='Todos';posSearch='';posReturnTab=tab==='Salão'?'Salão':'Pedidos';posTable=table;if(table)posChannel='Mesa';posAddress='';posCep='';posDeliveryDetails=null;tab='PDV';render();if(posChannel==='Delivery')openPosDelivery()}function posChoose(id){posEditIndex=-1;posSelected=menu.find(p=>p.id===id&&p.active);posView()}function posAdd(){const p=posSelected;if(!p||!p.active||!Number.isFinite(p.price)||p.price<0)return;const q=Number(document.querySelector('#posQty').value);if(!Number.isInteger(q)||q<1||q>99)return;const adds=[...document.querySelectorAll('.pos-add:checked')].map(e=>({name:e.dataset.name,cents:Number(e.value)}));const removes=[...document.querySelectorAll('.pos-remove:checked')].map(e=>e.value);const item={productId:p.id,name:p.name,quantity:q,adds,removes,cents:q*(Math.round(p.price*100)+adds.reduce((s,a)=>s+a.cents,0))};if(posEditIndex>=0)posItems[posEditIndex]=item;else posItems.push(item);posEditIndex=-1;posSelected=null;posView()}function posTotal(){return orderTotal(posItems,posChannel,posPayment)+(posChannel==='Delivery'?(deliveryFreight(posAddress,posCep)??0)/100:0)}function setPosCep(value){const code=value.trim();posCep=/^\d{5}-?\d{3}$/.test(code)?code.replace('-',''):''}
 let posDeliveryDetails=null;
@@ -1348,7 +1348,7 @@ function render(){if(window.roboStore&&!window.roboStore.isReady())return;const 
 
   let activeLane=Math.min(4,Math.max(0,Number(localStorage.getItem('gerencia-mobile-lane'))||0));
   let showOlderFinalized=false,highlightedOrderId='';
-  let toastTimer=0,toastUndo=null,alertAudio=null,repeatTimer=0;
+  let toastTimer=0,toastUndo=null,alertAudio=null,repeatTimer=0,kdsClockTimer=0;
   let seenOrderIds=new Set(orders.map(order=>String(order.id)));
   let alertSettings=safeRead('gerencia-alert-settings-v1',{sound:{new:true,late:true,ready:true},repeatSeconds:60,readyMinutes:12});
   const acknowledged=new Set(safeRead('gerencia-alert-ack-v1',[]));
@@ -1525,21 +1525,53 @@ function render(){if(window.roboStore&&!window.roboStore.isReady())return;const 
   function deliveryAttentionBadge(){
     return '<div class="ops-special-attention" role="note" aria-label="Atenção: entrega contém bebida ou bolo. Conferir antes de sair."><span aria-hidden="true">⚠</span><strong>CONFERIR BEBIDA / BOLO</strong></div>';
   }
+  function kdsClockDuration(started,now=Date.now()){
+    const total=Math.max(0,Math.floor((now-Number(started))/1000));
+    const hours=Math.floor(total/3600),minutes=Math.floor((total%3600)/60),seconds=total%60;
+    return hours?hours+'h '+String(minutes).padStart(2,'0')+'m '+String(seconds).padStart(2,'0')+'s':minutes+'m '+String(seconds).padStart(2,'0')+'s';
+  }
+  function kdsUpper(value){return escHtml(String(value??'').toLocaleUpperCase('pt-BR'))}
+  function updateKdsClocks(){
+    if(tab!=='KDS')return;
+    const now=Date.now();
+    document.querySelectorAll('#screen [data-ops-kds-clock][data-ops-kds-start]').forEach(element=>{
+      const started=Number(element.dataset.opsKdsStart);
+      if(!Number.isFinite(started)||started<=0)return;
+      const overdue=now-started>=5*60*1000;
+      const elapsed=element.querySelector('[data-kds-elapsed]');
+      const state=element.querySelector('[data-kds-time-state]');
+      if(elapsed)elapsed.textContent=kdsClockDuration(started,now);
+      if(state)state.textContent=overdue?'ATRASADO':'DENTRO DO TEMPO';
+      element.classList.toggle('is-overdue',overdue);
+      element.setAttribute('aria-label',(overdue?'Atrasado. Preparo há ':'Dentro do tempo. Preparo há ')+kdsClockDuration(started,now));
+      element.closest('.ops-kds-card')?.classList.toggle('kds-time-overdue',overdue);
+    });
+  }
   function renderKds(){
     const queue=orders.filter(order=>order.stage===2&&!order.cancelledAt).sort((a,b)=>Number(b.channel==='Mesa')-Number(a.channel==='Mesa')||(a.createdAt||0)-(b.createdAt||0));
+    const now=Date.now();
     const cards=queue.map(order=>{
       const rawChannel=String(order.channel||'').trim();
       const channelKey=rawChannel.toLocaleLowerCase('pt-BR');
       const table=String(order.table||'—').replace(/^mesa\s*/i,'');
       const modality=channelKey==='mesa'?'Mesa '+table:channelKey==='delivery'||channelKey==='entrega'?'Delivery':channelKey==='balcão'||channelKey==='balcao'?'Balcão':channelKey==='retirada'?'Retirada':rawChannel||'Retirada';
-      const started=Number(prepStart(order));
-      const deadline=Number(order.deadline);
-      const hasDeadline=Number.isFinite(deadline)&&deadline>0;
-      const late=hasDeadline&&deadline<=Date.now();
+      const started=Number(prepStart(order))||Number(order.createdAt)||now;
+      const overdue=now-started>=5*60*1000;
+      const label=String(orderLabel(order));
+      const numberSize=Math.max(96,138-Math.max(0,label.length-3)*14);
+      const items=(order.items||[]).map((item,index)=>{
+        const key=order.id+':'+index;
+        const additions=(item.adds||[]).map(add=>'<small>+ '+kdsUpper(add.name)+'</small>').join('');
+        const removals=(item.removes||[]).map(remove=>'<small class="manual-removal">SEM '+kdsUpper(remove)+'</small>').join('');
+        const notes=item.notes?'<small class="ops-kds-item-note"><b>OBS:</b> '+kdsUpper(item.notes)+'</small>':'';
+        return '<label class="ops-kds-item"><input type="checkbox" '+(kdsChecks[key]?'checked':'')+' onchange="window.opsCheckKds(\''+key+'\',this.checked)"><span><b>'+Number(item.quantity||1)+'× '+kdsUpper(item.name)+'</b>'+additions+removals+notes+'</span></label>';
+      }).join('');
+      const observation=[order.notes,order.observation].filter(Boolean).join(' · ');
       const attention=deliveryNeedsSpecialCheck(order)?deliveryAttentionBadge():'';
-      return '<article class="ops-kds-card '+(late?'late':'')+'" data-kds-order="'+order.id+'"><div class="ops-kds-card-head"><strong class="ops-kds-number" style="--kds-length:'+String(orderLabel(order)).length+'">'+escHtml(orderLabel(order))+'</strong><span class="ops-kds-modality">'+escHtml(modality)+'</span></div>'+attention+'<div class="ops-kds-elapsed" data-kds-clock="'+order.id+'" data-kds-start="'+started+'">Preparo há '+kdsElapsedLabel(started)+'</div><div class="ops-kds-status '+(late?'late':'')+'" '+(hasDeadline?'data-kds-late-deadline="'+deadline+'"':'')+'>'+(late?lateDuration(deadline):hasDeadline?'Dentro do tempo':'Prazo não definido')+'</div><button class="primary" onclick="advance('+order.id+')">Marcar preparo concluído</button></article>';
+      return '<article class="ops-kds-card '+(overdue?'kds-time-overdue':'')+'" data-kds-order="'+order.id+'"><div class="ops-kds-card-head"><strong class="ops-kds-number" style="--kds-number-size:'+numberSize+'px">'+escHtml(label)+'</strong><span class="ops-kds-time'+(overdue?' is-overdue':'')+'" data-ops-kds-clock="'+order.id+'" data-ops-kds-start="'+started+'" role="timer" aria-label="'+(overdue?'Atrasado. Preparo há ':'Dentro do tempo. Preparo há ')+kdsClockDuration(started,now)+'"><small>PREPARO</small><strong data-kds-elapsed>'+kdsClockDuration(started,now)+'</strong><b data-kds-time-state>'+(overdue?'ATRASADO':'DENTRO DO TEMPO')+'</b></span></div><span class="ops-kds-modality">'+escHtml(modality)+'</span>'+attention+(observation?'<div class="ops-order-note"><b>OBSERVAÇÃO</b> '+kdsUpper(observation)+'</div>':'')+'<div class="ops-kds-items">'+(items||'<p>Pedido sem itens cadastrados.</p>')+'</div><button class="primary" onclick="advance('+order.id+')">Marcar preparo concluído</button></article>';
     }).join('');
     screen.innerHTML='<section class="ops-kds-screen"><div class="ops-section-head"><div><h2>Cozinha</h2><p>Fila: mesas primeiro; depois, o pedido mais antigo.</p></div><span>'+queue.length+' na fila</span></div><div class="ops-kds-list">'+(cards||'<div class="ops-empty"><b>Fila vazia</b><p>Nenhum pedido está em preparo. Pedidos aceitos aparecem aqui.</p></div>')+'</div></section>';
+    updateKdsClocks();
   }
   window.opsCheckKds=(key,value)=>{kdsChecks[key]=Boolean(value);safeWrite('gerencia-kds-checks-v1',kdsChecks)};
   function renderDispatch(){
@@ -1673,6 +1705,40 @@ function render(){if(window.roboStore&&!window.roboStore.isReady())return;const 
       @media(max-width:620px){body>header{margin-left:0!important;padding:10px 12px!important;min-height:0!important;gap:8px}main{margin-left:0!important;padding:10px 10px 80px!important}nav{position:fixed!important;top:auto!important;bottom:0!important;left:0!important;right:0!important;width:100%!important;height:62px!important;z-index:45!important;display:flex!important;flex-direction:row!important;align-items:stretch!important;overflow-x:auto!important;padding:4px!important;background:#102b4e!important}nav:before,nav:after{display:none!important}nav button{flex:1 0 48px!important;min-width:48px!important;padding:7px 4px!important;font-size:10px!important}.nav-name{display:block!important;font-size:9px!important}.nav-letter{font-size:16px!important}.header-controls{width:100%;gap:5px}.store-settings>summary,.cash-header>summary{padding:7px 9px;font-size:11px}.ops-alert-center>summary{padding:7px 9px;font-size:11px}.ops-alert-center>summary span{display:none}.kanban-toolbar{display:grid!important;grid-template-columns:minmax(90px,.7fr) minmax(100px,1.3fr)!important;gap:6px!important;margin:0 0 5px!important;padding:0!important}.kanban-toolbar input{grid-column:auto!important;width:100%!important;min-width:0!important}.kanban-filters{display:flex!important;overflow:auto;grid-column:auto;min-width:0}.kanban-filters button{flex:1 0 auto!important;padding:7px!important;font-size:11px!important}.kanban-toolbar>button:not(.kanban-new){display:none!important}.kanban-toolbar .kanban-new{width:auto!important;padding:8px!important;font-size:12px!important}.kanban-toolbar #kanbanResults{display:none!important}.ops-mobile-lanes button{font-size:11px;padding:8px}.ops-incoming-banner{top:6px;padding:11px}.ops-incoming-banner>div{min-width:100%}.ops-incoming-banner>div strong{font-size:19px}.ops-incoming-banner button{flex:1;font-size:12px;padding:8px}.ops-toast{bottom:70px;width:calc(100vw - 20px);justify-content:space-between}.board-chat-reopen{bottom:72px!important;right:10px!important}.ops-alert-popover{position:fixed;top:auto;bottom:68px;left:8px;right:8px;width:auto;max-height:65vh}.ops-kds-list,.ops-dispatch-list{grid-template-columns:1fr}.ops-section-head{align-items:flex-start}.ops-detail-head h2{font-size:20px}.ops-detail-grid dl{grid-template-columns:1fr}.ops-detail-grid dd{margin-bottom:5px}.ops-detail-actions>*{flex:1 1 45%}.report-kpis{grid-template-columns:1fr 1fr!important;gap:7px!important}.report-kpis article{padding:11px!important}.report-kpis strong{font-size:18px!important}.menu-grid{grid-template-columns:1fr!important}.ops-cash-review{font-size:13px}.pos-order-fields{grid-template-columns:1fr 1fr!important}.pos-order-fields label:nth-child(3){grid-column:1/-1}.ops-dispatch-block{padding:8px}.catalog-row-actions button{font-size:11px;padding:6px!important}}
     `;style.textContent+='.chat-reply-layout{display:grid;gap:9px;min-width:190px;line-height:1.5}.chat-reply-layout>p{margin:0;line-height:1.5}.chat-reply-title{display:block;font-size:14px;line-height:1.35;margin:0 0 1px}.chat-reply-item{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border:1px solid #e5eaf0;border-radius:9px;background:#f7f9fc}.chat-reply-item>span{font-size:16px}.chat-reply-item>b{flex:1}.chat-reply-item>strong{white-space:nowrap}.chat-reply-total{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;background:#fff3df;color:#55320a}.chat-reply-total>span:nth-child(2){flex:1}.chat-reply-total strong{white-space:nowrap;font-size:15px}.chat-reply-info,.chat-reply-offer{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:9px}.chat-reply-info{background:#f1f5f9;color:#334155}.chat-reply-offer{background:#f3f7e8;color:#405514;font-weight:600}.chat-reply-info>span,.chat-reply-offer>span{flex:none}@media(max-width:620px){.chat-reply-layout{min-width:0;gap:8px}.chat-reply-item{padding:7px 8px;flex-wrap:wrap}.chat-reply-item>b{min-width:120px}.chat-reply-total{flex-wrap:wrap}.chat-reply-total strong{margin-left:25px}}'+
       '.order-workspace{display:flex!important;align-items:stretch!important;gap:8px!important;width:100%!important;height:100%!important;min-height:0!important;min-width:0!important}.board-work-area{display:flex!important;flex:1 1 0!important;flex-direction:column!important;width:auto!important;min-width:0!important;height:100%!important;min-height:0!important}.board-work-area .kanban-toolbar{flex:none!important}.board-lanes-scroll{flex:1 1 auto!important;height:0!important;min-height:0!important;min-width:0!important;width:100%!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-gutter:stable}.board-lanes-scroll #kanbanColumns{width:100%!important;min-width:0!important;min-height:100%!important;gap:8px!important;overflow:visible!important;align-items:stretch!important}.board-lanes-scroll #kanbanColumns>section{min-width:0!important;min-height:0!important;overflow-wrap:anywhere}.board-divider{display:grid!important;flex:0 0 9px!important}#boardChat{position:relative!important;inset:auto!important;z-index:3!important;flex:0 0 clamp(330px,var(--chat-share,34%),520px)!important;width:auto!important;min-width:0!important;max-width:520px!important;height:100%!important;min-height:0!important;max-height:100%!important;overflow:auto!important;margin:0!important;box-shadow:0 6px 24px #10223a18!important;border:1px solid #dce3ed!important;border-radius:14px!important;background:#fff!important}.board-chat-reopen{position:static!important;inset:auto!important;display:flex!important;flex:0 0 42px!important;align-self:stretch!important;align-items:center!important;justify-content:center!important;writing-mode:vertical-rl!important;transform:none!important;margin:0!important;border-radius:10px!important;box-shadow:none!important}@media(max-width:1100px){.order-workspace{display:block!important;height:auto!important;min-height:0!important}.board-work-area{display:block!important;width:100%!important;height:auto!important;min-height:0!important}.board-lanes-scroll{height:auto!important;overflow:visible!important}.board-lanes-scroll #kanbanColumns{width:100%!important;min-width:0!important;min-height:0!important;grid-template-columns:minmax(0,1fr)!important}.board-lanes-scroll #kanbanColumns>section{min-width:0!important}#boardChat{position:fixed!important;right:12px!important;bottom:74px!important;top:auto!important;width:min(440px,calc(100vw - 24px))!important;min-width:0!important;max-width:none!important;height:min(700px,calc(100dvh - 98px))!important;max-height:min(700px,calc(100dvh - 98px))!important;z-index:35!important}.board-divider{display:none!important}.board-chat-reopen{position:fixed!important;right:16px!important;bottom:76px!important;z-index:36!important;writing-mode:horizontal-tb!important;box-shadow:0 9px 30px #10223a30!important}}';document.head.append(style);
+    if(!$('#ops-kds-visual-styles')){
+      const kdsStyle=document.createElement('style');kdsStyle.id='ops-kds-visual-styles';kdsStyle.textContent=`
+        .ops-kds-screen .ops-kds-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))!important;gap:14px!important;align-items:start;width:100%;max-width:3400px!important;margin-inline:auto;overflow-x:hidden!important}
+        .ops-kds-screen .ops-kds-card{container-type:inline-size;box-sizing:border-box;min-width:0!important;max-width:100%!important;padding:14px!important;overflow:hidden}
+        .ops-kds-screen .ops-kds-card-head{display:grid!important;grid-template-columns:minmax(0,1fr) 82px!important;align-items:center!important;gap:8px!important;width:100%;min-width:0}
+        .ops-kds-screen .ops-kds-number{display:block;min-width:0;font-size:var(--kds-number-size,138px)!important;line-height:.84;letter-spacing:-.06em;font-weight:950!important;white-space:nowrap}
+        .ops-kds-screen .ops-kds-time{display:grid;place-content:center;gap:2px;box-sizing:border-box;width:82px;min-width:82px;min-height:68px;padding:6px 4px;border:2px solid #9bc9a7;border-radius:11px;background:#e9f6ed;color:#17653a;text-align:center;font-variant-numeric:tabular-nums}
+        .ops-kds-screen .ops-kds-time>small{font-size:10px;font-weight:900;letter-spacing:.06em}
+        .ops-kds-screen .ops-kds-time>[data-kds-elapsed]{font-size:14px;font-weight:950;line-height:1.1;white-space:nowrap}
+        .ops-kds-screen .ops-kds-time>[data-kds-time-state]{font-size:9px;font-weight:950;line-height:1.1}
+        .ops-kds-screen .ops-kds-time.is-overdue{border-color:#991b1b;background:#b91c1c;color:#fff;animation:ops-kds-alert-blink .8s steps(2,end) infinite}
+        .ops-kds-screen .ops-kds-card.kds-time-overdue{border-left:6px solid #b91c1c!important}
+        .ops-kds-screen .ops-kds-modality{justify-self:start;max-width:100%;margin:0;padding:7px 10px;border-radius:9px;background:#eaf0f7;color:#162849;font-size:16px;font-weight:900;line-height:1.2}
+        .ops-kds-screen .ops-kds-items{display:grid;gap:0;min-width:0}
+        .ops-kds-screen .ops-kds-item{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:9px 0;border-top:1px solid #e6ebf2}
+        .ops-kds-screen .ops-kds-item input{flex:none;width:23px!important;height:23px!important;accent-color:#c44c0b}
+        .ops-kds-screen .ops-kds-item span,.ops-kds-screen .ops-kds-item span b,.ops-kds-screen .ops-kds-item span small{font-weight:950!important;text-transform:uppercase;letter-spacing:.015em}
+        .ops-kds-screen .ops-kds-item span{display:grid;gap:3px;min-width:0;font-size:15px;line-height:1.35}
+        .ops-kds-screen .ops-kds-item span small{font-size:13px}
+        .ops-kds-screen .ops-kds-item-note{padding:5px 7px;border-radius:5px;background:#fff0b3;color:#724800}
+        .ops-kds-screen .ops-order-note{padding:8px 10px;border-radius:7px;background:#fff0b3;color:#724800;font-weight:850;text-transform:uppercase}
+        .ops-kds-screen .ops-kds-card>button{min-height:48px;font-weight:850}
+        @keyframes ops-kds-alert-blink{0%,100%{background:#b91c1c;color:#fff;box-shadow:0 0 0 0 #b91c1c}50%{background:#fff;color:#991b1b;box-shadow:0 0 0 4px #b91c1c}}
+        @media(max-width:620px){
+          .ops-kds-screen .ops-kds-list{grid-template-columns:minmax(0,1fr)!important}
+          .ops-kds-screen .ops-kds-card-head{grid-template-columns:minmax(0,1fr) 78px!important;gap:7px!important}
+          .ops-kds-screen .ops-kds-number{font-size:min(var(--kds-number-size,138px),clamp(82px,calc(37cqi - 4px),138px))!important}
+          .ops-kds-screen .ops-kds-time{width:78px;min-width:78px;min-height:64px}
+          .ops-kds-screen .ops-kds-item span{font-size:14px}
+          .ops-kds-screen .ops-kds-item span small{font-size:12px}
+        }
+        @media(prefers-reduced-motion:reduce){.ops-kds-screen .ops-kds-time.is-overdue{animation:none}}
+      `;document.head.append(kdsStyle);
+    }
   }
 
   function initialize(){
@@ -1683,6 +1749,7 @@ function render(){if(window.roboStore&&!window.roboStore.isReady())return;const 
     render();
     notificationPass();
     if(!repeatTimer)repeatTimer=setInterval(notificationPass,15000);
+    if(!kdsClockTimer)kdsClockTimer=setInterval(updateKdsClocks,1000);
   }
   initialize();
 })();
