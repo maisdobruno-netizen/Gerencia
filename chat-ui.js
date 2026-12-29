@@ -1382,13 +1382,33 @@ function chatBody(message){
   if(message.w==='Cliente')return esc(message.t);
   const blocks=String(message.t||'').split('```');
   if(blocks.length>=3)return blocks.map((part,index)=>index%2?'<pre style="white-space:pre;overflow-x:auto;font-family:monospace;margin:8px 0">'+esc(part)+'</pre>':esc(part)).join('');
-  if(!/^(Estas são as opções disponíveis:|Cardápio do Prensa Americana)\n/.test(message.t))return esc(message.t);
-  return message.t.split('\n').map(line=>{
+  if(/^(Estas são as opções disponíveis:|Cardápio do Prensa Americana)\n/.test(message.t))return message.t.split('\n').map(line=>{
     if(line.startsWith('• '))return '<b>'+esc(line)+'</b>';
     const match=line.match(/^(.+) (-{2,}) (\d+,\d\d)$/);
     if(!match)return esc(line);
     return '<span class="menu-price"><span>'+esc(match[1])+'</span><span aria-hidden="true">'+match[2]+'</span><b>'+match[3]+'</b></span>';
   }).join('\n');
+  const lines=String(message.t||'').split(/\n+/).map(line=>line.trim()).filter(Boolean),clean=[];
+  for(const line of lines){
+    const sentences=line.match(/[^.!?]+[.!?]?/g)||[line];
+    const unique=[];
+    for(const sentence of sentences){const value=sentence.trim();if(value&&!unique.some(previous=>previous.toLocaleLowerCase('pt-BR')===value.toLocaleLowerCase('pt-BR')))unique.push(value)}
+    const normalized=unique.join(' ').replace(/\s+/g,' ').trim();
+    if(normalized&&!clean.some(previous=>previous.toLocaleLowerCase('pt-BR')===normalized.toLocaleLowerCase('pt-BR')))clean.push(normalized);
+  }
+  if(!clean.length)return '';
+  return '<div class="chat-reply-layout">'+clean.map(line=>{
+    if(/^Pedido atualizado:?$/i.test(line))return '<strong class="chat-reply-title">✅ Pedido atualizado</strong>';
+    const item=line.match(/^(\d+)\s*[x×]\s*(.+?)(?:\s+[—-]\s+(R\$\s*[\d.,]+))?$/i);
+    if(item)return '<div class="chat-reply-item"><span aria-hidden="true">🍽️</span><b>'+esc(item[1]+' × '+item[2])+'</b>'+(item[3]?'<strong>'+esc(item[3])+'</strong>':'')+'</div>';
+    const amount=line.match(/^(Subtotal dos itens(?:, sem entrega)?|Total atual(?: com entrega)?):\s*(R\$\s*[\d.,]+)\.?$/i);
+    if(amount)return '<div class="chat-reply-total"><span aria-hidden="true">💰</span><span>'+esc(amount[1])+'</span><strong>'+esc(amount[2])+'</strong></div>';
+    if(/modalidade e o frete ainda não foram definidos/i.test(line)||/aguardando validação do endereço/i.test(line))return '<p class="chat-reply-info"><span aria-hidden="true">🚚</span><span>'+esc(line)+'</span></p>';
+    if(/quer .*(batata|bebida|acompanhamento|sobremesa)/i.test(line))return '<p class="chat-reply-offer"><span aria-hidden="true">✨</span><span>'+esc(line)+'</span></p>';
+    if(/não encontrei|não temos|não está disponível|não temos cadastrad/i.test(line))return '<p class="chat-reply-info"><span aria-hidden="true">🔎</span><span>'+esc(line)+'</span></p>';
+    if(/pagamento|pix|dinheiro|crédito|débito|maquininha/i.test(line))return '<p class="chat-reply-info"><span aria-hidden="true">💳</span><span>'+esc(line)+'</span></p>';
+    return '<p>'+esc(line)+'</p>';
+  }).join('')+'</div>';
 }
 function chatPaymentAction(message){
   if(message.paymentRetryOrderId)return '<button type="button" class="pickup-route" onclick="retryOnlinePayment('+Number(message.paymentRetryOrderId)+')">Tentar pagamento novamente</button>';
