@@ -431,11 +431,12 @@ function deliveryDetails(message, awaitingCep=false) {
 
 function checkoutAnswer(c) {
   const answer = replyText(c.message);
-  const delivery = /^(?:(?:e |vai ser |pode ser )?(?:para |pra )?(?:entrega|delivery)|(?:manda|entrega) (?:aqui |la )?em casa|(?:pode |pra |para )entregar)$/;
+  const delivery = /^(?:(?:e |vai ser |pode ser )?(?:para |pra )?(?:entrega|delivery)|(?:manda|entrega) (?:aqui |la )?em casa|(?:pode |pra |para )entregar|(?:(?:quero|gostaria de|vou) )?(?:fazer|realizar) (?:um )?pedido (?:para |pra )?(?:entrega|delivery)|(?:(?:quero|gostaria de|vou) )?pedir (?:para |pra )?(?:entrega|delivery))$/;
   const pickup = /^(?:(?:e |vai ser |pode ser )?(?:para |pra )?(?:retirada|balcao)|(?:vou |passo (?:ai )?(?:pra |para ))(?:buscar|retirar)|(?:buscar|retirar) no balcao)$/;
   const channel = !c.message.endsWith('?') && (delivery.test(answer) ? 'Delivery' : pickup.test(answer) ? 'Balcão' : '');
-  if (channel && c.cart.length) {
-    return respond(c,decision('checkout',{channel,resolved:c.question==='channel'}));
+  if (channel) {
+    if (c.cart.length) return respond(c,decision('checkout',{channel,resolved:c.question==='channel'}));
+    return respond(c,decision('change',{channel,resolved:c.question==='channel'}));
   }
   if (!c.checkout || !c.cart.length || c.question && c.question!=='payment') return null;
   const paymentName=answer.replace(/^(?:(?:vou |quero )?pagar (?:no |na |com )?|(?:vai ser|pode ser|prefiro) (?:no |na )?)/,'')
@@ -681,6 +682,10 @@ export function createReply(r,c){
   if(r.changed){
     const offer=upsellPrompt(upsellStage(r.cart,c.menu,r.declinedOffers),c.menu);
     return summary+offer;
+  }
+  if(!r.cart.length && r.channel && r.channel!==c.channel){
+    const mode=r.channel==='Delivery'?'entrega':'retirada no balcão';
+    return 'Perfeito, anotei que será para '+mode+'. O que você gostaria de pedir?';
   }
   if(r.channel!==c.channel||r.address!==c.address||r.payment!==c.payment)return 'Certo, já anotei essa informação. Quer acrescentar mais alguma coisa ou finalizar?';
   return 'Posso ajudar com o cardápio, anotar seu pedido ou chamar um atendente. O que você prefere?';
