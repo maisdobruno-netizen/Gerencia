@@ -318,7 +318,24 @@ body:has(.order-workspace:not(.nav-folded)) #nav button{white-space:normal;overf
 #screen .kds-card .kds-late-badge>span:last-child{display:flex;flex-direction:column;gap:2px;min-width:0}
 #screen .kds-card .kds-late-badge strong{display:block;color:#fff;font-size:12px;line-height:1.2;letter-spacing:.03em}
 #screen .kds-card .kds-late-badge small{display:block;margin:0;color:#fff;font-size:11px;line-height:1.25;font-weight:700}
-</style></head><body><header><div class="page-title-wrap"><img class="mobile-brand" src="/robozeenho-logo.png?v=1" alt="Robozeenho"><h1 id="screenTitle">Operação em tempo real</h1></div><div id="storeControls"></div></header><main><div class="notice">Pedidos e cardápio fictícios locais. WhatsApp e Machine desconectados.</div><nav id="nav"></nav><section id="screen"></section></main><div id="drinkEditor"></div><dialog id="customerProfileDialog" aria-label="Cadastro do cliente"></dialog><dialog id="orderDetail" aria-labelledby="orderDetailTitle"></dialog><dialog id="manualItemDialog" aria-labelledby="manualItemTitle"></dialog><script>
+</style><style id="kds-compact-layout">
+  .ops-kds-screen{width:100%;min-width:0;overflow-x:hidden}
+  .ops-kds-screen .ops-kds-list{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));align-items:start;gap:10px;width:100%;min-width:0;overflow-x:hidden}
+  .ops-kds-screen .ops-kds-card{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;width:100%;min-width:0;max-width:100%;min-height:0;margin:0!important;padding:12px!important;overflow:hidden;border:1px solid #d8dee8;border-left:4px solid #cf570b;border-radius:12px;background:#fff}
+  .ops-kds-screen .ops-kds-card header{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+  .ops-kds-screen .ops-kds-card header>b{font-size:24px;line-height:1.15}
+  .ops-kds-screen .ops-kds-modality{font-size:14px;font-weight:700;overflow-wrap:anywhere}
+  .ops-kds-screen .ops-kds-elapsed{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3}
+  .ops-kds-screen .ops-kds-status{align-self:flex-start;padding:5px 8px;border-radius:999px;background:#e9f7ed;color:#176b35;font-size:12px;font-weight:700;line-height:1.2}
+  .ops-kds-screen .ops-kds-status.late{background:#ffe8e7;color:#b42318}
+  .ops-kds-screen .ops-kds-card.late{border-left-color:#d92d20;background:#fffafa}
+  .ops-kds-screen .ops-kds-card>button{width:100%;min-width:0;margin:0!important;padding:9px 8px!important;font-size:12px;line-height:1.2;white-space:normal}
+  @media(max-width:1700px){.ops-kds-screen .ops-kds-list{grid-template-columns:repeat(6,minmax(0,1fr))}}
+  @media(max-width:1250px){.ops-kds-screen .ops-kds-list{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  @media(max-width:850px){.ops-kds-screen .ops-kds-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:520px){.ops-kds-screen .ops-kds-list{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head><body><header><div class="page-title-wrap"><img class="mobile-brand" src="/robozeenho-logo.png?v=1" alt="Robozeenho"><h1 id="screenTitle">Operação em tempo real</h1></div><div id="storeControls"></div></header><main><div class="notice">Pedidos e cardápio fictícios locais. WhatsApp e Machine desconectados.</div><nav id="nav"></nav><section id="screen"></section></main><div id="drinkEditor"></div><dialog id="customerProfileDialog" aria-label="Cadastro do cliente"></dialog><dialog id="orderDetail" aria-labelledby="orderDetailTitle"></dialog><dialog id="manualItemDialog" aria-labelledby="manualItemTitle"></dialog><script>
 const stages=['Rascunho','Confirmado','Produção','Pronto para entrega','Em entrega','Entregue'];const tabs=['Pedidos','KDS','Expedição','Cardápio','Atendimento','Clientes','Salão','Frete','Prazos','Desempenho','Impressão','Caixa'];let tab='Pedidos';let orders=[];try{orders=JSON.parse(localStorage.getItem('gerencia-demo-v1')||'[]')}catch{};const screen=document.querySelector('#screen');const nav=document.querySelector('#nav');function save(){localStorage.setItem('gerencia-demo-v1',JSON.stringify(orders));render()}function add(){if(!cashIsOpen()){alert('Abra o caixa para iniciar pedidos.');tab='Caixa';render();return;}const channel=document.querySelector('#channel').value;orders.push({id:Math.max(0,...orders.map(o=>o.id))+1,channel,stage:0,createdAt:Date.now(),deadline:Date.now()+20*60000});save()}let autoCourier=false;
 try{autoCourier=localStorage.getItem('gerencia-auto-courier')==='true';}catch{}
 function setAutoCourier(enabled){
@@ -351,11 +368,24 @@ function updateKanbanCountdowns(){
     element.closest('article').classList.toggle('late',deadline<now);
   });
 }
+function kdsElapsedLabel(started,now=Date.now()){
+  const total=Math.max(0,Math.floor((now-Number(started))/1000));
+  const hours=Math.floor(total/3600),minutes=Math.floor((total%3600)/60),seconds=total%60;
+  return hours?hours+'h '+minutes+'m':minutes+'m '+String(seconds).padStart(2,'0')+'s';
+}
 function updateKdsCountdowns(){
   const now=Date.now();
+  document.querySelectorAll('#screen [data-kds-start]').forEach(element=>{
+    const started=Number(element.dataset.kdsStart);
+    if(Number.isFinite(started)&&started>0)element.textContent='Preparo há '+kdsElapsedLabel(started,now);
+  });
   document.querySelectorAll('#screen [data-kds-late-deadline]').forEach(element=>{
     const deadline=Number(element.dataset.kdsLateDeadline);
-    if(Number.isFinite(deadline))element.textContent=lateDuration(deadline,now);
+    if(!Number.isFinite(deadline)||deadline<=0)return;
+    const late=deadline<=now;
+    element.textContent=late?lateDuration(deadline,now):'Dentro do tempo';
+    element.classList.toggle('late',late);
+    element.closest('.ops-kds-card')?.classList.toggle('late',late);
   });
 }
 function kanbanOrderInfo(order){
@@ -1386,11 +1416,18 @@ function render(){const title=document.querySelector('#screenTitle');if(title)ti
   }
   function renderKds(){
     const queue=orders.filter(order=>order.stage===2&&!order.cancelledAt).sort((a,b)=>Number(b.channel==='Mesa')-Number(a.channel==='Mesa')||(a.createdAt||0)-(b.createdAt||0));
-    screen.innerHTML='<div class="ops-section-head"><div><h2>Cozinha</h2><p>Fila: mesas primeiro; depois, o pedido mais antigo.</p></div><span>'+queue.length+' na fila</span></div><div class="ops-kds-list">'+(queue.map(order=>{
-      const lines=(order.items||[]).map((item,index)=>{const key=order.id+':'+index;return '<label class="ops-kds-item"><input type="checkbox" '+(kdsChecks[key]?'checked':'')+' onchange="window.opsCheckKds(\''+key+'\',this.checked)"><span><b>'+item.quantity+'× '+escHtml(item.name)+'</b>'+item.adds.map(add=>'<small>+ '+escHtml(add.name)+'</small>').join('')+item.removes.map(remove=>'<small class="manual-removal">SEM '+escHtml(remove)+'</small>').join('')+(item.notes?'<small><b>OBS:</b> '+escHtml(item.notes)+'</small>':'')+'</span></label>'}).join('');
-      const elapsed=minutesSince(prepStart(order));const observation=[order.notes,order.observation,...(order.items||[]).map(item=>item.notes)].filter(Boolean).join(' · ');
-      return '<article class="ops-kds-card '+(order.deadline<Date.now()?'late':'')+'" data-kds-order="'+order.id+'"><header><b>'+orderLabel(order)+'</b><span data-kds-clock="'+order.id+'">em preparo há '+elapsed+' min</span></header><p>'+escHtml(order.channel==='Mesa'?'Mesa '+(order.table||'—'):order.channel==='Balcão'?'Retirada':'Entrega')+'</p>'+(observation?'<div class="ops-order-note"><b>OBS</b> '+escHtml(observation)+'</div>':'')+'<div class="ops-kds-items">'+(lines||'<p>Pedido sem itens cadastrados.</p>')+'</div><button class="primary" onclick="advance('+order.id+')">Marcar preparo concluído</button></article>';
-    }).join('')||'<div class="ops-empty"><b>Fila vazia</b><p>Nenhum pedido está em preparo. Pedidos aceitos aparecem aqui.</p></div>')+'</div>';
+    const cards=queue.map(order=>{
+      const rawChannel=String(order.channel||'').trim();
+      const channelKey=rawChannel.toLocaleLowerCase('pt-BR');
+      const table=String(order.table||'—').replace(/^mesa\\s*/i,'');
+      const modality=channelKey==='mesa'?'Mesa '+table:channelKey==='delivery'||channelKey==='entrega'?'Delivery':channelKey==='balcão'||channelKey==='balcao'?'Balcão':channelKey==='retirada'?'Retirada':rawChannel||'Retirada';
+      const started=Number(prepStart(order));
+      const deadline=Number(order.deadline);
+      const hasDeadline=Number.isFinite(deadline)&&deadline>0;
+      const late=hasDeadline&&deadline<=Date.now();
+      return '<article class="ops-kds-card '+(late?'late':'')+'" data-kds-order="'+order.id+'"><header><b>'+escHtml(orderLabel(order))+'</b><span class="ops-kds-modality">'+escHtml(modality)+'</span></header><div class="ops-kds-elapsed" data-kds-clock="'+order.id+'" data-kds-start="'+started+'">Preparo há '+kdsElapsedLabel(started)+'</div><div class="ops-kds-status '+(late?'late':'')+'" '+(hasDeadline?'data-kds-late-deadline="'+deadline+'"':'')+'>'+(late?lateDuration(deadline):hasDeadline?'Dentro do tempo':'Prazo não definido')+'</div><button class="primary" onclick="advance('+order.id+')">Marcar preparo concluído</button></article>';
+    }).join('');
+    screen.innerHTML='<section class="ops-kds-screen"><div class="ops-section-head"><div><h2>Cozinha</h2><p>Fila: mesas primeiro; depois, o pedido mais antigo.</p></div><span>'+queue.length+' na fila</span></div><div class="ops-kds-list">'+(cards||'<div class="ops-empty"><b>Fila vazia</b><p>Nenhum pedido está em preparo. Pedidos aceitos aparecem aqui.</p></div>')+'</div></section>';
   }
   window.opsCheckKds=(key,value)=>{kdsChecks[key]=Boolean(value);safeWrite('gerencia-kds-checks-v1',kdsChecks)};
   function renderDispatch(){
