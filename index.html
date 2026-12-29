@@ -1419,7 +1419,7 @@ function render(){const title=document.querySelector('#screenTitle');if(title)ti
     const cards=queue.map(order=>{
       const rawChannel=String(order.channel||'').trim();
       const channelKey=rawChannel.toLocaleLowerCase('pt-BR');
-      const table=String(order.table||'—').replace(/^mesa\\s*/i,'');
+      const table=String(order.table||'—').replace(/^mesa\s*/i,'');
       const modality=channelKey==='mesa'?'Mesa '+table:channelKey==='delivery'||channelKey==='entrega'?'Delivery':channelKey==='balcão'||channelKey==='balcao'?'Balcão':channelKey==='retirada'?'Retirada':rawChannel||'Retirada';
       const started=Number(prepStart(order));
       const deadline=Number(order.deadline);
