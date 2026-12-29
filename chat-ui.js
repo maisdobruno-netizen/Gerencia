@@ -731,7 +731,7 @@ function deliveryPin(t){
 }
 function splitOrderOffers(reply){
   const text=String(reply||'');
-  const pattern=/(?:quer batata frita como acompanhamento\?|quer alguma bebida\?(?:\s*se sim,\s*me diga qual e quantas unidades\.?)?|(?:deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido\??(?:\s*se sim[^\n.!?]*(?:[.!?]|$))?|(?:(?:quer|deseja)(?: (?:uma|alguma))? sobremesas?|(?:você\s+)?gostaria de(?: (?:uma|alguma))? sobremesas?|(?:quer|deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? sobremesas?(?: ao pedido)?)\?)/gi;
+  const pattern=/(?:quer batata frita como acompanhamento\?|quer alguma bebida\?(?:\s*se sim,\s*me diga qual e quantas unidades\.?)?|(?:deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido\??(?:\s*se sim[^\n.!?]*(?:[.!?]|$))?|(?:quer [^.!?\n]{1,100} como sobremesa|(?:(?:quer|deseja)(?: (?:uma|alguma))? sobremesas?|(?:você\s+)?gostaria de(?: (?:uma|alguma))? sobremesas?|(?:quer|deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? sobremesas?(?: ao pedido)?))\?)/gi;
   const parts=[];let cursor=0,match;
   while((match=pattern.exec(text))){
     const before=text.slice(cursor,match.index).trim();
@@ -745,7 +745,8 @@ function splitOrderOffers(reply){
 }
 
 function isDessertOffer(text){
-  return /\b(?:(?:quer|deseja)(?: (?:uma|alguma))? sobremesas?|(?:voce )?gostaria de(?: (?:uma|alguma))? sobremesas?|(?:quer|deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? sobremesas?(?: ao pedido)?)\b/.test(deliveryText(text||''));
+  const normalized=deliveryText(text||'');
+  return /\b(?:(?:quer|deseja)(?: (?:uma|alguma))? sobremesas?|(?:voce )?gostaria de(?: (?:uma|alguma))? sobremesas?|(?:quer|deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? sobremesas?(?: ao pedido)?)\b/.test(normalized)||/\bquer\b[^.!?\n]{1,100}\bcomo sobremesa\b/.test(normalized);
 }
 
 function chatQuestionActions(message,last){
