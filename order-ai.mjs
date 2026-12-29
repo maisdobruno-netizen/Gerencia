@@ -67,9 +67,17 @@ const replyText = value => wording(value).replace(/[,!.?]/g,' ').replace(/\s+/g,
 const decision = (intent, fields={}) => ({
   intent, ops:[], focusIds:[], question:'', channel:'', address:'', payment:'', resolved:false, ...fields
 });
-function respond(c, d, reply) {
+const offerStages=['side','drink','dessert'];
+function explicitOfferDeclines(message, prior=[]) {
+  const text=replyText(message),declined=new Set(Array.isArray(prior)?prior.filter(stage=>offerStages.includes(stage)):[]);
+  if(/\b(?:sem|nao quero|nao precisa|dispensa|pode tirar) (?:a )?(?:batata frita|batata|fritas|acompanhamento)\b/.test(text))declined.add('side');
+  if(/\b(?:sem|nao quero|nao precisa|dispensa|pode tirar) (?:a |o )?(?:bebida|refrigerante|suco|agua)\b/.test(text))declined.add('drink');
+  if(/\b(?:sem|nao quero|nao precisa|dispensa|pode tirar) (?:a |o )?(?:sobremesa|bolo)\b/.test(text))declined.add('dessert');
+  return [...declined];
+}
+function respond(c, d, reply, metadata={}) {
   const result = applyDecision(d,c);
-  return {...result,reply:reply ?? createReply(result,c)};
+  return {...result,...metadata,reply:reply ?? createReply({...result,...metadata},c)};
 }
 
 // The aliases only match products that are available in the current catalog.
@@ -265,11 +273,12 @@ function offerStage(c) {
 function hasCategory(cart,menu,category) {
   return cart.some(row=>menu.find(product=>product.id===row.productId)?.category===category);
 }
-function upsellStage(cart,menu) {
+function upsellStage(cart,menu,declinedOffers=[]) {
   if(!hasCategory(cart,menu,'Lanches')) return '';
-  if(!hasCategory(cart,menu,'Acompanhamentos')) return 'side';
-  if(!hasCategory(cart,menu,'Bebidas')) return 'drink';
-  if(!hasCategory(cart,menu,'Sobremesas')) return 'dessert';
+  const declined=new Set(declinedOffers);
+  if(!hasCategory(cart,menu,'Acompanhamentos')&&!declined.has('side')) return 'side';
+  if(!hasCategory(cart,menu,'Bebidas')&&!declined.has('drink')) return 'drink';
+  if(!hasCategory(cart,menu,'Sobremesas')&&!declined.has('dessert')) return 'dessert';
   return 'done';
 }
 function upsellPrompt(stage,menu) {
@@ -308,13 +317,15 @@ export function declineOffer(c){
   const message = replyText(c.message);
   if (!declineWords.test(message) || c.question || !c.cart.length) return null;
   const stage=offerStage(c);
-  if(stage==='side') return respond(c,decision('change'),upsellPrompt(
-    hasCategory(c.cart,c.menu,'Bebidas')?'dessert':'drink',c.menu));
-  if(stage==='drink') return respond(c,decision('change'),upsellPrompt('dessert',c.menu));
-  if(stage==='dessert'||stage==='done') return respond(c,decision('checkout'));
+  const declinedOffers=stage&&offerStages.includes(stage)
+    ? [...new Set([...(c.declinedOffers||[]),stage])]
+    : [...(c.declinedOffers||[])];
+  if(stage==='side'||stage==='drink') return respond(c,decision('change'),upsellPrompt(
+    upsellStage(c.cart,c.menu,declinedOffers),c.menu),{declinedOffers});
+  if(stage==='dessert'||stage==='done') return respond(c,decision('checkout'),undefined,{declinedOffers});
   const closes = /^(?:sem mais|so isso|e so isso|somente isso|nada mais|por enquanto so isso|pode fechar|pode finalizar)$/.test(message);
   if(!closes) return null;
-  return respond(c,decision('checkout'));
+  return respond(c,decision('checkout'),undefined,{declinedOffers});
 }
 
 export function explicitRemoval(c){
@@ -479,8 +490,56 @@ function adjustQuantity(c) {
   return respond(c,decision('change',{ops:[operation]}));
 }
 
+function escapePattern(value){return value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+');}
+function compoundOptionEdit(c){
+  if(!c.cart.length)return null;
+  const text=wording(c.message).replace(/[.!?]+$/,'');
+  const lineOptions=(row,index)=>{
+    const product=c.menu.find(entry=>entry.id===row.productId);if(!product)return null;
+    const mentions=(values,verbs)=>values.filter(value=>{
+      const name=escapePattern(wording(value));
+      return new RegExp('(?:^|\\b)(?:'+verbs+')\\s+(?:(?:o|a|os|as|um|uma)\\s+)?'+name+'(?:\\s+extra)?\\b').test(text);
+    });
+    const removes=mentions(product.removals,'sem|tira|tirar|retira|retirar|remove|remover');
+    const adds=mentions(product.additions.map(option=>option.name),'com|coloca|colocar|adiciona|adicionar|acrescenta|acrescentar');
+    return {row,index,product,removes,adds};
+  };
+  const entries=c.cart.map(lineOptions).filter(Boolean);
+  const explicitlyNamed=new Set(c.menu.filter(product=>[product.name,...product.aliases].some(value=>{
+    const name=wording(value);return name&&(' '+text+' ').includes(' '+name+' ');
+  })).map(product=>product.id));
+  const named=entries.filter(entry=>explicitlyNamed.has(entry.product.id));
+  const candidates=(named.length?named:entries).filter(entry=>entry.removes.length&&entry.adds.length);
+  if(!candidates.length)return null;
+  if(candidates.length!==1){
+    const ids=uniq(candidates.map(entry=>entry.product.id));
+    return respond(c,decision('clarify',{question:'target',focusIds:ids}),
+      'Encontrei mais de um item que pode receber essas alterações. Em qual lanche você quer retirar e adicionar os ingredientes?');
+  }
+  const {row,index,product,removes,adds}=candidates[0];
+  if(c.cart.filter(entry=>entry.productId===product.id).length!==1){
+    return respond(c,decision('clarify',{question:'target',focusIds:[product.id]}),
+      'Há mais de uma linha de '+product.name+' no pedido. Qual delas você quer alterar?');
+  }
+  const nextRemoves=uniq([...row.removes,...removes]);
+  const nextAdds=uniq([...row.adds.map(option=>option.name),...adds]).map(name=>product.additions.find(option=>norm(option.name)===norm(name)));
+  if(nextAdds.some(option=>nextRemoves.some(name=>norm(name)===norm(option.name)))){
+    return respond(c,decision('clarify',{question:'option',focusIds:[product.id]}),
+      'A mesma opção não pode ser adicionada e retirada ao mesmo tempo. Pode confirmar como quer o '+product.name+'?');
+  }
+  if(nextRemoves.length===row.removes.length&&nextAdds.length===row.adds.length){
+    return respond(c,decision('info',{focusIds:[product.id]}),
+      'Essas alterações já estão anotadas no '+product.name+'.');
+  }
+  return respond(c,decision('change',{focusIds:[product.id],ops:[{
+    type:'replace',index,productId:product.id,quantity:row.quantity,
+    adds:nextAdds.map(option=>option.name),removes:nextRemoves
+  }]}));
+}
+
 export function knownTurn(c) {
-  return acceptOffer(c) || declineOffer(c) || checkoutAnswer(c) || correctRemovalCount(c) || explicitRemoval(c) || adjustQuantity(c) || compactOrder(c);
+  return combinedPriceQuestion(c) || acceptOffer(c) || declineOffer(c) || checkoutAnswer(c) ||
+    correctRemovalCount(c) || compoundOptionEdit(c) || explicitRemoval(c) || adjustQuantity(c) || compactOrder(c);
 }
 export function interpret(data,menu,cart) {
   const message=clean(data.message,800);if(!message)fail();
@@ -491,14 +550,17 @@ export function interpret(data,menu,cart) {
   const cep=channel==='Delivery' ? normalizeCep(data.cep) : '';
   const question=allowed(data.question,questions)?data.question:'';
   const checkout=!!data.checkout;
+  const declinedOffers=Array.isArray(data.declinedOffers)?data.declinedOffers.filter(stage=>offerStages.includes(stage)).slice(0,3):[];
   const snapshot={menu,cart:cart.map((x,index)=>({index,productId:x.productId,name:x.name,quantity:x.quantity,adds:x.adds.map(a=>a.name),removes:x.removes})),channel,address,cep,payment,question,checkout,history,message};
-  return {menu,cart,channel,address,cep,payment,question,checkout,message,history,messages:[{role:'system',content:GUIDE},{role:'user',content:JSON.stringify(snapshot)}]};
+  return {menu,cart,channel,address,cep,payment,question,checkout,declinedOffers,message,history,messages:[{role:'system',content:GUIDE},{role:'user',content:JSON.stringify({...snapshot,declinedOffers})}]};
 }
 export function applyDecision(d,c){
   if(!d||!allowed(d.intent,intents)||!Array.isArray(d.ops)||d.ops.length>12||!Array.isArray(d.focusIds)||d.focusIds.length>12||!allowed(d.question,questions)||!allowed(d.channel,channels)||!allowed(d.payment,payments)||typeof d.address!=='string'||typeof d.resolved!=='boolean')fail('decision');
   const focus=uniq(d.focusIds.map(id=>{if(!c.menu.some(p=>p.id===id))fail();return id;}));
   if(!['change','checkout','clarify'].includes(d.intent)&&d.ops.length)fail();
-  let question=d.question||((c.question&&!d.resolved)?c.question:'');
+  // A validated catalog operation resolves an older doubt by default. Keep a
+  // new question from this turn, but never let an unanswered old one override it.
+  let question=d.question||((c.question&&!d.resolved&&!d.ops.length)?c.question:'');
   const cart=c.cart.map(x=>({...x})); const replaced=new Set(), removed=new Set(), appended=[];
   for(const op of d.ops){
     if(!op||!allowed(op.type,['add','modify','replace','remove']))fail('operation');
@@ -552,40 +614,75 @@ export function applyDecision(d,c){
     else if(!payment||channel==='Delivery'&&payment==='Cartão')next='payment';
     else next='review';
   }
-  return {cart:resultCart,channel,address,cep,payment,question,checkout,intent:d.intent,focus,next,changed:d.ops.length>0};
+  const declinedOffers=explicitOfferDeclines(c.message,c.declinedOffers);
+  return {cart:resultCart,channel,address,cep,payment,question,checkout,intent:d.intent,focus,next,changed:d.ops.length>0,declinedOffers};
+}
+const orderSubtotal=cart=>cart.reduce((sum,row)=>sum+row.cents,0);
+function orderAmountLine(cart,channel){
+  const subtotal=money(orderSubtotal(cart));
+  if(channel==='Delivery')return 'Subtotal dos itens, sem entrega: '+subtotal+'.';
+  if(channel==='Balcão')return 'Total atual: '+subtotal+'.';
+  return 'Subtotal dos itens: '+subtotal+'. A modalidade e o frete ainda não foram definidos.';
+}
+function asksOrderTotal(message){
+  const text=wording(message);
+  return /\bquanto (?:ficou|deu|esta|e) (?:tudo(?: ate agora)?|o pedido(?: ate agora)?|ate agora)\b|\btotal(?: atual| do pedido)?\b/.test(text);
+}
+function combinedPriceQuestion(c){
+  if(!asksOrderTotal(c.message))return null;
+  const text=wording(c.message);
+  const match=text.match(/(?:quanto custa|qual (?:e )?o preco (?:do|da|de)) (.+?)(?=$|\?)/);
+  if(!match)return null;
+  const target=match[1].replace(/[.!?]+$/,'').trim().replace(/^(?:(?:o|a|um|uma) )+/,'');
+  const products=productFor(target,catalogNames(c.menu));
+  if(products.length!==1)return null;
+  return respond(c,decision('price',{focusIds:[products[0].id]}));
 }
 const line = x => x.quantity+'× '+x.name+x.adds.map(a=>' + '+a.name).join('')+x.removes.map(a=>' sem '+a).join('');
 const qtext={product:'Qual produto do nosso cardápio você quis dizer?',quantity:'Quantas unidades você deseja?',option:'Qual adicional ou retirada você quer? Preciso confirmar para não errar.',target:'Em qual dos itens você quer fazer essa alteração?',availability:'Não encontrei essa opção cadastrada. Quer escolher outra do cardápio?',general:'Pode me explicar só um pouco melhor o que você deseja?',brand:'Você precisa de uma marca ou tamanho específico? Vou confirmar a disponibilidade.',payment:'Qual será a forma de pagamento? Recomendamos pagamento online via PagBank. Também aceitamos Pix, dinheiro, crédito ou débito.',address:'Pode me informar a rua, o número, o bairro e o CEP da entrega?',channel:'É para entrega ou retirada no balcão?'};
 export function createReply(r,c){
   const focus=c.menu.filter(p=>r.focus.includes(p.id));
   const listed=focus.map(p=>p.name).join(', ');
+  const summary=r.changed
+    ? 'Pedido atualizado:\n'+(r.cart.map(line).join('\n')||'Nenhum item por enquanto.')+'\n'+orderAmountLine(r.cart,r.channel)+'\n'
+    : '';
   if(r.next==='human')return r.intent==='allergy'?'Vou pedir para a equipe confirmar os ingredientes e o risco de contato cruzado antes de continuar.':'Claro! Vou chamar um atendente para continuar com você.';
   if(r.next==='cancel')return 'Quer mesmo cancelar todo o pedido? Responda CANCELAR PEDIDO para confirmar, ou continue pedindo.';
   if(r.intent==='menu')return globalThis.prensaMenuText(c.menu);
-  if(r.intent==='price')return focus.length?focus.map(p=>p.name+' — '+money(p.priceCents)).join('\n'):'De qual produto você quer saber o preço?';
+  if(r.intent==='price'){
+    const prices=focus.length?focus.map(p=>p.name+' — '+money(p.priceCents)).join('\n'):'De qual produto você quer saber o preço?';
+    return asksOrderTotal(c.message)
+      ? (c.cart.length?orderAmountLine(c.cart,c.channel):'O pedido ainda não tem itens.')+'\n'+prices
+      : prices;
+  }
   if(r.intent==='info')return focus.length?focus.map(p=>p.name+': '+(p.ingredients||'Ingredientes não informados.')+(p.portion?' ('+p.portion+')':'')).join('\n'):'De qual produto você quer saber os ingredientes?';
   if(r.next==='clarify'){
-    if(r.question==='product' && focus.length>1 && focus.every(p=>p.category==='Bebidas'))return 'Qual sabor você prefere? '+listed+'.';
+    if(r.question==='product' && focus.length>1 && focus.every(p=>p.category==='Bebidas'))return summary+'Qual sabor você prefere? '+listed+'.';
     const options=r.question==='option'&&focus.length===1?[...focus[0].additions.map(a=>'+ '+a.name),...focus[0].removals.map(a=>'sem '+a)].join(', '):'';
-    return (r.changed?'Anotei os itens que ficaram claros. ':'')+qtext[r.question]+(options?' Opções cadastradas para '+listed+': '+options+'.':listed?' Opções do cardápio: '+listed+'.':'');
+    if(r.question==='availability'){
+      const alternatives=c.menu.filter(p=>p.category==='Lanches').slice(0,3).map(p=>p.name);
+      return summary+'Não encontrei essa opção no cardápio.'+(alternatives.length?' Posso sugerir '+alternatives.join(', ')+'?':'');
+    }
+    return summary+qtext[r.question]+(options?' Opções cadastradas para '+listed+': '+options+'.':listed?' Opções do cardápio: '+listed+'.':'');
   }
-  if(r.next==='channel')return 'Perfeito! É para entrega ou retirada no balcão?';
-  if(r.next==='address')return r.cep
+  if(r.next==='channel')return summary+'Perfeito! É para entrega ou retirada no balcão?';
+  if(r.next==='address')return summary+(r.cep
     ? 'Anotei o CEP. Qual é a rua, o número e o bairro da entrega?'
-    : 'Qual é a rua, o número, o bairro e o CEP da entrega?';
-  if(r.next==='cep')return 'Anotei o endereço. Qual é o CEP da entrega?';
+    : 'Qual é a rua, o número, o bairro e o CEP da entrega?');
+  if(r.next==='cep')return summary+'Anotei o endereço. Qual é o CEP da entrega?';
   if(r.next==='payment') {
-    if(r.channel==='Delivery' && r.payment==='Cartão')return 'Na entrega, você prefere crédito ou débito? O pagamento na maquininha acrescenta R$ 2,00 ao pedido.';
-    if(r.channel==='Delivery')return 'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank para confirmar com rapidez. Também aceitamos Pix, dinheiro, crédito ou débito na entrega. A maquininha acrescenta R$ 2,00. Dinheiro é isento da taxa de retorno.';
-    return 'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank para confirmar com rapidez. Também aceitamos Pix, crédito, débito ou dinheiro.';
+    if(r.channel==='Delivery' && r.payment==='Cartão')return summary+'Na entrega, você prefere crédito ou débito? O pagamento na maquininha acrescenta R$ 2,00 ao pedido.';
+    if(r.channel==='Delivery')return summary+'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank para confirmar com rapidez. Também aceitamos Pix, dinheiro, crédito ou débito na entrega. A maquininha acrescenta R$ 2,00. Dinheiro é isento da taxa de retorno.';
+    return summary+'Qual será a forma de pagamento? Recomendamos o pagamento online via PagBank para confirmar com rapidez. Também aceitamos Pix, crédito, débito ou dinheiro.';
   }
   if(r.next==='empty')return 'Antes de fechar, o que você gostaria de pedir?';
   if(r.next==='review')return '';
   if(r.intent==='greeting')return 'Olá! 😊 Tudo bem? Aqui é o Prensa Americana. O que você vai querer hoje? Posso mostrar nosso cardápio.';
   if(r.changed){
-    const offer=upsellPrompt(upsellStage(r.cart,c.menu),c.menu);
-    return 'Anotado! Seu pedido está assim:\n'+(r.cart.map(line).join('\n')||'Nenhum item por enquanto.')+'\n'+offer;
+    const offer=upsellPrompt(upsellStage(r.cart,c.menu,r.declinedOffers),c.menu);
+    return summary+offer;
   }
   if(r.channel!==c.channel||r.address!==c.address||r.payment!==c.payment)return 'Certo, já anotei essa informação. Quer acrescentar mais alguma coisa ou finalizar?';
   return 'Posso ajudar com o cardápio, anotar seu pedido ou chamar um atendente. O que você prefere?';
 }
+
