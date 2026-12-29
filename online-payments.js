@@ -5,7 +5,7 @@ function awaitingOnlinePayment(order) {
 }
 
 function paymentActions(order) {
-  if(order?.channel==='Balcão'&&order.onlineStatus!=='paid')return '<p><b>Pagamento será escolhido ao retirar na loja.</b></p>';
+  if(order?.channel==='Balcão'&&order.stage<5&&order.onlineStatus!=='paid')return '<p><b>Pagamento será escolhido ao retirar na loja.</b></p>';
   if(!order?.onlinePaymentId)return '';
   if(order.onlineStatus==='paid')return '<p><b>Pagamento aprovado · teste</b></p>';
   if(order.onlineStatus==='needs_review'){
