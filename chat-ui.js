@@ -1388,37 +1388,9 @@ function fillBoardReply(value){
   if(draft){draft.value=value;draft.focus?.();}
 }
 function chatBody(message){
-  if(message.w==='Cliente')return esc(message.t);
-  const blocks=String(message.t||'').split('```');
-  if(blocks.length>=3)return blocks.map((part,index)=>index%2?'<pre style="white-space:pre;overflow-x:auto;font-family:monospace;margin:8px 0">'+esc(part)+'</pre>':esc(part)).join('');
-  if(/^(Estas são as opções disponíveis:|Cardápio do Prensa Americana)\n/.test(message.t))return message.t.split('\n').map(line=>{
-    if(line.startsWith('• '))return '<b>'+esc(line)+'</b>';
-    const match=line.match(/^(.+) (-{2,}) (\d+,\d\d)$/);
-    if(!match)return esc(line);
-    return '<span class="menu-price"><span>'+esc(match[1])+'</span><span aria-hidden="true">'+match[2]+'</span><b>'+match[3]+'</b></span>';
-  }).join('\n');
-  const lines=String(message.t||'').split(/\n+/).map(line=>line.trim()).filter(Boolean),clean=[];
-  for(const line of lines){
-    const sentences=line.match(/[^.!?]+[.!?]?/g)||[line];
-    const unique=[];
-    for(const sentence of sentences){const value=sentence.trim();if(value&&!unique.some(previous=>previous.toLocaleLowerCase('pt-BR')===value.toLocaleLowerCase('pt-BR')))unique.push(value)}
-    const normalized=unique.join(' ').replace(/\s+/g,' ').trim();
-    if(normalized&&!clean.some(previous=>previous.toLocaleLowerCase('pt-BR')===normalized.toLocaleLowerCase('pt-BR')))clean.push(normalized);
-  }
-  if(!clean.length)return '';
-  return '<div class="chat-reply-layout">'+clean.map(line=>{
-    if(/^Pedido atualizado:?$/i.test(line))return '<strong class="chat-reply-title">✅ Pedido atualizado</strong>';
-    const item=line.match(/^(\d+)\s*[x×]\s*(.+?)(?:\s+[—-]\s+(R\$\s*[\d.,]+))?$/i);
-    if(item)return '<div class="chat-reply-item"><span aria-hidden="true">🍽️</span><b>'+esc(item[1]+' × '+item[2])+'</b>'+(item[3]?'<strong>'+esc(item[3])+'</strong>':'')+'</div>';
-    const amount=line.match(/^(Subtotal dos itens(?:, sem entrega)?|Total atual(?: com entrega)?):\s*(R\$\s*[\d.,]+)\.?$/i);
-    if(amount)return '<div class="chat-reply-total"><span aria-hidden="true">💰</span><span>'+esc(amount[1])+'</span><strong>'+esc(amount[2])+'</strong></div>';
-    if(/modalidade e o frete ainda não foram definidos/i.test(line)||/aguardando validação do endereço/i.test(line))return '<p class="chat-reply-info"><span aria-hidden="true">🚚</span><span>'+esc(line)+'</span></p>';
-    if(/quer .*(batata|bebida|acompanhamento|sobremesa)/i.test(line))return '<p class="chat-reply-offer"><span aria-hidden="true">✨</span><span>'+esc(line)+'</span></p>';
-    if(/não encontrei|não temos|não está disponível|não temos cadastrad/i.test(line))return '<p class="chat-reply-info"><span aria-hidden="true">🔎</span><span>'+esc(line)+'</span></p>';
-    if(/pagamento|pix|dinheiro|crédito|débito|maquininha/i.test(line))return '<p class="chat-reply-info"><span aria-hidden="true">💳</span><span>'+esc(line)+'</span></p>';
-    return '<p>'+esc(line)+'</p>';
-  }).join('')+'</div>';
+  return esc(String(message?.t??''));
 }
+
 function chatPaymentAction(message){
   if(message.paymentRetryOrderId)return '<button type="button" class="pickup-route" onclick="retryOnlinePayment('+Number(message.paymentRetryOrderId)+')">Tentar pagamento novamente</button>';
   if(!message.paymentUrl)return '';
@@ -1486,7 +1458,53 @@ function restoreReading(log,session,button){
   if(button)button.onclick=()=>{log.scrollTop=log.scrollHeight;remember()};
   remember();
 }
+function installWhatsAppPreviewStyles(){
+  if(document.getElementById('whatsapp-preview-styles'))return;
+  const style=document.createElement('style');style.id='whatsapp-preview-styles';
+  style.textContent=`
+    .wa-chat-log{background-color:#efeae2!important;background-image:radial-gradient(circle at 12px 12px,#9aa4a01c 1px,transparent 1.5px),radial-gradient(circle at 28px 26px,#9aa4a012 1px,transparent 1.5px)!important;background-size:38px 38px!important;padding:18px!important;display:flex!important;flex-direction:column!important;gap:8px!important;align-items:stretch!important;}
+    .wa-chat-log .wa-message{display:flex!important;flex-direction:column!important;align-self:flex-start!important;gap:3px;position:relative;box-sizing:border-box;width:fit-content;max-width:min(82%,620px);margin:0!important;padding:8px 10px 5px!important;border:0!important;border-radius:9px!important;background:#fff!important;color:#111b21!important;box-shadow:0 1px 1px #00000012!important;font-size:14px!important;line-height:1.42!important;white-space:normal!important;}
+    .wa-chat-log .wa-message.wa-outgoing{align-self:flex-end!important;background:#d9fdd3!important;}
+    .wa-chat-log .wa-message.wa-system{align-self:center!important;max-width:94%;background:#fff4ce!important;color:#5b512f!important;text-align:center;font-size:12px!important;padding:7px 11px!important;border-radius:8px!important;}
+    .wa-message-text{white-space:pre-wrap!important;overflow-wrap:anywhere;min-width:0;}
+    .wa-system-note{display:block!important;color:#807144!important;font-size:10px!important;font-weight:700;margin-bottom:3px;}
+    .wa-message-meta{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:12px;color:#667781;font-size:10px;line-height:1;}
+    .wa-message-meta time{display:inline!important;margin:0!important;color:inherit!important;font-size:10px!important;line-height:1!important;text-align:right!important;}
+    .wa-message-checks{font-size:12px;letter-spacing:-2px;color:#667781;line-height:1;}
+    .wa-chat-log .wa-message-actions{display:grid;gap:6px;min-width:0;margin-top:5px;}
+    .wa-chat-log .wa-message-actions>button,.wa-chat-log .wa-message-actions>a{width:100%;min-height:36px;margin:0!important;padding:7px 10px!important;border:1px solid #d8e3e8!important;border-radius:7px!important;background:#f8fbfc!important;color:#087e71!important;text-align:center;text-decoration:none;font-size:13px!important;font-weight:650;}
+    .wa-chat-log .wa-message-actions .delivery-card{margin:2px 0!important;padding:6px 8px!important;border:1px solid #e5e8e8!important;border-radius:8px;background:#f8fbfc;}
+    .wa-chat-log .wa-day-divider{align-self:center;padding:5px 10px;border-radius:7px;background:#fff;color:#667781;box-shadow:0 1px 1px #00000010;font-size:11px;}
+    .wa-chat-log .wa-typing{align-self:flex-start;display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:9px;background:#fff;color:#667781;font-size:13px;box-shadow:0 1px 1px #00000012;}
+    .wa-typing-dots{letter-spacing:2px;color:#25a58b;}
+    .wa-preview-header{display:flex;align-items:center;gap:10px;min-width:0;}
+    .wa-preview-brand{display:flex;align-items:center;gap:10px;min-width:0;}
+    .wa-preview-avatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;background:#0b806e;color:#fff;font-size:13px;font-weight:800;}
+    .wa-preview-name{display:grid;gap:3px;min-width:0;}
+    .wa-preview-name b{font-size:14px;color:#111b21;}
+    .wa-preview-name small{font-size:11px;color:#667781;}
+    .wa-preview-label{margin-left:auto;flex:none;padding:4px 7px;border-radius:999px;background:#e5f4ed;color:#13735d;font-size:9px;font-weight:800;letter-spacing:.04em;}
+    .wa-preview-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+    .wa-preview-actions button{width:auto!important;margin:0!important;}
+    @media(max-width:620px){.wa-chat-log{padding:12px!important}.wa-chat-log .wa-message{max-width:92%;font-size:13px!important}.wa-preview-avatar{width:36px;height:36px}.wa-preview-label{font-size:8px}}
+    #boardChat .board-chat-contact.wa-preview-header{justify-content:space-between;flex-wrap:wrap;background:#f7fbfa;border-bottom:1px solid #e5ece9;border-radius:0;padding:8px 10px;}
+    #boardChat .wa-chat-log{height:auto!important;min-height:0;flex:1 1 0;margin:0!important;border-radius:0!important;}
+    .chat-grid .chat-header.wa-preview-header{padding:0 0 12px;border-bottom:1px solid #e2e8f0;}
+    .chat-grid .wa-chat-log{height:480px;margin:0 0 12px;border-radius:0 0 10px 10px;}
+  `;
+  document.head.append(style);
+}
+
+function whatsappPreviewMessage(message,actions=''){
+  const outgoing=message.w==='Cliente',internal=message.w==='Sistema';
+  const kind=internal?'wa-system':outgoing?'wa-outgoing':'wa-incoming';
+  const time=String(message.time||'');
+  return `<div class="bubble wa-message ${kind}">${internal?'<small class="wa-system-note">Aviso interno do simulador · não enviado ao cliente</small>':''}<div class="wa-message-text${message.card==='visit'?' pickup-address':''}">${chatBody(message)}</div>${actions?'<div class="wa-message-actions">'+actions+'</div>':''}<div class="wa-message-meta"><time>${esc(time)}</time>${outgoing?'<span class="wa-message-checks" title="Mensagem simulada enviada" aria-label="Mensagem simulada enviada">✓✓</span>':''}</div></div>`;
+}
+
+function whatsappPreviewTyping(){return '<div class="wa-typing" role="status"><span>Prensa Americana está digitando</span><span class="wa-typing-dots" aria-hidden="true">•••</span></div>'}
 function chatView(savedDraft){
+  installWhatsAppPreviewStyles();
   const compact=tab==='Pedidos';
   const target=compact?document.querySelector('#boardChat'):screen;
   if(!target)return;
@@ -1498,10 +1516,15 @@ function chatView(savedDraft){
   const locked=(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))?' disabled':'';
   const active=aiStatus?.authenticated&&aiStatus?.available&&aiToken;
   const updates=simulatedCustomerUpdates(chatCustomerIdentity());
-  const messages=chat.map((message,index)=>{
+  const messages=(chat.length||updates.length?'<div class="wa-day-divider">Hoje</div>':'')+chat.map((message,index)=>{
     const card=message.card==='delivery'&&index===chat.length-1&&!aiBusy&&!human&&missingDeliveryDetails()?deliveryCard():inquiryCard(message,index===chat.length-1);
-    return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${chatPaymentAction(message)}${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message,index===chat.length-1)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
-  }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
+    const actions=chatPaymentAction(message)+(typeof siteCard==='function'?siteCard(message):'')+chatQuestionActions(message,index===chat.length-1)+renderReviewButtons(message.buttons)+card;
+    return whatsappPreviewMessage(message,actions);
+  }).join('')+updates.map(update=>{
+    const time=update.at?new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'';
+    const actions=(typeof loyaltyAction==='function'?loyaltyAction(update):'')+(update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':'');
+    return whatsappPreviewMessage({w:'Prensa Americana',t:update.text,time},actions);
+  }).join('');
   if(compact)target.innerHTML=`
     <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
@@ -1511,16 +1534,16 @@ function chatView(savedDraft){
         <button aria-pressed="${unreadOnly}" onclick="unreadOnly=true;chatView()">Não lidas ${demoContacts.filter(entry=>entry.unread).length}</button>
       </div><div id="boardContactRows">${contactRows()}</div>
     </section><div class="board-thread">
-    <div class="board-chat-contact">
-      <div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':active?'IA ativa':'WhatsApp desconectado · Simulador'}</small></div>
-      ${chatProfileControl()}
-      ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
+    <div class="board-chat-contact wa-preview-header">
+      <div class="wa-preview-brand"><span class="wa-preview-avatar" aria-hidden="true">PA</span><span class="wa-preview-name"><b>Prensa Americana</b><small>Prévia da conversa de ${esc(customer)}</small></span></div>
+      <span class="wa-preview-label">SIMULAÇÃO</span>
+      <div class="wa-preview-actions">${chatProfileControl()}${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}</div>
     </div>
     <div class="board-chat-tools">${typeof siteControl==="function"?siteControl():""}
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
     </div>
-    <div class="chat-log" aria-label="Mensagens da conversa">${messages}${aiBusy?'<div class="bubble">Digitando…</div>':''}</div>
+    <div class="chat-log wa-chat-log" aria-label="Prévia das mensagens no WhatsApp do cliente">${messages}${aiBusy?whatsappPreviewTyping():''}</div>
     <button hidden class="to-end">↓ Ir ao fim</button>
     <div class="board-actions">${quickReplyPanel()}
     ${typeof audioCompose==='function'?'<details class="board-audio" '+(audioOpen?'open':'')+'><summary>Áudio</summary>'+audioCompose()+'</details>':''}
@@ -1546,8 +1569,8 @@ function chatView(savedDraft){
       ${autoAcceptControl()}
     </article>
     <article>
-      <div class="chat-header"><div class="chat-avatar">CT</div><div><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}<small>${human?'Atendimento humano':active?'Workers AI ativa':'Aguardando IA'}</small></div></div>
-      <div class="chat-log">${messages}${aiBusy?'<div class="bubble"><small>IA Prensa</small><div>Digitando…</div></div>':''}</div>
+      <div class="chat-header wa-preview-header"><span class="wa-preview-avatar" aria-hidden="true">PA</span><span class="wa-preview-name"><b>Prensa Americana</b><small>Prévia da conversa de ${esc(customer)}</small></span><span class="wa-preview-label">SIMULAÇÃO</span></div>
+      <div class="chat-log wa-chat-log" aria-label="Prévia das mensagens no WhatsApp do cliente">${messages}${aiBusy?whatsappPreviewTyping():''}</div>
       ${typeof audioCompose==='function'?audioCompose():''}
       <input id="chatText" placeholder="Digite uma mensagem de teste…" value="${esc(draft)}"${locked} onkeydown="if(event.key==='Enter')chatSend()">
       <button class="primary" onclick="chatSend()"${locked}>${aiBusy?'Aguarde…':'Enviar como cliente'}</button>
