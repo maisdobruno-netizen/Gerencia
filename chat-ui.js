@@ -232,7 +232,7 @@ function replaceCustomerOrderAmount(reply){
   return reply.replace(/(?:Subtotal dos itens(?:, sem entrega)?|Total atual(?: com entrega)?): R\$ [\d.,]+\./,customerOrderAmountLine());
 }
 function total(){return chatQuote().total;}
-function refreshChat(){if(tab==='Atendimento'||tab==='Pedidos'&&document.querySelector('#boardChat'))chatView()}
+function refreshChat(){if(tab==='Atendimento'||tab==='Pedidos'&&document.querySelector('#boardChat'))chatView();if(typeof updateBoardChatAttention==='function')updateBoardChatAttention()}
 const knownAliases={
   1:['Classic Burger','classic'],2:['Bacon Burger','bacon'],3:['Salada Burger','salada'],4:['Double Burger','double'],
   5:['Chicken Crispy','chicken'],6:['Veggie Burger','veggie'],7:['Batata frita','batata'],8:['Anéis de cebola','anel de cebola'],
