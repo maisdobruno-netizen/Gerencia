@@ -1,10 +1,11 @@
 const pendingPaymentChecks=new Set();
 
 function awaitingOnlinePayment(order) {
-  return Boolean(order?.onlinePaymentId && order.onlineStatus!=='paid');
+  return Boolean(order?.channel==='Delivery'&&order?.onlinePaymentId&&order.onlineStatus!=='paid');
 }
 
 function paymentActions(order) {
+  if(order?.channel==='Balcão'&&order.onlineStatus!=='paid')return '<p><b>Pagamento será escolhido ao retirar na loja.</b></p>';
   if(!order?.onlinePaymentId)return '';
   if(order.onlineStatus==='paid')return '<p><b>Pagamento aprovado · teste</b></p>';
   if(order.onlineStatus==='needs_review'){
