@@ -615,7 +615,7 @@ function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const orderPayment=channel==='Balcão'?'Na loja':payment;
   const online=channel==='Delivery'&&orderPayment==='Online';
-  const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment:orderPayment,paymentFeeCents:paymentFeeCents(channel,orderPayment),freightCents:quote.freightCents};
+  const createdAt=Date.now(),order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt,deadline:createdAt+orderEtaMinutes(channel)*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment:orderPayment,paymentFeeCents:paymentFeeCents(channel,orderPayment),freightCents:quote.freightCents};
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'creating'});
   if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
