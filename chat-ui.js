@@ -535,6 +535,7 @@ function chatReview(){
   if(aiBusy||confirmedChatOrderId!==null)return;
   if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}
   if(question){alert('Esclareça a dúvida do cliente antes de finalizar.');return;}
+  if(channel==='Balcão')payment='Na loja';
   if(!basket.length||!channel||missingDeliveryDetails()||missingPaymentDetails()){alert('Complete os itens, a modalidade, o endereço com CEP na entrega e a forma de pagamento.');return;}
   if(channel==='Delivery'&&deliveryAreaResult(address,cep)?.status!=='inside'){
     return validateChatDelivery();
@@ -554,7 +555,6 @@ function chatReview(){
   const labelWidth=Math.max(18,...itemLabels.map(label=>label.length))+2;
   const itemLines=itemLabels.map((label,index)=>label.padEnd(labelWidth,' ')+money(basket[index].cents/100)).join('\n');
   const fee=paymentFeeCents(channel,payment);
-  if(channel==='Balcão')payment='Na loja';
   const paymentDetail=fee?'\n💳 Taxa da maquininha: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?'\n💵 Sem taxa de retorno para pagamento em dinheiro':'';
   const deliverySummary=channel==='Delivery'
     ?'\n\n📍 *Endereço de entrega*\n'+address+'\nCEP: '+formatCep(cep)+'\n🚚 Frete: '+money(quote.freightCents/100)+(deliveryNotes?'\n📝 Observação para o motoboy: '+deliveryNotes:'')
