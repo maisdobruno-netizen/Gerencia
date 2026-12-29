@@ -1427,7 +1427,9 @@ function chatPaymentAction(message){
 function draftBoardMenu(){
   const products=activeCatalog();
   if(!products.length){alert('O cardápio ainda não tem itens disponíveis.');return;}
+  if(aiBusy)return;
   fillBoardReply(prensaMenuText(products,true));
+  return humanReply();
 }
 function saveBoardReplies(form){
   const replies=quickReplies.map((_,index)=>form.elements['reply'+index].value.trim());
