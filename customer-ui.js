@@ -105,17 +105,22 @@ function crmHistory(p){
 }
 function posCustomerLookup(value){
   posCustomerPhone=value;
-  const p=customerProfile(phoneWithDDD(posDDD,value));
-  posCustomerName=p?.name||'';
-  const field=document.querySelector('#posCustomerName');if(field)field.value=posCustomerName;
+  const phone=String(value||'').trim();
+  const p=phone?customerProfile(phoneWithDDD(posDDD,phone)):null;
+  if(p?.name){
+    posCustomerName=p.name;
+    const field=document.querySelector('#posCustomerName');if(field)field.value=posCustomerName;
+  }
 }
 function posCustomerData(){
-  if(!posCustomerPhone.trim())return {};
-  const key=phoneWithDDD(posDDD,posCustomerPhone);
-  if(!key)throw Error('Informe o DDD e o telefone (8 ou 9 dígitos).');
-  const name=posCustomerName.trim()||customerProfile(key)?.name;
-  if(!name)throw Error('Informe o nome do cliente.');
-  return {customerPhone:key,customer:name};
+  const phone=String(posCustomerPhone||'').trim();
+  const name=String(posCustomerName||'').trim();
+  if(!phone)return name?{customer:name}:{};
+  const key=phoneWithDDD(posDDD,phone);
+  if(!key)throw Error('Informe o DDD e o telefone (8 ou 9 dígitos), ou deixe o telefone em branco.');
+  const knownName=customerProfile(key)?.name;
+  const customer=name||knownName;
+  return {customerPhone:key,...(customer?{customer}: {})};
 }
 
 // Move linked local records together. Never merge two existing identities.
