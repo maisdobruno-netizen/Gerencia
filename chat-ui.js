@@ -731,7 +731,7 @@ function deliveryPin(t){
 }
 function splitOrderOffers(reply){
   const text=String(reply||'');
-  const pattern=/(?:quer batata frita como acompanhamento\?|quer alguma bebida\?(?:\s*se sim,\s*me diga qual e quantas unidades\.?)?|(?:deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido\??(?:\s*se sim[^\n.!?]*(?:[.!?]|$))?)/gi;
+  const pattern=/(?:quer batata frita como acompanhamento\?|quer alguma bebida\?(?:\s*se sim,\s*me diga qual e quantas unidades\.?)?|(?:deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido\??(?:\s*se sim[^\n.!?]*(?:[.!?]|$))?|(?:(?:quer|deseja)(?: (?:uma|alguma))? sobremesas?|(?:você\s+)?gostaria de(?: (?:uma|alguma))? sobremesas?|(?:quer|deseja|(?:você\s+)?gostaria de) adicionar(?: (?:uma|alguma))? sobremesas?(?: ao pedido)?)\?)/gi;
   const parts=[];let cursor=0,match;
   while((match=pattern.exec(text))){
     const before=text.slice(cursor,match.index).trim();
@@ -744,6 +744,10 @@ function splitOrderOffers(reply){
   return parts.length?parts:[text];
 }
 
+function isDessertOffer(text){
+  return /\b(?:(?:quer|deseja)(?: (?:uma|alguma))? sobremesas?|(?:voce )?gostaria de(?: (?:uma|alguma))? sobremesas?|(?:quer|deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? sobremesas?(?: ao pedido)?)\b/.test(deliveryText(text||''));
+}
+
 function chatQuestionActions(message,last){
   if(!last||human||aiBusy||message.w!=='IA Prensa')return '';
   const text=deliveryText(message.t||'');
@@ -752,6 +756,9 @@ function chatQuestionActions(message,last){
   }
   if(/\b(?:quer alguma bebida|(?:deseja|(?:voce )?gostaria de) adicionar(?: (?:uma|alguma))? bebidas? ao pedido)\b/.test(text)){
     return '<div class="chat-choice-actions" role="group" aria-label="Deseja adicionar bebida ao pedido?"><button type="button" class="pickup-route" onclick="chatSend(\'Sim\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\'Não\')">Não</button></div>';
+  }
+  if(isDessertOffer(text)){
+    return '<div class="chat-choice-actions" role="group" aria-label="Deseja adicionar sobremesa ao pedido?"><button type="button" class="pickup-route" onclick="chatSend(\'Sim\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\'Não\')">Não</button></div>';
   }
   if(/quer batata frita como acompanhamento/.test(text)){
     return '<div class="chat-choice-actions" role="group" aria-label="Deseja batata frita como acompanhamento?"><button type="button" class="pickup-route" onclick="chatSend(\'Sim\')">Sim</button><button type="button" class="pickup-route" onclick="chatSend(\'Não\')">Não</button></div>';
@@ -924,6 +931,21 @@ async function chatSend(message,source='text'){
       question='';
       declinedOffers=[...new Set([...declinedOffers,'drink'])];
       say('IA Prensa','No momento, não há bebidas disponíveis no cardápio. Vou seguir sem bebida.');
+    }
+    refreshChat();return;
+  }
+  if(!human&&lastMessage?.w==='IA Prensa'&&isDessertOffer(lastMessage.t)&&/^(?:sim(?: por favor)?|quero|pode(?: ser)?|claro|isso)$/.test(n)){
+    if(e)e.value='';
+    say('Cliente',t);
+    const desserts=activeCatalog().filter(item=>/\b(?:sobremesas?|doces?)\b/.test(deliveryText(item.category)));
+    if(desserts.length){
+      question='product';
+      const list=desserts.map(item=>'• '+item.name+' — '+money(item.priceCents/100)).join('\n');
+      say('IA Prensa','Claro! Estas são as sobremesas disponíveis:\n'+list+'\n\nQual sobremesa você quer e quantas unidades?');
+    }else{
+      question='';
+      declinedOffers=[...new Set([...declinedOffers,'dessert'])];
+      say('IA Prensa','No momento, não há sobremesas disponíveis no cardápio. Vou seguir sem sobremesa.');
     }
     refreshChat();return;
   }
