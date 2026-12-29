@@ -1,6 +1,18 @@
 # robozeenho | Prensa Americana
 
-Protótipo operacional. Cardápio, pedidos e cupons permanecem locais no navegador; WhatsApp, Machine e impressoras de rede ainda não estão integrados.
+Protótipo operacional. Pedidos, cardápio, clientes e configurações operacionais são sincronizados pelo Supabase após o login da equipe. WhatsApp, Machine e impressoras de rede ainda não estão integrados.
+
+## Supabase (login e dados)
+
+O app exige uma conta autenticada e uma associação ativa à equipe. O banco aplica RLS às tabelas; o navegador usa somente a chave publicável do projeto, nunca a chave service role.
+
+O estado operacional existente é sincronizado para `public.restaurant_state` como JSONB por chave, para manter a interface atual sem uma reescrita total dos módulos. No primeiro acesso, se a loja ainda não tiver dados no Supabase, o estado operacional encontrado neste navegador é migrado em uma única operação. Depois disso, o Supabase é a fonte de verdade e o navegador recebe o estado mais recente ao entrar. Uma cópia local anterior fica preservada antes de substituir dados locais por dados já existentes na nuvem.
+
+As gravações usam uma revisão por chave. Se outro computador mudar a mesma chave antes da gravação, o app bloqueia novas gravações e pede para recarregar, evitando sobrescrita silenciosa. O app verifica alterações remotas a cada 8 segundos.
+
+A primeira conta proprietária é liberada por um e-mail cadastrado diretamente no banco. O e-mail autorizado não fica no repositório. A pessoa cria a conta no app e confirma o e-mail enviado pelo Supabase. Depois, a proprietária libera outros e-mails no botão **Equipe**. Essa liberação não envia convite por e-mail: a pessoa recebe o endereço do sistema e cria a própria conta com o e-mail liberado.
+
+As migrações do schema estão em `supabase/migrations/`. O deploy do app continua sendo feito na raiz do repositório com `npx wrangler deploy`.
 
 ## Workers AI (teste)
 Implantação do Cloudflare Worker **gerencia** com `npx wrangler deploy` na raiz do repositório. A configuração liga Workers AI, o contador diário e a integração de teste com o PagBank. Os assets públicos são `index.html`, `icon.svg`, `chat-ui.js`, `order-workflow.js`, `return-coupons.js` , `audio-ui.js` e `online-payments.js`.
