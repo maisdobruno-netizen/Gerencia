@@ -4,6 +4,7 @@
   const SUPABASE_URL='https://exxelgvorordzjkjgvfu.supabase.co';
   const SUPABASE_KEY='sb_publishable_5L45aN17CovYY2J_Rvfa-Q_QWc_BSnx';
   const SESSION_KEY='robo-supabase-session-v1';
+  const RECOVERY_SESSION_KEY='robo-supabase-recovery-access-v1';
   const BACKUP_KEY='robo-supabase-local-backup-v1';
   const LAST_RESTAURANT_KEY='robo-supabase-restaurant-v1';
   const stateKeys=new Set([
@@ -43,20 +44,47 @@
   }
   function setGateMode(mode){
     const box=gate();if(!box)return;
-    const signup=mode==='signup';
+    const previousEmail=box.querySelector('#supabase-auth-form input[name="email"]')?.value||'';
+    const signup=mode==='signup',forgot=mode==='forgot',reset=mode==='reset';
+    const title=signup?'Criar acesso':forgot?'Recuperar senha':reset?'Criar nova senha':'Entrar no sistema';
+    const submitMode=signup?'signup':forgot?'forgot':reset?'reset':'login';
+    const submitLabel=signup?'Criar conta da equipe':forgot?'Enviar link de recuperação':reset?'Salvar nova senha':'Entrar';
+    const emailField=reset?'':'<label>E-mail<input name="email" type="email" autocomplete="username" required maxlength="254" placeholder="nome@empresa.com" value="'+esc(forgot?previousEmail:'')+'"></label>';
+    const passwordFields=forgot?'':reset
+      ?'<label>Nova senha<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="Mínimo de 8 caracteres"></label><label>Confirmar nova senha<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="Digite a nova senha novamente"></label>'
+      :'<label>Senha<input name="password" type="password" autocomplete="'+(signup?'new-password':'current-password')+'" required minlength="8" maxlength="128" placeholder="Mínimo de 8 caracteres"></label>';
+    const copy=forgot?'Informe o e-mail da sua conta. Enviaremos um link para confirmar a troca da senha.':reset?'Confirme a nova senha para concluir a recuperação da sua conta.':'Acesse os pedidos e dados da Prensa Americana com sua conta da equipe.';
+    const switchButton=signup
+      ?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'login\\')">Já tenho acesso</button>'
+      :forgot||reset
+        ?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'login\\')">Voltar para entrar</button>'
+        :'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'signup\\')">Primeiro acesso da equipe</button><button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'forgot\\')">Esqueci minha senha</button>';
     box.innerHTML='<section class="supabase-auth-card" aria-labelledby="supabase-auth-title">'+
-      '<div class="supabase-auth-mark">R</div><p class="supabase-auth-kicker">ROBOZEENHO · EQUIPE</p><h1 id="supabase-auth-title">'+(signup?'Criar acesso':'Entrar no sistema')+'</h1>'+
-      '<p class="supabase-auth-copy">Acesse os pedidos e dados da Prensa Americana com sua conta da equipe.</p>'+
-      '<form id="supabase-auth-form" onsubmit="window.roboStore.submitAuth(event,\''+(signup?'signup':'login')+'\')">'+
-      '<label>E-mail<input name="email" type="email" autocomplete="username" required maxlength="254" placeholder="nome@empresa.com"></label>'+
-      '<label>Senha<input name="password" type="password" autocomplete="'+(signup?'new-password':'current-password')+'" required minlength="8" maxlength="128" placeholder="Mínimo de 8 caracteres"></label>'+
+      '<div class="supabase-auth-mark">R</div><p class="supabase-auth-kicker">ROBOZEENHO · EQUIPE</p><h1 id="supabase-auth-title">'+title+'</h1>'+
+      '<p class="supabase-auth-copy">'+copy+'</p>'+
+      '<form id="supabase-auth-form" onsubmit="window.roboStore.submitAuth(event,\\''+submitMode+'\\')">'+
+      emailField+passwordFields+
       '<div id="supabase-auth-message" class="supabase-auth-message" role="status" hidden></div>'+
-      '<button class="primary supabase-auth-submit" type="submit">'+(signup?'Criar conta da equipe':'Entrar')+'</button></form>'+
-      '<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\''+(signup?'login':'signup')+'\')">'+(signup?'Já tenho acesso':'Primeiro acesso da equipe')+'</button>'+
-      (session?.access_token?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.signOut()">Usar outra conta</button>':'')+
+      '<button class="primary supabase-auth-submit" type="submit">'+submitLabel+'</button></form>'+
+      switchButton+
+      (!forgot&&!reset&&session?.access_token?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.signOut()">Usar outra conta</button>':'')+
       '<small>Os dados operacionais ficam no Supabase e só são liberados a contas autorizadas.</small></section>';
     box.hidden=false;
     const status=document.getElementById('supabase-auth-message');if(status)status.hidden=true;
+  }
+  let recoveryAccessToken='',recoveryLinkError='';
+  function preparePasswordRecovery(){
+    const url=new URL(location.href),hash=new URLSearchParams(url.hash.replace(/^#/,''));
+    const search=url.searchParams,callback=search.get('auth')==='recovery'||hash.get('type')==='recovery';
+    if(!callback)return false;
+    recoveryAccessToken=hash.get('access_token')||search.get('access_token')||'';
+    if(recoveryAccessToken){try{sessionStorage.setItem(RECOVERY_SESSION_KEY,recoveryAccessToken)}catch{}}
+    else{try{recoveryAccessToken=sessionStorage.getItem(RECOVERY_SESSION_KEY)||''}catch{}}
+    recoveryLinkError=hash.get('error_description')||search.get('error_description')||'';
+    if(!recoveryAccessToken&&!recoveryLinkError)recoveryLinkError='Este link de recuperação expirou ou já foi usado. Solicite um novo link.';
+    url.hash='';
+    history.replaceState(null,document.title,url.pathname+url.search);
+    return true;
   }
   function lock(){
     ready=false;document.documentElement.classList.add('auth-locked');
@@ -96,16 +124,32 @@
   }
   async function submitAuth(event,mode){
     event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]');
-    const email=String(form.elements.email.value||'').trim().toLowerCase(),password=String(form.elements.password.value||'');
-    button.disabled=true;button.textContent=mode==='signup'?'Criando conta…':'Entrando…';gateMessage('');
+    const email=String(form.elements.email?.value||'').trim().toLowerCase(),password=String(form.elements.password?.value||'');
+    const labels={signup:['Criando conta…','Criar conta da equipe'],login:['Entrando…','Entrar'],forgot:['Enviando link…','Enviar link de recuperação'],reset:['Salvando senha…','Salvar nova senha']};
+    button.disabled=true;button.textContent=labels[mode]?.[0]||'Aguarde…';gateMessage('');
     try{
+      if(mode==='forgot'){
+        const redirectTo=new URL('/?auth=recovery',location.origin).toString();
+        await request('/auth/v1/recover?redirect_to='+encodeURIComponent(redirectTo),{method:'POST',body:JSON.stringify({email})});
+        gateMessage('Se este e-mail estiver cadastrado, enviaremos um link para confirmar a troca da senha. Verifique sua caixa de entrada e o spam.','success');
+        return;
+      }
+      if(mode==='reset'){
+        if(!recoveryAccessToken)throw new Error('O link de recuperação não está mais válido. Solicite outro pelo e-mail.');
+        if(password!==String(form.elements.confirmPassword?.value||'')){gateMessage('As senhas não conferem. Revise os dois campos.');return;}
+        await request('/auth/v1/user',{method:'PUT',body:JSON.stringify({password})},recoveryAccessToken);
+        try{sessionStorage.removeItem(RECOVERY_SESSION_KEY)}catch{}
+        recoveryAccessToken='';session=null;user=null;rawRemove(SESSION_KEY);
+        location.replace(location.origin+'/#/pedidos');
+        return;
+      }
       const data=mode==='signup'
         ?await request('/auth/v1/signup',{method:'POST',body:JSON.stringify({email,password,data:{display_name:email.split('@')[0]}})})
         :await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
       if(data?.access_token){saveSession(data);location.reload();return;}
       gateMessage('Conta criada. Confirme o e-mail enviado pelo Supabase e depois entre com sua senha.','success');
     }catch(error){gateMessage(error.message||'Falha ao acessar a conta.');}
-    finally{if(document.body.contains(button)){button.disabled=false;button.textContent=mode==='signup'?'Criar conta da equipe':'Entrar';}}
+    finally{if(document.body.contains(button)){button.disabled=false;button.textContent=labels[mode]?.[1]||'Continuar';}}
   }
   async function claimMembership(){
     const rows=await request('/rest/v1/memberships?select=restaurant_id,role&user_id=eq.'+encodeURIComponent(user.id),{method:'GET'},session.access_token);
@@ -184,8 +228,14 @@
     }catch{status('Sem conexão temporária com o Supabase. As alterações locais aguardam sincronização.','error');}
   }
   async function start(){
-    if(starting)return false;starting=true;lock();
+    if(starting)return false;starting=true;
     try{
+      if(preparePasswordRecovery()){
+        if(recoveryAccessToken)setGateMode('reset');
+        else{setGateMode('login');gateMessage(recoveryLinkError||'Não foi possível validar o link. Solicite uma nova recuperação de senha.');}
+        return false;
+      }
+      lock();
       if(!await ensureSession()){setGateMode('login');return false;}
       const membership=await claimMembership();restaurantId=membership.restaurantId;role=membership.role;
       const priorRestaurant=localStorage.getItem(LAST_RESTAURANT_KEY);
