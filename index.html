@@ -768,9 +768,10 @@ function loadDemoOrders(){
 }
 
 function clearAllOrders(){
+  if(!document.title.includes('Demonstração'))return;
   const count=orders.length;
-  if(!count){alert('O Kanban já está sem pedidos.');return;}
-  if(!confirm('Zerar o Kanban? '+count+' pedido(s), inclusive finalizados, serão removidos deste navegador. Esta ação não pode ser desfeita.'))return;
+  if(!count){alert('O Kanban de testes já está sem pedidos.');return;}
+  if(!confirm('Zerar os pedidos de teste? '+count+' pedido(s), inclusive finalizados, serão removidos somente deste navegador. Esta ação não pode ser desfeita.'))return;
   orders.splice(0,orders.length);
   save();
 }
@@ -779,7 +780,7 @@ function kanbanToolbar(){
   const channels=[['','Todas'],['Delivery','Entrega'],['Balcão','Retirada'],['Mesa','Mesa']];
   return '<div class="kanban-toolbar"><input type="search" aria-label="Buscar cliente ou número do pedido" placeholder="Buscar cliente ou nº do pedido" value="'+esc(kanbanQuery)+'" oninput="kanbanQuery=this.value;filterKanban()">'+
     '<div class="kanban-filters" role="group" aria-label="Modalidade">'+channels.map(([value,label])=>'<button type="button" data-channel="'+value+'" aria-pressed="'+(kanbanChannel===value)+'" onclick="kanbanChannel=this.dataset.channel;filterKanban()">'+label+'</button>').join('')+
-    '</div><small id="kanbanResults" role="status"></small><button id="kanbanSalonStatus" type="button" onclick="tab=\'Salão\';render()">'+salonSyncLabel()+'</button><button type="button" onclick="loadDemoOrders()">Pedidos de teste</button><button type="button" class="kanban-clear-all" onclick="clearAllOrders()">Zerar pedidos</button><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
+    '</div><small id="kanbanResults" role="status"></small><button id="kanbanSalonStatus" type="button" onclick="tab=\'Salão\';render()">'+salonSyncLabel()+'</button><button type="button" onclick="loadDemoOrders()">Pedidos de teste</button><button type="button" class="kanban-clear-all" title="Remove somente os pedidos do ambiente de demonstração neste navegador" aria-label="Zerar pedidos de teste neste navegador" onclick="clearAllOrders()">Zerar pedidos</button><button class="primary kanban-new" onclick="posOpen()">+ Novo pedido</button></div>';
 }
 let boardChatOpen=true,boardFinalOpen=false,boardCartOpen=false,boardNewOverride=null,boardChatPercent=46,boardChatDraft='',boardNavFolded=true;
 try{
