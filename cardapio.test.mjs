@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('./cardapio.js',import.meta.url),'utf8');
 function setup(fetch){
-  const fields=Object.fromEntries(['cep','channel','payment','street','district','city','houseNumber','extra'].map(k=>[k,{
+  const fields=Object.fromEntries(['cep','channel','payment','street','district','city','houseNumber','extra','deliveryNotes','whatsapp'].map(k=>[k,{
     value:'',parentElement:{},setCustomValidity(v){this.error=v},focus(){this.focused=true}
   }]));
   fields.channel.value='Delivery';fields.payment.value='Pix';
@@ -64,6 +64,7 @@ test('published preview uses the same menu layout, including photos, search, pic
   });
   await vm.runInContext(source,env);
   assert.equal(ui.dishes.innerHTML.match(/class="illustration"/g).length,15);
+  assert.equal(vm.runInContext('catalog.products.filter(p=>p.photo && p.photo.startsWith("/catalog-photos/")).length',env),15);
   assert.match(ui.categories.innerHTML,/Porções/);
   ui.search.value='x burger';ui.search.oninput();
   assert.match(ui.dishes.innerHTML,/X-Burger/);

@@ -223,6 +223,7 @@ function bindDelivery(form,onSave=()=>submit('quote')){
     const {street,houseNumber,district,city,extra}=destination;
     details={channel:f.channel.value,payment:f.channel.value==='Balcão'?'Na loja':f.payment.value,deliveryNotes:destination.deliveryNotes,whatsapp:f.whatsapp?normalizeBrazilWhatsApp(f.whatsapp.value):details.whatsapp||''};
     if(details.channel==='Delivery'){
+      if(f.cashTender){const raw=f.cashTender.value.trim().replace(',','.');details.cashTenderCents=raw===''?null:Math.round(Number(raw)*100);}
       details.cep=destination.code;
       details.address=[street,houseNumber,district,city,extra].filter(Boolean).join(', ');
     }
@@ -230,7 +231,8 @@ function bindDelivery(form,onSave=()=>submit('quote')){
   function renderAddress(){
     const delivery=f.channel.value==='Delivery';
     const ready=delivery&&destination.status==='ready';
-    $('paymentField').hidden=!delivery;$('pickupPayment').hidden=delivery;
+    if($('paymentField'))$('paymentField').hidden=!delivery;if($('pickupPayment'))$('pickupPayment').hidden=delivery;
+    if(f.cashTender){const cash=delivery&&f.payment.value==='Dinheiro';$('cashTenderField').hidden=!cash;f.cashTender.disabled=!cash;f.cashTender.required=cash;}
     $('delivery').hidden=!delivery;$('pickup').hidden=delivery;
     f.cep.required=delivery;f.cep.disabled=!delivery;
     $('house').hidden=!ready;
@@ -303,12 +305,12 @@ function checkout(){
   const paymentChoices=(catalog.onlinePaymentAvailable?'<option value="Online">Pagamento online via PagBank · recomendado</option>':'')+
     '<option value="Pix">Pix</option><option value="Dinheiro">Dinheiro</option><option value="Crédito">Maquininha crédito</option><option value="Débito">Maquininha débito</option>';
   page('<button id="menu">‹ Cardápio</button><section id="cart"><h2>Sua sacola</h2>'+lines(items,true)+'<div class="row total">Produtos <span>'+money(subtotal())+'</span></div></section>'+
-    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label id="paymentField">Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><p id="pickupPayment" hidden>Pagamento escolhido ao chegar à loja.</p><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
+    '<form id="form"><section><h2>Como vai receber?</h2><select name="channel" aria-label="Modalidade"><option value="Balcão">Retirar no Prensa</option><option value="Delivery">Entrega</option></select><p id="pickup">'+esc(catalog.storeAddress)+'</p>'+deliveryForm+'<label id="paymentField">Forma de pagamento<select name="payment">'+paymentChoices+'</select></label><p id="pickupPayment" hidden>Pagamento escolhido ao chegar à loja.</p><label id="cashTenderField" hidden>Troco para quanto? (R$)<input name="cashTender" inputmode="decimal" type="number" min="0" step="0.01" placeholder="0 se não precisar de troco"><small>Digite 0 se não precisar.</small></label><small id="fee"></small><label>WhatsApp para receber atualizações<input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(19) 99999-9999" required></label><small>Enviaremos por aqui a confirmação e as atualizações do pedido.</small></section><button id="reviewOrder" class="wide primary">Revisar pedido</button></form><button class="wide" id="back">Continuar no WhatsApp</button>');
   $('menu').onclick=browse;
   $('cart').onclick=e=>{const d=e.target.dataset;if(d.edit!=null)customize(product(items[d.edit].productId),Number(d.edit));if(d.delete!=null){items.splice(Number(d.delete),1);items.length?checkout():browse()}};
   const form=$('form');
   for(const name of ['channel','payment'])if(details[name])form.elements[name].value=details[name];
-  form.elements.whatsapp.value=details.whatsapp||catalog.whatsapp||'';
+  form.elements.whatsapp.value=details.whatsapp||catalog.whatsapp||'';if(details.cashTenderCents!=null)form.elements.cashTender.value=(details.cashTenderCents/100).toFixed(2);
   bindDelivery(form);
   if(preview){
     $('back').hidden=true;
@@ -319,7 +321,7 @@ function checkout(){
 }
 function review(result){
   const s=result.summary;
-  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.channel==='Balcão'?'Pagamento escolhido ao chegar à loja.':s.payment==='Online'?'Pagamento online via PagBank':s.payment+' ao receber')+'</p>'+
+  page('<section><h2>Confira seu pedido</h2>'+lines(s.items,false)+'<p>'+esc(s.channel==='Delivery'?s.address+' · CEP '+s.cep:'Retirada no Prensa')+'</p>'+(s.deliveryNotes||details.deliveryNotes?'<p>Observação para o motoboy: '+esc(s.deliveryNotes||details.deliveryNotes)+'</p>':'')+'<p>'+esc(s.channel==='Balcão'?'Pagamento escolhido ao chegar à loja.':s.payment==='Online'?'Pagamento online via PagBank':s.payment+' ao receber')+'</p>'+(s.payment==='Dinheiro'&&s.channel==='Delivery'?'<p>'+esc(s.cashTenderCents?'Troco para '+money(s.cashTenderCents):'Sem troco')+'</p>':'')+
     [['Produtos',s.subtotal],['Frete',s.freight],['Maquininha',s.fee],['Desconto',-s.discount]].filter(([k,v])=>v||k==='Frete'&&s.channel==='Delivery').map(([k,v])=>'<div class="row">'+k+'<span>'+money(v)+'</span></div>').join('')+
     '<div class="row total">Total <span>'+money(s.total)+'</span></div></section><button class="wide primary" id="confirm">Confirmar pedido</button><button class="wide" id="edit">Alterar pedido</button>');
   $('confirm').onclick=()=>submit('confirm',result.review);$('edit').onclick=checkout;
@@ -351,8 +353,8 @@ async function submit(action,reviewId){
   try{
     let result=await sendJob(action,{...details,items,review:reviewId});
     if(action==='quote'&&result.review){
-      notice.textContent='Pedido enviado. Aguardando o aceite da equipe…';
-      result=await sendJob('confirm',{...details,items,review:result.review});
+      notice.textContent='Confira o total e confirme somente se estiver correto.';
+      review(result);return;
     }
     if(result.done)done(result.done,result.paymentUrl,result.paymentStatus);else if(result.error)throw Error(result.error);else throw Error('Não foi possível concluir o pedido. Volte à conversa do WhatsApp.');
   }catch(e){notice.textContent=e.message;if(e.message.includes('Fora da área')){const a=document.createElement('a');a.href='/api/rota';a.target='_blank';a.rel='noopener';a.textContent='Como chegar lá';notice.append(a)}}
@@ -361,9 +363,11 @@ async function submit(action,reviewId){
 // Preview uses only the public demonstration menu. It never opens an order session.
 async function sampleMenu(){
   const html=await (await fetch('/',{cache:'no-store'})).text();
-  const match=html.match(/const menuSeed=(\[[\s\S]*?\]);let menu=/);
+  const match=html.match(/const menuSeed=(\[[\s\S]*?\]);(?=const catalogPhotoDefaults=|let menu=)/);
   if(!match)throw Error('Prévia indisponível. Abra o link da conversa.');
-  const products=JSON.parse(match[1]).filter(p=>p.active).map(p=>({...p,priceCents:Math.round(p.price*100),
+  const photoMatch=html.match(/const catalogPhotoDefaults=(\{[\s\S]*?\});/);
+  const photos=Object.fromEntries(Array.from((photoMatch?.[1]||'').matchAll(/(\d+):'([^']+)'/g),m=>[m[1],m[2]]));
+  const products=JSON.parse(match[1]).filter(p=>p.active).map(p=>({...p,photo:p.photo||photos[p.id]||'',priceCents:Math.round(p.price*100),
     additions:p.additions.split(';').filter(Boolean).map(a=>{const [name,price]=a.split('|');return {name,cents:Math.round(Number(price)*100)}}),
     removals:p.removals.split(';').filter(Boolean)}));
   return {products,items:[],storeAddress:'Rua das Paineiras, 225, Jardim São Paulo, Americana - SP, 13468-060'};

@@ -1,6 +1,45 @@
-let chat=[],basket=[],pending=false,human=false,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='',declinedOffers=[];
+let chat=[],basket=[],pending=false,human=false,needsAttention=false,attentionReason='',attentionSoundEnabled=true,auto=false,customer='Cliente teste',address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,deliveryNotes='',declinedOffers=[];
+let cashTenderCents=null;
 let pendingFingerprint='',aiStatus=null,aiToken='',aiBusy=false,aiEpoch=0,aiError='',aiStatusBusy=false;
 let pendingReviewId='',confirmedChatOrderId=null;
+const attentionStorageKey='gerencia-attention-v1';
+let attentionByContact={};
+try{
+  const saved=JSON.parse(localStorage.getItem(attentionStorageKey)||'{}');
+  if(saved&&typeof saved==='object'&&!Array.isArray(saved))attentionByContact=saved;
+  attentionSoundEnabled=localStorage.getItem('gerencia-attention-sound')!=='false';
+}catch{}
+function saveAttention(){try{localStorage.setItem(attentionStorageKey,JSON.stringify(attentionByContact));}catch{}}
+function playAttentionSound(){
+  if(!attentionSoundEnabled)return;
+  try{
+    const AudioCtor=globalThis.AudioContext||globalThis.webkitAudioContext||globalThis.window?.AudioContext||globalThis.window?.webkitAudioContext;
+    if(!AudioCtor)return;
+    const context=new AudioCtor();
+    if(context.state==='suspended')context.resume().catch(()=>{});
+    [0,0.22].forEach((offset,index)=>{
+      const oscillator=context.createOscillator(),gain=context.createGain(),start=context.currentTime+offset;
+      oscillator.type='sine';oscillator.frequency.value=index?740:980;
+      gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.16,start+0.025);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.16);
+      oscillator.connect(gain);gain.connect(context.destination);oscillator.start(start);oscillator.stop(start+0.18);
+    });
+    setTimeout(()=>context.close().catch(()=>{}),700);
+  }catch{}
+}
+function toggleAttentionSound(){
+  attentionSoundEnabled=!attentionSoundEnabled;
+  try{localStorage.setItem('gerencia-attention-sound',String(attentionSoundEnabled));}catch{}
+  if(attentionSoundEnabled)playAttentionSound();
+  refreshChat();
+}
+function markAttentionResolved(){
+  needsAttention=false;attentionReason='';attentionByContact[contactIndex]={active:false,reason:'',at:Date.now()};saveAttention();refreshChat();
+}
+function flagAttention(reason,interrupt=true){
+  if(!needsAttention)playAttentionSound();
+  needsAttention=true;attentionReason=reason;human=true;if(interrupt){aiEpoch++;aiBusy=false;}clearReview();
+  attentionByContact[contactIndex]={active:true,reason,at:Date.now()};saveAttention();
+}
 try{auto=localStorage.getItem('gerencia-auto-accept')==='true';aiToken=localStorage.getItem('gerencia-ai-access-token')||'';}catch{}
 function setAutoAccept(enabled){
   try{localStorage.setItem('gerencia-auto-accept',String(enabled));}
@@ -266,7 +305,7 @@ const formatCep = value => validCep(value) ? value.slice(0,5)+'-'+value.slice(5)
 function missingDeliveryDetails(){return channel==='Delivery' && (!address.trim() || !validCep(cep));}
 function missingPaymentDetails(){return channel!=='Balcão'&&(!payment||channel==='Delivery'&&payment==='Cartão');}
 function fingerprint(items=validateLocalCart(basket),quote=chatQuote(items,true)){
-  return JSON.stringify([items,channel,address,cep,deliveryNotes,payment,attachedReturnCoupon,quote]);
+  return JSON.stringify([items,channel,address,cep,deliveryNotes,payment,cashTenderCents,attachedReturnCoupon,quote]);
 }
 let checkedDeliveryArea=null;
 let storePoint={lat:-22.753889,lng:-47.339191};
@@ -534,6 +573,7 @@ async function validateChatDelivery(){
 function chatReview(){
   if(aiBusy||confirmedChatOrderId!==null)return;
   if(!storeIsOpen()){alert('A loja está fechada para novos pedidos.');return;}
+  if(needsAttention){alert('Resolva a solicitação de atendimento antes de enviar o resumo.');return;}
   if(question){alert('Esclareça a dúvida do cliente antes de finalizar.');return;}
   if(channel==='Balcão')payment='Na loja';
   if(!basket.length||!channel||missingDeliveryDetails()||missingPaymentDetails()){alert('Complete os itens, a modalidade, o endereço com CEP na entrega e a forma de pagamento.');return;}
@@ -550,12 +590,15 @@ function chatReview(){
   }
   let quote;
   try{basket=validateLocalCart(basket);quote=chatQuote(basket,true);pendingFingerprint=fingerprint(basket,quote);}catch(e){alert(e.message);return;}
+  if(channel==='Delivery'&&payment==='Dinheiro'&&(cashTenderCents===null||cashTenderCents>0&&cashTenderCents<Math.round(quote.total*100))){
+    cashTenderCents=null;pending=false;checkout=true;say('IA Prensa','O total com frete é '+money(quote.total)+'. Precisa de troco?','cash');refreshChat();return;
+  }
   checkout=true;pending=true;pendingCancel=false;pendingReviewId=crypto.randomUUID();
   const itemLabels=basket.map(item=>item.quantity+'× '+item.name+item.adds.map(add=>' + '+add.name).join('')+item.removes.map(remove=>' SEM '+remove).join(''));
   const labelWidth=Math.max(18,...itemLabels.map(label=>label.length))+2;
   const itemLines=itemLabels.map((label,index)=>label.padEnd(labelWidth,' ')+money(basket[index].cents/100)).join('\n');
   const fee=paymentFeeCents(channel,payment);
-  const paymentDetail=fee?'\n💳 Taxa da maquininha: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?'\n💵 Sem taxa de retorno para pagamento em dinheiro':'';
+  const paymentDetail=fee?'\n💳 Taxa da maquininha: '+money(fee/100):channel==='Delivery'&&payment==='Dinheiro'?'\n💵 Sem taxa de retorno para pagamento em dinheiro'+(cashTenderCents>0?'\nTroco para '+money(cashTenderCents/100):'\nSem troco'):'';
   const deliverySummary=channel==='Delivery'
     ?'\n\n📍 *Endereço de entrega*\n'+address+'\nCEP: '+formatCep(cep)+'\n🚚 Frete: '+money(quote.freightCents/100)+(deliveryNotes?'\n📝 Observação para o motoboy: '+deliveryNotes:'')
     :'\n\n📦 *Retirada no balcão*';
@@ -591,11 +634,12 @@ function renderReviewButtons(buttons) {
   return '<div class="review-actions">'+buttons.map(button=>'<button '+(button.reply.id.endsWith(':confirm')?'class="primary" ':'')+'data-review-id="'+esc(button.reply.id)+'" onclick="simulateReviewButton(this.dataset.reviewId)">'+esc(button.reply.title)+'</button>').join('')+'</div>';
 }
 
-function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon}){
+function persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone,simContact,point,attachedReturnCoupon,pendingReviewId,quote,coupon,cashTenderCents=null}){
   const id=Math.max(0,...orders.map(o=>o.id))+1;
   const orderPayment=channel==='Balcão'?'Na loja':payment;
   const online=channel==='Delivery'&&orderPayment==='Online';
   const order={id,channel,...(simContact&&!phone?{simContact}:{}),stage:autoAcceptEnabled()&&!online?2:1,createdAt:Date.now(),deadline:Date.now()+20*60000,items:confirmedItems(basket),total:quote.total,customer,...(phone?{customerPhone:phone}:{}),address:channel==='Delivery'?address:'',cep:channel==='Delivery'?formatCep(cep):'',...(channel==='Delivery'&&deliveryNotes?{deliveryNotes}:{}),deliveryPoint:channel==='Delivery'?point:undefined,payment:orderPayment,paymentFeeCents:paymentFeeCents(channel,orderPayment),freightCents:quote.freightCents};
+  if(channel==='Delivery'&&orderPayment==='Dinheiro'&&cashTenderCents!==null)Object.assign(order,{cashTenderCents,changeCents:cashTenderCents?cashTenderCents-Math.round(quote.total*100):0});
   if(online)Object.assign(order,{onlinePaymentId:pendingReviewId,onlineStatus:'creating'});
   if(coupon){order.couponCode=attachedReturnCoupon;order[coupon.kind==='birthday'?'productDiscountCents':'freightDiscountCents']=quote.discountCents;coupon.redeemedOrderId=id;}
   if(order.stage===2)recordOrderUpdate(order,'preparing');
@@ -626,13 +670,13 @@ function finishChatOrder(phoneOverride,siteOrder=false){
   }catch(e){clearReview();say('Sistema',e.message);refreshChat();return;}
   let order;
   try{
-    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon});
+    order=persistConfirmedOrder({basket,channel,address,cep,deliveryNotes,payment,customer,phone:normalizeCustomerPhone(phoneOverride)||chatCustomerPhone(),simContact:typeof simulationKey==='function'?simulationKey():'',point:deliveryAreaResult(address,cep)?.point,attachedReturnCoupon,pendingReviewId,quote,coupon,cashTenderCents});
   }catch(error){say('Sistema',error.message);refreshChat();return}
   const {id}=order,online=order.payment==='Online';
   confirmedChatOrderId=id;
   queuePrint(order);
   say(human?'Atendente':'IA Prensa',online?'Pedido #'+id+' recebido. Para concluir, pague pelo link seguro do PagBank. O pedido só seguirá para a produção após a aprovação.':'Pedido #'+id+' confirmado! '+(order.stage===2?(siteOrder?'Já está em preparo.':'Enviado à produção.'):'Aguardando aceite da equipe.'));
-  basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';declinedOffers=[];
+  basket=[];cashTenderCents=null;clearReview();checkout=false;question='';channel='';address='';cep='';deliveryNotes='';payment='';attachedReturnCoupon='';declinedOffers=[];
   if(tab==='Pedidos'&&typeof boardView==='function')boardView();else refreshChat();
   if(online)return updateOnlinePayment(id,true,true);
 }
@@ -678,10 +722,11 @@ function resetChat(){
   if(typeof boardCartOpen!=='undefined')boardCartOpen=false;
   contactSessions.delete(contactIndex);
   aiEpoch++;
-  chat=[];basket=[];human=false;address='';cep='';deliveryNotes='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';declinedOffers=[];clearReview();aiError='';refreshChat();
+  chat=[];basket=[];cashTenderCents=null;human=false;address='';cep='';deliveryNotes='';payment='';channel='';checkout=false;question='';confirmedChatOrderId=null;attachedReturnCoupon='';declinedOffers=[];clearReview();aiError='';refreshChat();
 }
 function toggleHuman(){
   if(typeof cancelVoice==='function'&&voiceBusy())cancelVoice();
+  if(human&&needsAttention){say('Sistema','Marque a solicitação como atendida antes de devolver à IA.');refreshChat();return;}
   aiEpoch++;aiBusy=false;human=!human;clearReview();
   say('Sistema',human?'Atendimento humano assumido. A IA foi pausada.':'Atendimento devolvido à IA.');
   refreshChat();
@@ -729,6 +774,9 @@ function deliveryPin(t){
 function chatQuestionActions(message,last){
   if(!last||human||aiBusy||message.w!=='IA Prensa')return '';
   const text=deliveryText(message.t||'');
+  const choices=values=>'<div class="chat-choice-actions">'+values.map(value=>'<button type="button" data-choice="'+esc(value)+'" onclick="chatSend(this.dataset.choice)">'+esc(value)+'</button>').join('')+'</div>';
+  if(message.card==='cash')return choices(message.t.endsWith('Precisa de troco?')?['Sim','Sem troco']:['Sem troco']);
+  if(/Você quis dizer |Quer (?:alguma bebida|.+ como sobremesa|uma sobremesa)/.test(message.t))return choices(['Sim','Não']);
   if(Array.isArray(message.accompanimentChoices)&&message.accompanimentChoices.length){
     return '<div class="chat-choice-actions" role="group" aria-label="Escolha o acompanhamento">'+message.accompanimentChoices.map(item=>'<button type="button" class="pickup-route" onclick="addChatAccompaniment('+Number(item.id)+')">'+esc(item.name)+' · '+money(item.priceCents/100)+'</button>').join('')+'</div>';
   }
@@ -851,11 +899,36 @@ async function answerCoverage(t,pin){
   }finally{if(epoch===aiEpoch){aiBusy=false;refreshChat()}}
 }
 
+function customerCareSignal(value){
+  const text=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+  if(/\b(alergia|alergico|alergica|intolerancia|contaminacao cruzada|risco de saude|passei mal|me fez mal)\b/.test(text))return 'allergy';
+  if(/\b(atendente|atendimento humano|falar com (?:uma )?pessoa|falar com alguem|pessoa real|chama (?:um )?atendente|quero um humano)\b/.test(text))return 'human';
+  if(/\b(reclama|pedido errado|veio errado|nao veio|faltou|faltando|nao chegou|nao recebi|veio frio|chegou frio|demorou demais|muito atrasado|pedido atrasado|decepcionad[oa]|nao gostei|pessim[oa]|horrivel|problema com meu pedido|quero reclamar)\b/.test(text))return 'complaint';
+  if(/\b(amei|adorei|muito bom|muito boa|excelente|delicioso|deliciosa|maravilhoso|maravilhosa|gostei|ficou otimo|ficou otima|parabens|elogio|obrigado|obrigada)\b/.test(text)&&!/(?:quero|manda|envia|adiciona|inclui|mais um|mais uma|pedido|comprar|pedir)/.test(text))return 'compliment';
+  return '';
+}
+
 async function chatSend(message,source='text'){
-  if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))return;
   const e=document.querySelector('#chatText');
   const t=(typeof message==='string' ? message : e?.value)?.trim();
   if(!t)return;
+  const careSignal=customerCareSignal(t);
+  if((aiBusy||(typeof voiceBusy==='function'&&voiceBusy()))&&(!careSignal||careSignal==='compliment'))return;
+  if(!human&&careSignal==='compliment'&&!/^nao\b/.test(deliveryText(t))){
+    if(e)e.value='';say('Cliente',t);say('IA Prensa','Que bom saber disso! 😊 Obrigado pelo carinho. Posso ajudar com mais alguma coisa no seu pedido?');refreshChat();return;
+  }
+  if(careSignal&&careSignal!=='compliment'){
+    if(e)e.value='';say('Cliente',t);
+    if(careSignal==='complaint'&&confirmedChatOrderId!==null)setCouponComplaint(confirmedChatOrderId,true);
+    const reason=careSignal==='allergy'?'Alergia ou segurança alimentar informada pelo cliente.':careSignal==='complaint'?'O cliente relatou um problema ou insatisfação.':'O cliente pediu atendimento humano.';
+    flagAttention(reason);
+    say('IA Prensa',careSignal==='allergy'
+      ?'Sinto muito. Vou chamar a equipe para confirmar os ingredientes e a segurança antes de continuarmos.'
+      :careSignal==='complaint'
+        ?'Sinto muito pelo problema. Já avisei a equipe e um atendente vai continuar com você por aqui.'
+        :'Claro! Vou chamar um atendente para continuar com você.');
+    refreshChat();return;
+  }
   if(!human&&(storeHoursInquiry(t)||chat.at(-1)?.storeHours&&/^(?:e\s+)?(?:hoje|amanh[ãa]|depois de amanh[ãa]|domingo|segunda(?:-feira)?|ter[çc]a(?:-feira)?|quarta(?:-feira)?|quinta(?:-feira)?|sexta(?:-feira)?|s[áa]bado)[?!. ]*$/i.test(t))){
     if(e)e.value='';
     say('Cliente',t);
@@ -869,13 +942,6 @@ async function chatSend(message,source='text'){
   if(confirmedChatOrderId!==null){
     if(e)e.value='';
     say('Cliente',t);
-    if(/(?:reclama|pedido errado|veio errado|faltou|faltando|não chegou|nao chegou|não recebi|nao recebi|quero reclamar)/i.test(t)){
-      setCouponComplaint(confirmedChatOrderId,true);
-      if(!human)toggleHuman();
-      say('Sistema','Reclamação sinalizada para a equipe. Ofertas automáticas suspensas até a resolução.');
-      refreshChat();return;
-    }
-
     const order=orders.find(entry=>entry.id===confirmedChatOrderId);
     say('Sistema',canEditDrinks(order)
       ? 'O pedido #'+confirmedChatOrderId+' já foi confirmado. A equipe pode ajustar as bebidas antes da saída.'
@@ -901,11 +967,17 @@ async function chatSend(message,source='text'){
     }else say('IA Prensa','Não encontrei as opções de batata frita no cardápio agora. Um atendente pode ajudar.');
     refreshChat();return;
   }
+  if(!human&&lastMessage?.card==='cash'&&payment==='Dinheiro'&&channel==='Delivery'){
+    if(/^(nao|sem troco|nao preciso|nao precisa)$/.test(n)){if(e)e.value='';say('Cliente',t);cashTenderCents=0;return chatReview();}
+    if(/^(sim|preciso|quero)$/.test(n)){if(e)e.value='';say('Cliente',t);say('IA Prensa','Para qual valor você precisa de troco?','cash');refreshChat();return;}
+    const amount=n.match(/^(?:(?:troco )?para |r\$\s*)?(\d{1,6})(?:[,.](\d{1,2}))?(?: reais)?$/);
+    if(amount){if(e)e.value='';say('Cliente',t);const cents=Number(amount[1])*100+Number((amount[2]||'').padEnd(2,'0'));if(cents<Math.round(chatQuote().total*100)){say('IA Prensa','O valor precisa cobrir o total do pedido. Para qual valor você precisa de troco?','cash');refreshChat();return;}cashTenderCents=cents;return chatReview();}
+  }
   const paymentChoice=/^(pix|dinheiro|debito|cartao de debito|credito|cartao de credito|online|pagamento online)\b/.test(n);
   if(!human&&lastMessage?.w==='IA Prensa'&&/forma de pagamento|forma de pagar/.test(deliveryText(lastMessage.t))&&paymentChoice&&basket.length&&channel){
     if(e)e.value='';
     say('Cliente',t);
-    payment=n==='pix'?'Pix':n.includes('dinheiro')?'Dinheiro':n.includes('debito')?'Débito':n.includes('credito')?'Crédito':'Online';
+    payment=/^pix\b/.test(n)?'Pix':n.includes('dinheiro')?'Dinheiro':n.includes('debito')?'Débito':n.includes('credito')?'Crédito':'Online';
     clearReview();
     if(channel==='Delivery'&&!deliveryAreaResult(address,cep)){
       aiBusy=true;refreshChat();
@@ -921,11 +993,7 @@ async function chatSend(message,source='text'){
       say('IA Prensa','A faixa de frete desse endereço ainda não tem valor cadastrado. Nossa equipe precisa confirmar o total.');
       refreshChat();return;
     }
-    const quote=chatQuote(),fee=paymentFeeCents(channel,payment);
-    say('IA Prensa',payment==='Dinheiro'
-      ?'O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+(fee?' (inclui '+money(fee/100)+' da maquininha)':'')+'. Vai precisar de troco? Se sim, para qual valor?'
-      :'O total do pedido'+(channel==='Delivery'?' com frete':'')+' é '+money(quote.total)+'.');
-    refreshChat();return;
+    cashTenderCents=null;checkout=true;return chatReview();
   }
   if(!human&&typeof offerSite==='function'&&/^(?:(?:oi|ola|bom dia|boa tarde|boa noite) )?(?:(?:me )?(?:manda|envia|quero|tem|pode mandar|pode enviar) )?(?:o |ver o )?(?:cardapio|menu|site|link do cardapio|cardapio digital|pedir pelo site|continuar pelo site)(?: por favor)?$/.test(deliveryText(t))){
     if(e)e.value='';
@@ -965,7 +1033,7 @@ async function chatSend(message,source='text'){
   say('Cliente',t);
   if(pending&&/^(confirmo|sim|sim,? confirmo|pode confirmar|confirmado|tudo certo|esta correto|esta tudo certo|pode fechar|(?:sim,? )?pode mandar)$/.test(n))return finishChatOrder();
   if(pendingCancel&&n==='cancelar pedido'){
-    basket=[];clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';declinedOffers=[];
+    basket=[];cashTenderCents=null;clearReview();checkout=false;question='';channel='';address='';cep='';payment='';attachedReturnCoupon='';declinedOffers=[];
     say(human?'Atendente':'IA Prensa','Tudo bem, o rascunho do pedido foi cancelado.');refreshChat();return;
   }
   clearReview();
@@ -986,11 +1054,12 @@ async function chatSend(message,source='text'){
     }
     const validatedCart=validateLocalCart(result.cart);
     if(!['','Delivery','Balcão'].includes(result.channel)||!['','Pix','Cartão','Crédito','Débito','Dinheiro','Online'].includes(result.payment)||typeof result.address!=='string'||typeof result.question!=='string')throw Error('Resposta inválida. Revise manualmente.');
+    if(payment!==result.payment||result.changed)cashTenderCents=null;
     basket=validatedCart;channel=result.channel;address=result.address;cep=validCep(result.cep)?result.cep:'';deliveryNotes=String(result.deliveryNotes??deliveryNotes);payment=channel==='Balcão'?'Na loja':result.payment;question=result.question;checkout=!!result.checkout;
     if(channel==='Balcão'&&result.next==='payment'){result.next='review';result.reply='';}
     else if(channel==='Balcão'&&result.reply&&/forma de pagamento|forma de pagar|como vai pagar|qual.*pagamento/i.test(result.reply))result.reply='Você escolhe a forma de pagamento quando chegar à loja.';
     if(Array.isArray(result.declinedOffers))declinedOffers=result.declinedOffers.filter(stage=>['side','drink','dessert'].includes(stage));
-    if(result.next==='human'){human=true;}
+    if(result.next==='human')flagAttention(result.intent==='allergy'?'Alergia ou segurança alimentar identificada pela IA.':'A IA sinalizou que o cliente precisa de atendimento humano.',false);
     if(result.next==='cancel')pendingCancel=true;
     let deliveryReply=null,deliveryCard='';
     if(result.next==='payment'&&channel==='Delivery'){
@@ -1347,8 +1416,9 @@ function contactRows(){
     if((unreadOnly&&!entry.unread)||!manualSearchKey(entry.name).includes(search))return '';
     const session=contactSessions.get(index);
     const preview=index===contactIndex?chat.at(-1)?.t:session?.chat.at(-1)?.t;
-    return '<button class="board-person '+(index===contactIndex?'current':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
-      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
+    const attention=Boolean(attentionByContact[index]?.active);
+    return '<button class="board-person '+(index===contactIndex?'current ':'')+(attention?'needs-attention':'')+'" aria-current="'+(index===contactIndex)+'" onclick="selectBoardContact('+index+')">'+
+      '<b>'+esc(entry.name)+'</b>'+(entry.unread?'<span aria-label="Não lida"> ●</span>':'')+(attention?'<span class="attention-label">🔔 Precisa de atenção</span>':'')+'<small>'+esc((preview||entry.seed||'Conversa de teste').slice(0,72))+'</small></button>';
   }).join('');
   return rows||'<p>Nenhuma conversa encontrada.</p>';
 }
@@ -1360,13 +1430,14 @@ function filterBoardContacts(search){
 function selectBoardContact(index){
   document.querySelector('.board-inbox')?.classList?.remove('show-contacts');
   if(aiBusy||(typeof voiceBusy==='function'&&voiceBusy())||!demoContacts[index]||index===contactIndex)return;
-  contactSessions.set(contactIndex,{chat,basket,pending,human,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,declinedOffers,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
+  contactSessions.set(contactIndex,{chat,basket,pending,human,needsAttention,attentionReason,cashTenderCents,address,cep,payment,channel,checkout,question,pendingCancel,pendingFingerprint,pendingReviewId,confirmedChatOrderId,attachedReturnCoupon,declinedOffers,manualCategory,manualSearch,cart:boardCartOpen,draft:document.querySelector('#chatText')?.value??''});
   contactIndex=index;
   const contact=demoContacts[index],saved=contactSessions.get(index);
   contact.unread=false;
   aiEpoch++;
   customer=(typeof customerProfile==='function'&&chatCustomerPhone()?customerProfile(chatCustomerPhone())?.name:'')||contact.name;
-  ({chat=[],basket=[],pending=false,human=false,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',declinedOffers=[],manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  ({chat=[],basket=[],pending=false,human=false,cashTenderCents=null,address='',cep='',payment='',channel='',checkout=false,question='',pendingCancel=false,pendingFingerprint='',pendingReviewId='',confirmedChatOrderId=null,attachedReturnCoupon='',declinedOffers=[],manualCategory='',manualSearch='',cart:boardCartOpen=false}=saved??{});
+  needsAttention=Boolean(attentionByContact[index]?.active);attentionReason=attentionByContact[index]?.reason||'';if(needsAttention)human=true;
   if(!saved&&contact.seed)say('Cliente',contact.seed);
   boardChatDraft=saved?.draft??'';
   quickOpen=false;
@@ -1496,7 +1567,7 @@ function chatView(savedDraft){
     return `<div class="bubble ${message.w==='Cliente'?'client':''}"><small>${esc(message.w)}</small><div class="${message.card==='visit'?'pickup-address':''}">${chatBody(message)}</div>${chatPaymentAction(message)}${typeof siteCard==="function"?siteCard(message):""}${chatQuestionActions(message,index===chat.length-1)}${renderReviewButtons(message.buttons)}${card}<time>${esc(message.time||'')}</time></div>`;
   }).join('')+updates.map(update=>`<div class="bubble"><small>Automática · ${esc(({profile_request:'Cadastro',birthday:'Aniversário',preparing:'Em preparo',ready_for_pickup:'Pronto para retirada',courier_requested:'Moto solicitada',out_for_delivery:'Em entrega',return_coupon:'Cupom de retorno',purchase_thanks:'Agradecimento'})[update.event]||'Atualização')} · Pedido #${esc(update.orderId)}</small><div class="${update.event==='ready_for_pickup'?'pickup-address':''}">${esc(update.text)}</div>${typeof loyaltyAction==='function'?loyaltyAction(update):''}${update.event==='ready_for_pickup'?'<a class="pickup-route" href="/api/rota" target="_blank" rel="noopener noreferrer">Como chegar lá</a>':update.event==='out_for_delivery'&&trackingUrl(update.trackingUrl)?'<a href="'+esc(trackingUrl(update.trackingUrl))+'" target="_blank" rel="noopener noreferrer">Acompanhar minha entrega 🛵</a>':update.event==='out_for_delivery'?'<button type="button" onclick="showSimulatedTracking('+Number(update.orderId)+')">Acompanhar minha entrega 🛵</button>':''}<time>${update.at?esc(new Date(update.at).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}))+' · ':''}Simulada</time></div>`).join('');
   if(compact)target.innerHTML=`
-    <div class="board-chat-title"><h2>WhatsApp</h2><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
+    <div class="board-chat-title"><h2>WhatsApp</h2><button type="button" onclick="toggleAttentionSound()">${attentionSoundEnabled?'🔔 Som ligado':'🔕 Som desligado'}</button><button class="show-people" onclick="document.querySelector('.board-inbox').classList.toggle('show-contacts')">Contatos</button><button class="expand-chat" onclick="expandConversation()">${boardExpanded?'Restaurar':'Ampliar'}</button><button onclick="boardExpanded=false;toggleBoardChat()">Recolher ›</button></div>
     <div class="board-inbox"><section class="board-contacts" aria-label="Contatos">
       <h3>Contatos</h3><input type="search" aria-label="Buscar contato" placeholder="Buscar contato" value="${esc(contactSearch)}" oninput="filterBoardContacts(this.value)">
       <div role="group" aria-label="Filtrar conversas">
@@ -1509,6 +1580,7 @@ function chatView(savedDraft){
       ${chatProfileControl()}
       ${confirmedChatOrderId!==null?'<button onclick="focusBoardOrder('+confirmedChatOrderId+')">Ver pedido</button>':''}
     </div>
+    ${needsAttention?'<div class="attention-notice"><b>🔔 Precisa de atenção</b><span>'+esc(attentionReason)+'</span><button type="button" onclick="markAttentionResolved()">Marcar como atendida</button></div>':''}
     <div class="board-chat-tools">${typeof siteControl==="function"?siteControl():""}
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       <details ${toolsOpen?'open':''}><summary>Conversa de teste</summary>${aiPanel()}<button onclick="resetChat()"${locked}>Nova conversa</button></details>
@@ -1533,6 +1605,8 @@ function chatView(savedDraft){
       <h3>Conversas</h3>
       <p><b>${esc(customer)}</b> ${customerBadge(chatCustomerIdentity())}</p>${chatProfileControl()}
       <small>${human?'Intervenção humana':active?'IA ativa':'IA desconectada'}</small>
+      <p><button type="button" onclick="toggleAttentionSound()">${attentionSoundEnabled?'🔔 Alerta sonoro ligado':'🔕 Alerta sonoro desligado'}</button></p>
+      ${needsAttention?'<p class="attention-notice"><b>🔔 Precisa de atenção</b><br>'+esc(attentionReason)+'<br><button type="button" onclick="markAttentionResolved()">Marcar como atendida</button></p>':''}
       ${aiPanel()}<hr>
       <button onclick="toggleHuman()">${human?'Devolver à IA':'Assumir atendimento'}</button>
       ${typeof siteControl==="function"?siteControl():""}<button onclick="resetChat()"${locked}>Nova conversa de teste</button>
