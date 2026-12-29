@@ -55,14 +55,14 @@
       :'<label>Senha<input name="password" type="password" autocomplete="'+(signup?'new-password':'current-password')+'" required minlength="8" maxlength="128" placeholder="Mínimo de 8 caracteres"></label>';
     const copy=forgot?'Informe o e-mail da sua conta. Enviaremos um link para confirmar a troca da senha.':reset?'Confirme a nova senha para concluir a recuperação da sua conta.':'Acesse os pedidos e dados da Prensa Americana com sua conta da equipe.';
     const switchButton=signup
-      ?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'login\\')">Já tenho acesso</button>'
+      ?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\'login\')">Já tenho acesso</button>'
       :forgot||reset
-        ?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'login\\')">Voltar para entrar</button>'
-        :'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'signup\\')">Primeiro acesso da equipe</button><button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\\'forgot\\')">Esqueci minha senha</button>';
+        ?'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\'login\')">Voltar para entrar</button>'
+        :'<button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\'signup\')">Primeiro acesso da equipe</button><button class="supabase-auth-switch" type="button" onclick="window.roboStore.setGateMode(\'forgot\')">Esqueci minha senha</button>';
     box.innerHTML='<section class="supabase-auth-card" aria-labelledby="supabase-auth-title">'+
       '<div class="supabase-auth-mark">R</div><p class="supabase-auth-kicker">ROBOZEENHO · EQUIPE</p><h1 id="supabase-auth-title">'+title+'</h1>'+
       '<p class="supabase-auth-copy">'+copy+'</p>'+
-      '<form id="supabase-auth-form" onsubmit="window.roboStore.submitAuth(event,\\''+submitMode+'\\')">'+
+      '<form id="supabase-auth-form" onsubmit="window.roboStore.submitAuth(event,\''+submitMode+'\')">'+
       emailField+passwordFields+
       '<div id="supabase-auth-message" class="supabase-auth-message" role="status" hidden></div>'+
       '<button class="primary supabase-auth-submit" type="submit">'+submitLabel+'</button></form>'+
