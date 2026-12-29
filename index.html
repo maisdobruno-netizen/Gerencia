@@ -805,7 +805,38 @@ function ticketCharges(job){
   if(job.paymentFeeCents)lines.push('Maquininha na entrega: '+money(job.paymentFeeCents/100));
   return lines.length?'<br>'+lines.join('<br>'):'';
 }
-function printTicket(id){const j=printJobs.find(x=>x.id===id);if(!j)return;const w=window.open('','_blank','width=420,height=600');if(!w){alert('Permita a abertura da janela de impressão.');return}w.document.write('<html><head><title>Comanda '+j.orderId+'</title><style>body{font:15px monospace;width:72mm;margin:4mm}h1{font-size:24px}hr{border:0;border-top:1px dashed black}p{white-space:pre-wrap}</style></head><body><h1>#'+esc(j.salonNumber||j.orderId)+' · '+esc(j.station)+'</h1><p>'+esc(j.channel)+' '+esc(j.table)+'</p>'+(j.station==='Delivery'?'<p>Endereço: '+esc(j.address)+(j.cep?'<br>CEP: '+esc(j.cep):'')+(j.deliveryNotes?'<br><b>OBS. MOTOBOY: '+esc(j.deliveryNotes)+'</b>':'')+'</p>':'')+(['Caixa','Delivery'].includes(j.station)?'<p>Pagamento: '+esc(paymentLabel(j.channel,j.payment))+' · '+money(j.total||0)+ticketCharges(j)+'</p>':'')+'<hr>'+drinkTicketHeader(j)+j.items.map(x=>'<p><b>'+(x.quantity||1)+'× '+esc(x.name)+'</b>'+x.adds.map(a=>'<br><b>+ '+esc(a.name)+'</b>').join('')+x.removes.map(a=>'<br><b>!!! SEM '+esc(a)+'</b>').join('')+(x.notes?'<br><b>OBS: '+esc(x.notes)+'</b>':'')+'</p><hr>').join('')+'</body></html>');w.document.close();w.focus();w.print();j.status='Enviada ao diálogo';printSave();render()}function printTestAllStations(){
+function printTicket(id){const j=printJobs.find(x=>x.id===id);if(!j)return;const w=window.open('','_blank','width=420,height=600');if(!w){alert('Permita a abertura da janela de impressão.');return}w.document.write('<html><head><title>Comanda '+j.orderId+'</title><style>body{font:15px monospace;width:72mm;margin:4mm}h1{font-size:24px}hr{border:0;border-top:1px dashed black}p{white-space:pre-wrap}</style></head><body><h1>#'+esc(j.salonNumber||j.orderId)+' · '+esc(j.station)+'</h1><p>'+esc(j.channel)+' '+esc(j.table)+'</p>'+(j.station==='Delivery'?'<p>Endereço: '+esc(j.address)+(j.cep?'<br>CEP: '+esc(j.cep):'')+(j.deliveryNotes?'<br><b>OBS. MOTOBOY: '+esc(j.deliveryNotes)+'</b>':'')+'</p>':'')+(['Caixa','Delivery'].includes(j.station)?'<p>Pagamento: '+esc(paymentLabel(j.channel,j.payment))+' · '+money(j.total||0)+ticketCharges(j)+'</p>':'')+'<hr>'+drinkTicketHeader(j)+j.items.map(x=>'<p><b>'+(x.quantity||1)+'× '+esc(x.name)+'</b>'+x.adds.map(a=>'<br><b>+ '+esc(a.name)+'</b>').join('')+x.removes.map(a=>'<br><b>!!! SEM '+esc(a)+'</b>').join('')+(x.notes?'<br><b>OBS: '+esc(x.notes)+'</b>':'')+'</p><hr>').join('')+'<style id="kds-readable-cards">
+  .ops-kds-screen .ops-kds-list{align-items:start;gap:12px}
+  .ops-kds-screen .ops-kds-card{gap:12px;padding:16px!important;border-left-width:6px}
+  .ops-kds-screen .ops-kds-card-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
+  .ops-kds-screen .ops-kds-number{font-size:clamp(68px,min(9vw,calc(132cqi / var(--kds-length,3))),136px)!important;line-height:.86;letter-spacing:-.04em}
+  .ops-kds-screen .ops-kds-modality{max-width:45%;padding:8px 10px;border-radius:9px;background:#eaf0f7;color:#162849;font-size:18px;font-weight:850;line-height:1.2;text-align:right}
+  .ops-kds-screen .ops-kds-elapsed{font-size:19px;font-weight:800;line-height:1.3;color:#172b49}
+  .ops-kds-screen .ops-kds-status{padding:9px 12px;font-size:16px;font-weight:850}
+  .ops-kds-screen .ops-kds-card>button{min-height:52px;padding:12px!important;font-size:15px;font-weight:850}
+  .ops-special-attention{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border:3px solid #cf2e1f;border-radius:11px;background:#fff0c2;color:#7f1d14;line-height:1.2}
+  .ops-special-attention>span{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;background:#b42318;color:#fff;font-size:27px;font-weight:950}
+  .ops-special-attention strong{font-size:15px;font-weight:950;letter-spacing:.02em}
+  .ops-dispatch-card{padding:16px!important}
+  .ops-dispatch-card>header>b{font-size:24px;font-weight:900}
+  .ops-dispatch-card>header>span{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
+  .ops-dispatch-card>p,.ops-dispatch-card li{font-size:16px;line-height:1.45}
+  .ops-dispatch-card .ops-special-attention{margin:10px 0}
+  .ops-dispatch-actions button{min-height:48px;font-size:14px;font-weight:800}
+  @media(max-width:620px){
+    .ops-kds-screen .ops-kds-card-head{grid-template-columns:minmax(0,1fr) auto}
+    .ops-kds-screen .ops-kds-number{font-size:clamp(68px,min(18vw,calc(132cqi / var(--kds-length,3))),112px)!important}
+    .ops-kds-screen .ops-kds-modality{font-size:15px;padding:7px}
+    .ops-kds-screen .ops-kds-elapsed{font-size:17px}
+    .ops-kds-screen .ops-kds-status{font-size:14px}
+    .ops-special-attention{padding:8px}
+    .ops-special-attention>span{width:34px;height:34px;font-size:24px}
+    .ops-special-attention strong{font-size:13px}
+    .ops-dispatch-card>header>b{font-size:21px}
+    .ops-dispatch-card>header>span{font-size:15px}
+    .ops-dispatch-card>p,.ops-dispatch-card li{font-size:15px}
+  }
+</style></body></html>');w.document.close();w.focus();w.print();j.status='Enviada ao diálogo';printSave();render()}function printTestAllStations(){
   const w=window.open('','_blank','width=500,height=700');
   if(!w){alert('Permita a abertura da janela para gerar o teste.');return;}
   w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Teste de impressão</title><style>@page{size:80mm auto;margin:0}body{margin:0}.test{height:72mm;display:grid;place-items:center;font:900 48pt Arial,sans-serif;page-break-after:always}.test:last-child{page-break-after:auto}</style></head><body>'+Array.from({length:5},()=>'<div class="test">TESTE</div>').join('')+'</body></html>');
@@ -1483,25 +1514,38 @@ function render(){if(window.roboStore&&!window.roboStore.isReady())return;const 
     if(autoCourierLabel){autoCourierLabel.title='Quando o pedido fica pronto, solicita a moto automaticamente.';let detail=$('.ops-auto-detail',autoCourierLabel);if(!detail){detail=document.createElement('small');detail.className='ops-auto-detail';autoCourierLabel.append(detail)}const count=readyOrders().filter(order=>order.channel==='Delivery'&&!order.requested).length;detail.textContent=autoCourier&&count?count+' pronto(s), sem solicitação confirmada':'';}
     const finalLane=$('#kanbanColumns>section:nth-child(5)');if(finalLane){let older=finalLane.querySelector('.ops-older-toggle');if(!older){older=document.createElement('button');older.className='ops-older-toggle';older.type='button';finalLane.append(older)}const today=localBusinessDate();let oldCount=0;finalLane.querySelectorAll('[data-kanban-order]').forEach(card=>{const order=orders.find(item=>String(item.id)===card.dataset.kanbanOrder),isToday=localBusinessDate(order?.completedAt||order?.createdAt||Date.now())===today;if(!isToday)oldCount++;card.hidden=!isToday&&!showOlderFinalized});older.hidden=!oldCount;older.textContent=showOlderFinalized?'Ocultar anteriores':'Ver anteriores ('+oldCount+')';older.onclick=()=>{showOlderFinalized=!showOlderFinalized;enhanceBoard()};}
   }
+  function deliveryNeedsSpecialCheck(order){
+    const channel=String(order?.channel||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+    if(channel!=='delivery'&&channel!=='entrega')return false;
+    return (order.items||[]).some(item=>{
+      const category=String(itemCategory(item)||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+      const name=String(item.name||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+      return category.includes('bebida')||/\\bbolo\\b/.test(name);
+    });
+  }
+  function deliveryAttentionBadge(){
+    return '<div class="ops-special-attention" role="note" aria-label="Atenção: entrega contém bebida ou bolo. Conferir antes de sair."><span aria-hidden="true">⚠</span><strong>CONFERIR BEBIDA / BOLO</strong></div>';
+  }
   function renderKds(){
     const queue=orders.filter(order=>order.stage===2&&!order.cancelledAt).sort((a,b)=>Number(b.channel==='Mesa')-Number(a.channel==='Mesa')||(a.createdAt||0)-(b.createdAt||0));
     const cards=queue.map(order=>{
       const rawChannel=String(order.channel||'').trim();
       const channelKey=rawChannel.toLocaleLowerCase('pt-BR');
-      const table=String(order.table||'—').replace(/^mesa\s*/i,'');
+      const table=String(order.table||'—').replace(/^mesa\\s*/i,'');
       const modality=channelKey==='mesa'?'Mesa '+table:channelKey==='delivery'||channelKey==='entrega'?'Delivery':channelKey==='balcão'||channelKey==='balcao'?'Balcão':channelKey==='retirada'?'Retirada':rawChannel||'Retirada';
       const started=Number(prepStart(order));
       const deadline=Number(order.deadline);
       const hasDeadline=Number.isFinite(deadline)&&deadline>0;
       const late=hasDeadline&&deadline<=Date.now();
-      return '<article class="ops-kds-card '+(late?'late':'')+'" data-kds-order="'+order.id+'"><div class="ops-kds-card-head"><strong class="ops-kds-number" style="--kds-length:'+String(orderLabel(order)).length+'">'+escHtml(orderLabel(order))+'</strong><span class="ops-kds-modality">'+escHtml(modality)+'</span></div><div class="ops-kds-elapsed" data-kds-clock="'+order.id+'" data-kds-start="'+started+'">Preparo há '+kdsElapsedLabel(started)+'</div><div class="ops-kds-status '+(late?'late':'')+'" '+(hasDeadline?'data-kds-late-deadline="'+deadline+'"':'')+'>'+(late?lateDuration(deadline):hasDeadline?'Dentro do tempo':'Prazo não definido')+'</div><button class="primary" onclick="advance('+order.id+')">Marcar preparo concluído</button></article>';
+      const attention=deliveryNeedsSpecialCheck(order)?deliveryAttentionBadge():'';
+      return '<article class="ops-kds-card '+(late?'late':'')+'" data-kds-order="'+order.id+'"><div class="ops-kds-card-head"><strong class="ops-kds-number" style="--kds-length:'+String(orderLabel(order)).length+'">'+escHtml(orderLabel(order))+'</strong><span class="ops-kds-modality">'+escHtml(modality)+'</span></div>'+attention+'<div class="ops-kds-elapsed" data-kds-clock="'+order.id+'" data-kds-start="'+started+'">Preparo há '+kdsElapsedLabel(started)+'</div><div class="ops-kds-status '+(late?'late':'')+'" '+(hasDeadline?'data-kds-late-deadline="'+deadline+'"':'')+'>'+(late?lateDuration(deadline):hasDeadline?'Dentro do tempo':'Prazo não definido')+'</div><button class="primary" onclick="advance('+order.id+')">Marcar preparo concluído</button></article>';
     }).join('');
     screen.innerHTML='<section class="ops-kds-screen"><div class="ops-section-head"><div><h2>Cozinha</h2><p>Fila: mesas primeiro; depois, o pedido mais antigo.</p></div><span>'+queue.length+' na fila</span></div><div class="ops-kds-list">'+(cards||'<div class="ops-empty"><b>Fila vazia</b><p>Nenhum pedido está em preparo. Pedidos aceitos aparecem aqui.</p></div>')+'</div></section>';
   }
   window.opsCheckKds=(key,value)=>{kdsChecks[key]=Boolean(value);safeWrite('gerencia-kds-checks-v1',kdsChecks)};
   function renderDispatch(){
     const waiting=orders.filter(order=>order.stage===3&&!order.cancelledAt).sort((a,b)=>(a.stageTimes?.ready||a.createdAt)-(b.stageTimes?.ready||b.createdAt));
-    const block=(title,list)=>'<section class="ops-dispatch-block"><h3>'+title+' <span>'+list.length+'</span></h3><div class="ops-dispatch-list">'+(list.map(order=>'<article class="ops-dispatch-card"><header><b>'+orderLabel(order)+'</b><span>pronto há '+minutesSince(readyStart(order))+' min</span></header><p>'+escHtml(order.customer||'Cliente')+' · '+escHtml(order.channel==='Mesa'?'Mesa '+(order.table||'—'):order.channel==='Balcão'?'Retirada':'Entrega')+'</p><ul>'+(order.items||[]).map(item=>'<li>'+item.quantity+'× '+escHtml(item.name)+'</li>').join('')+'</ul><div class="ops-dispatch-actions"><button class="primary" onclick="advance('+order.id+')">'+(order.channel==='Balcão'?'Avisar retirada / entregar':'Chamar moto')+'</button><button onclick="openOrderDetail('+order.id+')">Detalhes</button></div></article>').join('')||'<div class="ops-empty"><b>Nenhum pedido aguardando saída</b><p>Pedidos marcados como prontos aparecem aqui.</p></div>')+'</div></section>';
+    const block=(title,list)=>'<section class="ops-dispatch-block"><h3>'+title+' <span>'+list.length+'</span></h3><div class="ops-dispatch-list">'+(list.map(order=>'<article class="ops-dispatch-card"><header><b>'+orderLabel(order)+'</b><span>pronto há '+minutesSince(readyStart(order))+' min</span></header><p>'+escHtml(order.customer||'Cliente')+' · '+escHtml(order.channel==='Mesa'?'Mesa '+(order.table||'—'):order.channel==='Balcão'?'Retirada':'Entrega')+'</p>'+(deliveryNeedsSpecialCheck(order)?deliveryAttentionBadge():'')+'<ul>'+(order.items||[]).map(item=>'<li>'+item.quantity+'× '+escHtml(item.name)+'</li>').join('')+'</ul><div class="ops-dispatch-actions"><button class="primary" onclick="advance('+order.id+')">'+(order.channel==='Balcão'?'Avisar retirada / entregar':'Chamar moto')+'</button><button onclick="openOrderDetail('+order.id+')">Detalhes</button></div></article>').join('')||'<div class="ops-empty"><b>Nenhum pedido aguardando saída</b><p>Pedidos marcados como prontos aparecem aqui.</p></div>')+'</div></section>';
     screen.innerHTML='<div class="ops-section-head"><h2>Expedição</h2><span>'+waiting.length+' aguardando saída</span></div><div class="ops-dispatch-grid" style="display:grid;grid-template-columns:minmax(0,1fr)">'+block('Aguardando saída',waiting)+'</div>';
   }
 
